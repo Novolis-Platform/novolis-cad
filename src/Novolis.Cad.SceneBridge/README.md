@@ -14,7 +14,7 @@ Avalonia-free bridge from `.cadjson` (`CadDocument`) to `.nov3djson` (`SceneDocu
 dotnet add package Novolis.Cad.SceneBridge
 ```
 
-**Prerequisites:** [.NET 10 SDK](https://dotnet.microsoft.com/download) (`net10.0`). References `Novolis.Cad.Primitives`, `Novolis.Modeling.Scene`, `Novolis.Math.Geometry`.
+**Prerequisites:** [.NET 11 SDK](https://dotnet.microsoft.com/download) (`net11.0`). References `Novolis.Cad.Primitives`, `Novolis.Modeling.Scene`, `Novolis.Math.Geometry`.
 
 ## Quick start
 

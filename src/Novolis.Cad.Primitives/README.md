@@ -24,7 +24,7 @@ Schemas and docs live in [novolis-governance](https://github.com/Novolis-Platfor
 dotnet add package Novolis.Cad.Primitives
 ```
 
-**Prerequisites:** [.NET 10 SDK](https://dotnet.microsoft.com/download) (`net10.0`). References `Novolis.Math.Geometry` (NURBS tessellation helpers).
+**Prerequisites:** [.NET 11 SDK](https://dotnet.microsoft.com/download) (`net11.0`). References `Novolis.Math.Geometry` (NURBS tessellation helpers).
 
 ## Quick start
 

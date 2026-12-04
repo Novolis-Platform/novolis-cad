@@ -73,7 +73,7 @@ dotnet add package Novolis.Cad.Evaluation
 dotnet add package Novolis.Cad.SceneBridge
 ```
 
-**Prerequisites:** [.NET 10 SDK](https://dotnet.microsoft.com/download) (`net10.0`); `Novolis.*` packages from GitHub Packages at `2026.1.*`.
+**Prerequisites:** [.NET 11 SDK](https://dotnet.microsoft.com/download) (`net11.0`); `Novolis.*` packages from GitHub Packages at `2026.1.*`.
 
 ## Quick start
 
