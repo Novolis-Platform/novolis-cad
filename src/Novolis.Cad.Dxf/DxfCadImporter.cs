@@ -57,112 +57,14 @@ public static class DxfCadImporter
         doc.Layers.Add(new CadLayer { Id = spaceLayerId, Name = "A-SPACE" });
         doc.Layers.Add(new CadLayer { Id = strokeLayerId, Name = "A-DRAWING" });
 
-        var spaces = 0;
-        var skipped = 0;
-        var wallFaces = new List<WallFace>();
-        // LINE faces only — continuous LWPOLYLINE wall traces often bridge door/window clears.
-        var gapFaces = new List<WallFace>();
-        var openingClears = new List<(WallFace Face, string Layer)>();
-
+        var acc = new PlanImportAccumulator();
         var planEntities = EnumeratePlanEntities(dxf, notes).ToList();
-        foreach (var (entity, xform) in planEntities)
-        {
-            var layerName = entity.Layer?.Name ?? "";
-            if (Matches(layerName, options.ExcludeLayerHints))
-            {
-                skipped++;
-                continue;
-            }
+        ScanPlanEntities(planEntities, doc, spaceLayerId, wallLayerId, scale, options, acc);
 
-            switch (entity)
-            {
-                case Line line when IsWallLayer(layerName, options):
-                {
-                    var a = Map(xform, line.StartPoint.X, line.StartPoint.Y);
-                    var b = Map(xform, line.EndPoint.X, line.EndPoint.Y);
-                    if (TryCollectWallFace(wallFaces, a, b, scale, options))
-                        TryCollectWallFace(gapFaces, a, b, scale, options);
-                    else
-                        skipped++;
-                    break;
-                }
-                case Line line when Matches(layerName, options.OpeningLayerHints):
-                {
-                    // Door/window clear strokes (AIA A-DOOR / A-GLAZ), not swing arcs.
-                    var a = Map(xform, line.StartPoint.X, line.StartPoint.Y);
-                    var b = Map(xform, line.EndPoint.X, line.EndPoint.Y);
-                    var faces = new List<WallFace>();
-                    if (!TryCollectWallFace(
-                            faces, a, b, scale, options,
-                            minLengthOverride: options.MinOpeningLengthMeters))
-                        skipped++;
-                    else
-                        openingClears.Add((faces[0], layerName));
-                    break;
-                }
-                case LwPolyline poly:
-                {
-                    var pts = poly.Vertices
-                        .Select(v => Map(xform, v.Location.X, v.Location.Y))
-                        .ToList();
-                    if (pts.Count < 2)
-                    {
-                        skipped++;
-                        break;
-                    }
-
-                    if (poly.IsClosed && (Matches(layerName, options.SpaceLayerHints)
-                                          || (options.ClosedWallPolylinesAsSpaces
-                                              && IsWallLayer(layerName, options))))
-                    {
-                        if (TryAddSpace(doc, spaceLayerId, pts, scale, options, layerName))
-                            spaces++;
-                        else
-                            skipped++;
-                    }
-                    else if (IsWallLayer(layerName, options)
-                             && TryAddClosedWallRectangle(doc, wallLayerId, pts, poly.IsClosed, scale, options))
-                    {
-                        // Closed thickness rectangle (Innerscene / cadcraft style) → one centerline.
-                    }
-                    else if (IsWallLayer(layerName, options))
-                    {
-                        var added = 0;
-                        for (var i = 0; i < pts.Count - 1; i++)
-                        {
-                            if (TryCollectWallFace(wallFaces, pts[i], pts[i + 1], scale, options))
-                                added++;
-                        }
-
-                        if (poly.IsClosed && pts.Count >= 2
-                            && TryCollectWallFace(wallFaces, pts[^1], pts[0], scale, options))
-                            added++;
-                        if (added == 0) skipped++;
-                    }
-                    else
-                    {
-                        skipped++;
-                    }
-
-                    break;
-                }
-                default:
-                    skipped++;
-                    break;
-            }
-        }
-
-        var walls = CommitWalls(doc, wallLayerId, wallFaces, options, notes);
-        walls = MergeCollinearWalls(doc, notes);
-        JoinWallCorners(doc, options, notes);
-        walls = MergeCollinearWalls(doc, notes);
-        // Closed-rectangle CAD: merge stubs across opening gaps into continuous hosts + cuts.
-        var openings = MergeCollinearAcrossGapsWithOpenings(doc, openingLayerId, options, notes);
-        // Double-line plans: uncovered face spans along each centerline.
-        openings += DetectOpeningsFromFaceGaps(doc, openingLayerId, gapFaces, options, notes);
-        // Door/glazing clear lines re-hosted after merges (deduped against existing opens).
-        openings += DetectOpeningsFromClears(doc, openingLayerId, openingClears, options, notes);
-        walls = doc.Entities.Count(e => e.Kind == "wall");
+        var (walls, openings) = FinalizeImportedWalls(
+            doc, wallLayerId, openingLayerId, acc.WallFaces, acc.GapFaces, acc.OpeningClears, options, notes);
+        var spaces = acc.Spaces;
+        var skipped = acc.Skipped;
         ApplyTextLabels(planEntities, doc, scale);
 
         var views = LiftDrawingViews(dxf, doc, strokeLayerId, scale, options, notes);
@@ -956,78 +858,16 @@ public static class DxfCadImporter
         for (var i = 0; i < walls.Count; i++)
         {
             if (remove.Contains(walls[i])) continue;
-            var a = walls[i];
-            var ax = a.A![0];
-            var az = a.A[2];
-            var bx = a.B![0];
-            var bz = a.B[2];
-            var adx = bx - ax;
-            var adz = bz - az;
-            var alen = (float)System.Math.Sqrt(adx * adx + adz * adz);
-            if (alen < 1e-4f) continue;
-            var atx = adx / alen;
-            var atz = adz / alen;
-            var anx = -atz;
-            var anz = atx;
-            var aThick = a.Thickness > 1e-4f ? a.Thickness : 0.15f;
+            var primary = walls[i];
+            var primaryAxis = ReadWallAxis(primary);
+            if (primaryAxis.Len < 1e-4f)
+                continue;
 
             for (var j = i + 1; j < walls.Count; j++)
             {
                 if (remove.Contains(walls[j])) continue;
-                var b = walls[j];
-                var cx = b.A![0];
-                var cz = b.A[2];
-                var dx = b.B![0];
-                var dz = b.B[2];
-                var bdx = dx - cx;
-                var bdz = dz - cz;
-                var blen = (float)System.Math.Sqrt(bdx * bdx + bdz * bdz);
-                if (blen < 1e-4f) continue;
-                var btx = bdx / blen;
-                var btz = bdz / blen;
-                if (System.Math.Abs(atx * btx + atz * btz) < 0.98f)
-                    continue;
-
-                var bmx = (cx + dx) * 0.5f;
-                var bmz = (cz + dz) * 0.5f;
-                var sep = System.Math.Abs((bmx - ax) * anx + (bmz - az) * anz);
-                var bThick = b.Thickness > 1e-4f ? b.Thickness : 0.15f;
-                if (sep > System.Math.Max(aThick, bThick) * 0.55f + 0.04f)
-                    continue;
-
-                // Project both segments onto A's tangent; require overlap.
-                float Proj(float x, float z) => (x - ax) * atx + (z - az) * atz;
-                var a0 = 0f;
-                var a1 = alen;
-                var b0 = Proj(cx, cz);
-                var b1 = Proj(dx, dz);
-                if (b0 > b1) (b0, b1) = (b1, b0);
-                var left = System.Math.Max(a0, b0);
-                var right = System.Math.Min(a1, b1);
-                if (right - left < 0.25f)
-                    continue;
-
-                var union0 = System.Math.Min(a0, b0);
-                var union1 = System.Math.Max(a1, b1);
-                a.A = [ax + atx * union0, 0f, az + atz * union0];
-                a.B = [ax + atx * union1, 0f, az + atz * union1];
-                a.Thickness = System.Math.Max(aThick, bThick);
-                alen = union1 - union0;
-                // Keep `a` frame origin at new A for subsequent merges.
-                ax = a.A[0];
-                az = a.A[2];
-                bx = a.B[0];
-                bz = a.B[2];
-                adx = bx - ax;
-                adz = bz - az;
-                alen = (float)System.Math.Sqrt(adx * adx + adz * adz);
-                atx = adx / alen;
-                atz = adz / alen;
-                anx = -atz;
-                anz = atx;
-                aThick = a.Thickness;
-                remove.Add(b);
-                merged++;
+                if (TryUnionCollinearWallOntoPrimary(primary, primaryAxis, walls[j], remove, out primaryAxis))
+                    merged++;
             }
         }
 
@@ -1507,64 +1347,9 @@ public static class DxfCadImporter
                 continue;
             }
 
-            CadEntity? host = null;
-            var bestLat = float.MaxValue;
-            float bestAx = 0, bestAz = 0, bestTx = 0, bestTz = 0, bestNx = 0, bestNz = 0;
-            float bestT0 = 0, bestT1 = 0, bestThick = 0, bestWlen = 0;
-
-            foreach (var wall in walls)
-            {
-                var ax = wall.A![0];
-                var az = wall.A[2];
-                var bx = wall.B![0];
-                var bz = wall.B[2];
-                var wdx = bx - ax;
-                var wdz = bz - az;
-                var wlen = (float)System.Math.Sqrt(wdx * wdx + wdz * wdz);
-                if (wlen < 1e-4f) continue;
-                var tx = wdx / wlen;
-                var tz = wdz / wlen;
-                var nx = -tz;
-                var nz = tx;
-                var parallel = System.Math.Abs(clear.Tx * tx + clear.Tz * tz);
-                if (parallel < 0.85f)
-                    continue;
-
-                var lat = System.Math.Abs((clear.Mx - ax) * nx + (clear.Mz - az) * nz);
-                var thick = wall.Thickness > 1e-4f ? wall.Thickness : options.WallThicknessMeters;
-                if (lat > thick * 0.5f + 0.35f)
-                    continue;
-
-                float Proj(float x, float z) => (x - ax) * tx + (z - az) * tz;
-                var t0 = Proj(clear.Ax, clear.Az);
-                var t1 = Proj(clear.Bx, clear.Bz);
-                if (t0 > t1) (t0, t1) = (t1, t0);
-                if (t1 < -0.1f || t0 > wlen + 0.1f)
-                    continue;
-                t0 = System.Math.Clamp(t0, 0f, wlen);
-                t1 = System.Math.Clamp(t1, 0f, wlen);
-                if (t1 - t0 < options.MinOpeningLengthMeters)
-                    continue;
-
-                if (lat < bestLat)
-                {
-                    bestLat = lat;
-                    host = wall;
-                    bestAx = ax;
-                    bestAz = az;
-                    bestTx = tx;
-                    bestTz = tz;
-                    bestNx = nx;
-                    bestNz = nz;
-                    bestT0 = t0;
-                    bestT1 = t1;
-                    bestThick = thick;
-                    bestWlen = wlen;
-                }
-            }
-
-            if (host is null)
+            if (!TryFindWallHostForClear(clear, walls, options, out var hostMatch))
                 continue;
+            var host = hostMatch.Wall;
 
             used[i] = true;
             for (var j = i + 1; j < clears.Count; j++)
@@ -1576,10 +1361,11 @@ public static class DxfCadImporter
                     used[j] = true;
             }
 
-            var kind = ClassifyOpeningKind(bestT1 - bestT0, layer);
+            var kind = ClassifyOpeningKind(hostMatch.T1 - hostMatch.T0, layer);
             var added = TryEmitFaceGap(
-                doc, layerId, host, bestAx, bestAz, bestTx, bestTz, bestNx, bestNz, bestThick,
-                bestWlen, bestT0, bestT1, options, kind);
+                doc, layerId, host, hostMatch.Ax, hostMatch.Az, hostMatch.Tx, hostMatch.Tz,
+                hostMatch.Nx, hostMatch.Nz, hostMatch.Thick,
+                hostMatch.Wlen, hostMatch.T0, hostMatch.T1, options, kind);
             if (added > 0)
             {
                 count += added;
@@ -1608,60 +1394,10 @@ public static class DxfCadImporter
             var walls = doc.Entities
                 .Where(e => e.Kind == "wall" && e.A is { Length: >= 3 } && e.B is { Length: >= 3 })
                 .ToList();
-            CadEntity? survivor = null;
-            CadEntity? victim = null;
-            float g0 = 0, g1 = 0, union0 = 0, union1 = 0;
-
-            for (var i = 0; i < walls.Count && survivor is null; i++)
-            {
-                for (var j = i + 1; j < walls.Count; j++)
-                {
-                    if (!TryCollinearOpeningGap(walls[i], walls[j], options, out g0, out g1, out union0, out union1))
-                        continue;
-                    survivor = walls[i];
-                    victim = walls[j];
-                    break;
-                }
-            }
-
-            if (survivor is null || victim is null)
+            if (!TryFindNextCollinearGapMerge(walls, options, out var survivor, out var victim, out var g0, out var g1, out var union0, out var union1))
                 break;
 
-            var ax = survivor.A![0];
-            var az = survivor.A[2];
-            var bx = survivor.B![0];
-            var bz = survivor.B[2];
-            var adx = bx - ax;
-            var adz = bz - az;
-            var alen = (float)System.Math.Sqrt(adx * adx + adz * adz);
-            var atx = adx / alen;
-            var atz = adz / alen;
-            var anx = -atz;
-            var anz = atx;
-            var thick = System.Math.Max(
-                survivor.Thickness > 1e-4f ? survivor.Thickness : options.WallThicknessMeters,
-                victim.Thickness > 1e-4f ? victim.Thickness : options.WallThicknessMeters);
-
-            // Rebuild survivor along original tangent covering the union of both stubs.
-            survivor.A = [ax + atx * union0, 0f, az + atz * union0];
-            survivor.B = [ax + atx * union1, 0f, az + atz * union1];
-            survivor.Thickness = thick;
-            var mergedLen = union1 - union0;
-            // Gap was measured in pre-merge frame with origin at old A (t=0).
-            // After shifting A to union0, gap starts at g0 - union0.
-            var ng0 = g0 - union0;
-            var ng1 = g1 - union0;
-
-            var victimId = victim.Id;
-            doc.Entities.Remove(victim);
-            foreach (var op in doc.Entities.Where(e => e.Kind == "opening" && e.HostWallId == victimId))
-                op.HostWallId = survivor.Id;
-
-            var kind = ClassifyOpeningKind(ng1 - ng0, layerHint: null);
-            openings += TryEmitFaceGap(
-                doc, layerId, survivor,
-                survivor.A[0], survivor.A[2], atx, atz, anx, anz, thick, mergedLen,
-                ng0, ng1, options, kind, allowNearEnd: true);
+            openings += ApplyCollinearGapMerge(doc, layerId, survivor, victim, g0, g1, union0, union1, options);
             merges++;
         }
 
@@ -2033,6 +1769,419 @@ public static class DxfCadImporter
         }
 
         return System.Math.Abs(a) * 0.5;
+    }
+
+
+        private sealed class PlanImportAccumulator
+    {
+        public int Spaces { get; set; }
+        public int Skipped { get; set; }
+        public List<WallFace> WallFaces { get; } = [];
+        public List<WallFace> GapFaces { get; } = [];
+        public List<(WallFace Face, string Layer)> OpeningClears { get; } = [];
+    }
+
+    private static void ScanPlanEntities(
+        IEnumerable<(Entity Entity, PlanXform Xform)> planEntities,
+        CadDocument doc,
+        Guid spaceLayerId,
+        Guid wallLayerId,
+        double scale,
+        DxfImportOptions options,
+        PlanImportAccumulator acc)
+    {
+        foreach (var (entity, xform) in planEntities)
+        {
+            var layerName = entity.Layer?.Name ?? "";
+            if (Matches(layerName, options.ExcludeLayerHints))
+            {
+                acc.Skipped++;
+                continue;
+            }
+
+            IngestPlanEntity(entity, xform, layerName, doc, spaceLayerId, wallLayerId, scale, options, acc);
+        }
+    }
+
+    private static void IngestPlanEntity(
+        Entity entity,
+        PlanXform xform,
+        string layerName,
+        CadDocument doc,
+        Guid spaceLayerId,
+        Guid wallLayerId,
+        double scale,
+        DxfImportOptions options,
+        PlanImportAccumulator acc)
+    {
+        switch (entity)
+        {
+            case Line line when IsWallLayer(layerName, options):
+                IngestWallLine(line, xform, scale, options, acc);
+                break;
+            case Line line when Matches(layerName, options.OpeningLayerHints):
+                IngestOpeningClearLine(line, xform, layerName, scale, options, acc);
+                break;
+            case LwPolyline poly:
+                IngestLwPolyline(poly, xform, layerName, doc, spaceLayerId, wallLayerId, scale, options, acc);
+                break;
+            default:
+                acc.Skipped++;
+                break;
+        }
+    }
+
+    private static void IngestWallLine(
+        Line line,
+        PlanXform xform,
+        double scale,
+        DxfImportOptions options,
+        PlanImportAccumulator acc)
+    {
+        var a = Map(xform, line.StartPoint.X, line.StartPoint.Y);
+        var b = Map(xform, line.EndPoint.X, line.EndPoint.Y);
+        if (TryCollectWallFace(acc.WallFaces, a, b, scale, options))
+            TryCollectWallFace(acc.GapFaces, a, b, scale, options);
+        else
+            acc.Skipped++;
+    }
+
+    private static void IngestOpeningClearLine(
+        Line line,
+        PlanXform xform,
+        string layerName,
+        double scale,
+        DxfImportOptions options,
+        PlanImportAccumulator acc)
+    {
+        var a = Map(xform, line.StartPoint.X, line.StartPoint.Y);
+        var b = Map(xform, line.EndPoint.X, line.EndPoint.Y);
+        var faces = new List<WallFace>();
+        if (!TryCollectWallFace(
+                faces, a, b, scale, options,
+                minLengthOverride: options.MinOpeningLengthMeters))
+        {
+            acc.Skipped++;
+            return;
+        }
+
+        acc.OpeningClears.Add((faces[0], layerName));
+    }
+
+    private static void IngestLwPolyline(
+        LwPolyline poly,
+        PlanXform xform,
+        string layerName,
+        CadDocument doc,
+        Guid spaceLayerId,
+        Guid wallLayerId,
+        double scale,
+        DxfImportOptions options,
+        PlanImportAccumulator acc)
+    {
+        var pts = poly.Vertices
+            .Select(v => Map(xform, v.Location.X, v.Location.Y))
+            .ToList();
+        if (pts.Count < 2)
+        {
+            acc.Skipped++;
+            return;
+        }
+
+        if (poly.IsClosed && (Matches(layerName, options.SpaceLayerHints)
+                              || (options.ClosedWallPolylinesAsSpaces
+                                  && IsWallLayer(layerName, options))))
+        {
+            if (TryAddSpace(doc, spaceLayerId, pts, scale, options, layerName))
+                acc.Spaces++;
+            else
+                acc.Skipped++;
+            return;
+        }
+
+        if (IsWallLayer(layerName, options)
+            && TryAddClosedWallRectangle(doc, wallLayerId, pts, poly.IsClosed, scale, options))
+        {
+            return;
+        }
+
+        if (!IsWallLayer(layerName, options))
+        {
+            acc.Skipped++;
+            return;
+        }
+
+        var added = 0;
+        for (var i = 0; i < pts.Count - 1; i++)
+        {
+            if (TryCollectWallFace(acc.WallFaces, pts[i], pts[i + 1], scale, options))
+                added++;
+        }
+
+        if (poly.IsClosed && pts.Count >= 2
+            && TryCollectWallFace(acc.WallFaces, pts[^1], pts[0], scale, options))
+            added++;
+
+        if (added == 0)
+            acc.Skipped++;
+    }
+
+    private static (int Walls, int Openings) FinalizeImportedWalls(
+        CadDocument doc,
+        Guid wallLayerId,
+        Guid openingLayerId,
+        List<WallFace> wallFaces,
+        List<WallFace> gapFaces,
+        List<(WallFace Face, string Layer)> openingClears,
+        DxfImportOptions options,
+        List<string> notes)
+    {
+        var walls = CommitWalls(doc, wallLayerId, wallFaces, options, notes);
+        walls = MergeCollinearWalls(doc, notes);
+        JoinWallCorners(doc, options, notes);
+        walls = MergeCollinearWalls(doc, notes);
+        var openings = MergeCollinearAcrossGapsWithOpenings(doc, openingLayerId, options, notes);
+        openings += DetectOpeningsFromFaceGaps(doc, openingLayerId, gapFaces, options, notes);
+        openings += DetectOpeningsFromClears(doc, openingLayerId, openingClears, options, notes);
+        walls = doc.Entities.Count(e => e.Kind == "wall");
+        return (walls, openings);
+    }
+
+        private readonly record struct WallSegmentAxis(
+        float Ax,
+        float Az,
+        float Bx,
+        float Bz,
+        float Tx,
+        float Tz,
+        float Nx,
+        float Nz,
+        float Len,
+        float Thick);
+
+    private static WallSegmentAxis ReadWallAxis(CadEntity wall)
+    {
+        var ax = wall.A![0];
+        var az = wall.A[2];
+        var bx = wall.B![0];
+        var bz = wall.B[2];
+        var dx = bx - ax;
+        var dz = bz - az;
+        var len = (float)System.Math.Sqrt(dx * dx + dz * dz);
+        var tx = dx / len;
+        var tz = dz / len;
+        return new WallSegmentAxis(
+            ax, az, bx, bz, tx, tz, -tz, tx, len,
+            wall.Thickness > 1e-4f ? wall.Thickness : 0.15f);
+    }
+
+    private static WallSegmentAxis WithOrigin(WallSegmentAxis axis, float ax, float az, float len) =>
+        axis with { Ax = ax, Az = az, Len = len };
+
+    private static bool TryUnionCollinearWallOntoPrimary(
+        CadEntity primary,
+        WallSegmentAxis primaryAxis,
+        CadEntity secondary,
+        HashSet<CadEntity> remove,
+        out WallSegmentAxis updatedAxis)
+    {
+        updatedAxis = primaryAxis;
+        var bAxis = ReadWallAxis(secondary);
+        if (System.Math.Abs(primaryAxis.Tx * bAxis.Tx + primaryAxis.Tz * bAxis.Tz) < 0.98f)
+            return false;
+
+        var bmx = (bAxis.Ax + bAxis.Bx) * 0.5f;
+        var bmz = (bAxis.Az + bAxis.Bz) * 0.5f;
+        var sep = System.Math.Abs((bmx - primaryAxis.Ax) * primaryAxis.Nx + (bmz - primaryAxis.Az) * primaryAxis.Nz);
+        if (sep > System.Math.Max(primaryAxis.Thick, bAxis.Thick) * 0.55f + 0.04f)
+            return false;
+
+        var b0 = ProjectAlongAxis(primaryAxis, bAxis.Ax, bAxis.Az);
+        var b1 = ProjectAlongAxis(primaryAxis, bAxis.Bx, bAxis.Bz);
+        if (b0 > b1)
+            (b0, b1) = (b1, b0);
+
+        const float a0 = 0f;
+        var a1 = primaryAxis.Len;
+        var left = System.Math.Max(a0, b0);
+        var right = System.Math.Min(a1, b1);
+        if (right - left < 0.25f)
+            return false;
+
+        var union0 = System.Math.Min(a0, b0);
+        var union1 = System.Math.Max(a1, b1);
+        primary.A = [primaryAxis.Ax + primaryAxis.Tx * union0, 0f, primaryAxis.Az + primaryAxis.Tz * union0];
+        primary.B = [primaryAxis.Ax + primaryAxis.Tx * union1, 0f, primaryAxis.Az + primaryAxis.Tz * union1];
+        primary.Thickness = System.Math.Max(primaryAxis.Thick, bAxis.Thick);
+        updatedAxis = ReadWallAxis(primary);
+        remove.Add(secondary);
+        return true;
+    }
+
+    private static float ProjectAlongAxis(WallSegmentAxis axis, float x, float z) =>
+        (x - axis.Ax) * axis.Tx + (z - axis.Az) * axis.Tz;
+
+    private readonly record struct WallHostMatch(
+        CadEntity Wall,
+        float Ax,
+        float Az,
+        float Tx,
+        float Tz,
+        float Nx,
+        float Nz,
+        float T0,
+        float T1,
+        float Thick,
+        float Wlen,
+        float Lateral);
+
+    private static bool TryFindWallHostForClear(
+        WallFace clear,
+        IReadOnlyList<CadEntity> walls,
+        DxfImportOptions options,
+        out WallHostMatch match)
+    {
+        match = default;
+        var bestLat = float.MaxValue;
+        WallHostMatch? best = null;
+
+        foreach (var wall in walls)
+        {
+            if (!TryScoreWallHostForClear(clear, wall, options, out var candidate))
+                continue;
+            if (candidate.Lateral >= bestLat)
+                continue;
+
+            bestLat = candidate.Lateral;
+            best = candidate;
+        }
+
+        if (best is null)
+            return false;
+
+        match = best.Value;
+        return true;
+    }
+
+    private static bool TryScoreWallHostForClear(
+        WallFace clear,
+        CadEntity wall,
+        DxfImportOptions options,
+        out WallHostMatch match)
+    {
+        match = default;
+        var ax = wall.A![0];
+        var az = wall.A[2];
+        var bx = wall.B![0];
+        var bz = wall.B[2];
+        var wdx = bx - ax;
+        var wdz = bz - az;
+        var wlen = (float)System.Math.Sqrt(wdx * wdx + wdz * wdz);
+        if (wlen < 1e-4f)
+            return false;
+
+        var tx = wdx / wlen;
+        var tz = wdz / wlen;
+        var nx = -tz;
+        var nz = tx;
+        if (System.Math.Abs(clear.Tx * tx + clear.Tz * tz) < 0.85f)
+            return false;
+
+        var lat = System.Math.Abs((clear.Mx - ax) * nx + (clear.Mz - az) * nz);
+        var thick = wall.Thickness > 1e-4f ? wall.Thickness : options.WallThicknessMeters;
+        if (lat > thick * 0.5f + 0.35f)
+            return false;
+
+        float Proj(float x, float z) => (x - ax) * tx + (z - az) * tz;
+        var t0 = Proj(clear.Ax, clear.Az);
+        var t1 = Proj(clear.Bx, clear.Bz);
+        if (t0 > t1)
+            (t0, t1) = (t1, t0);
+        if (t1 < -0.1f || t0 > wlen + 0.1f)
+            return false;
+
+        t0 = System.Math.Clamp(t0, 0f, wlen);
+        t1 = System.Math.Clamp(t1, 0f, wlen);
+        if (t1 - t0 < options.MinOpeningLengthMeters)
+            return false;
+
+        match = new WallHostMatch(wall, ax, az, tx, tz, nx, nz, t0, t1, thick, wlen, lat);
+        return true;
+    }
+
+    private static bool TryFindNextCollinearGapMerge(
+        IReadOnlyList<CadEntity> walls,
+        DxfImportOptions options,
+        out CadEntity survivor,
+        out CadEntity victim,
+        out float g0,
+        out float g1,
+        out float union0,
+        out float union1)
+    {
+        survivor = null!;
+        victim = null!;
+        g0 = g1 = union0 = union1 = 0;
+
+        for (var i = 0; i < walls.Count; i++)
+        {
+            for (var j = i + 1; j < walls.Count; j++)
+            {
+                if (!TryCollinearOpeningGap(walls[i], walls[j], options, out g0, out g1, out union0, out union1))
+                    continue;
+
+                survivor = walls[i];
+                victim = walls[j];
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int ApplyCollinearGapMerge(
+        CadDocument doc,
+        Guid layerId,
+        CadEntity survivor,
+        CadEntity victim,
+        float g0,
+        float g1,
+        float union0,
+        float union1,
+        DxfImportOptions options)
+    {
+        var ax = survivor.A![0];
+        var az = survivor.A[2];
+        var bx = survivor.B![0];
+        var bz = survivor.B[2];
+        var adx = bx - ax;
+        var adz = bz - az;
+        var alen = (float)System.Math.Sqrt(adx * adx + adz * adz);
+        var atx = adx / alen;
+        var atz = adz / alen;
+        var anx = -atz;
+        var anz = atx;
+        var thick = System.Math.Max(
+            survivor.Thickness > 1e-4f ? survivor.Thickness : options.WallThicknessMeters,
+            victim.Thickness > 1e-4f ? victim.Thickness : options.WallThicknessMeters);
+
+        survivor.A = [ax + atx * union0, 0f, az + atz * union0];
+        survivor.B = [ax + atx * union1, 0f, az + atz * union1];
+        survivor.Thickness = thick;
+        var mergedLen = union1 - union0;
+        var ng0 = g0 - union0;
+        var ng1 = g1 - union0;
+
+        var victimId = victim.Id;
+        doc.Entities.Remove(victim);
+        foreach (var op in doc.Entities.Where(e => e.Kind == "opening" && e.HostWallId == victimId))
+            op.HostWallId = survivor.Id;
+
+        var kind = ClassifyOpeningKind(ng1 - ng0, layerHint: null);
+        return TryEmitFaceGap(
+            doc, layerId, survivor,
+            survivor.A[0], survivor.A[2], atx, atz, anx, anz, thick, mergedLen,
+            ng0, ng1, options, kind, allowNearEnd: true);
     }
 
     private static bool Matches(string layerName, IReadOnlyList<string> hints) =>
