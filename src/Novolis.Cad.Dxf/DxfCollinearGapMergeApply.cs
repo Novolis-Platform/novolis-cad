@@ -109,23 +109,21 @@ internal static class DxfCollinearGapMergeApply
         out float thick)
     {
         atx = atz = anx = anz = thick = 0;
-        ax = survivor.A![0];
-        az = survivor.A[2];
-        var bx = survivor.B![0];
-        var bz = survivor.B[2];
-        var adx = bx - ax;
-        var adz = bz - az;
-        var alen = (float)System.Math.Sqrt(adx * adx + adz * adz);
-        if (alen < 1e-4f)
+        if (!DxfCollinearWallAxis.TryFromWall(survivor, out var axis))
+        {
+            ax = az = 0;
             return false;
+        }
 
-        atx = adx / alen;
-        atz = adz / alen;
-        anx = -atz;
-        anz = atx;
+        ax = axis.Ax;
+        az = axis.Az;
+        atx = axis.Tx;
+        atz = axis.Tz;
+        anx = axis.Nx;
+        anz = axis.Nz;
         thick = System.Math.Max(
-            survivor.Thickness > 1e-4f ? survivor.Thickness : options.WallThicknessMeters,
-            victim.Thickness > 1e-4f ? victim.Thickness : options.WallThicknessMeters);
+            DxfCollinearWallAxis.WallThickness(survivor, options),
+            DxfCollinearWallAxis.WallThickness(victim, options));
         return true;
     }
 

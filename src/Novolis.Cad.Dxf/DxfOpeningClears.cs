@@ -65,16 +65,11 @@ internal static class DxfOpeningClears
             return false;
 
         MarkClusterUsed(clears, used, index, clear, options);
-        var kind = DxfOpeningKinds.Classify(hostMatch.T1 - hostMatch.T0, layer);
-        var added = DxfOpeningFaceGaps.TryEmit(
-            doc, layerId, hostMatch.Wall, hostMatch.Ax, hostMatch.Az, hostMatch.Tx, hostMatch.Tz,
-            hostMatch.Nx, hostMatch.Nz, hostMatch.Thick,
-            hostMatch.Wlen, hostMatch.T0, hostMatch.T1, options, kind);
-        if (added <= 0)
+        if (!DxfOpeningClearEmit.TryEmitFromClear(
+                doc, layerId, clear, layer, hostMatch, options, existing, out var added))
             return true;
 
         count += added;
-        existing.Add((clear.Mx, clear.Mz));
         return true;
     }
 
