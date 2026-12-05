@@ -51,78 +51,11 @@ public sealed class CadModelEvaluator
         _cache.CadMeshes.Clear();
         var byId = document.Entities.ToDictionary(e => e.Id);
 
-        // Leaf solids first, then generators in dependency order (nested boolean/symmetry/connect).
         foreach (var entity in OrderForCadEvaluation(document.Entities))
         {
             var kind = entity.Kind.ToLowerInvariant();
-            if (kind is "boolean")
-            {
-                var leftId = entity.TargetId ?? entity.LeftId;
-                var rightId = entity.CutterId ?? entity.RightId;
-                if (leftId is null || rightId is null)
-                    continue;
-                if (!TryResolveMesh(byId, leftId.Value, out var left) || !TryResolveMesh(byId, rightId.Value, out var right))
-                    continue;
-                var op = (entity.Operation ?? "union").ToLowerInvariant() switch
-                {
-                    "subtract" or "difference" => MeshBooleanKind.Difference,
-                    "intersect" or "intersection" => MeshBooleanKind.Intersection,
-                    _ => MeshBooleanKind.Union,
-                };
-                _cache.CadMeshes[entity.Id] = MeshBoolean.ApplySolid(left!, right!, op);
+            if (CadModelEvaluatorCadRebuild.TryEvaluateGenerator(this, entity, kind, byId, _cache))
                 continue;
-            }
-
-            if (kind is "symmetry")
-            {
-                var sourceId = entity.SourceId ?? entity.PrototypeId;
-                if (sourceId is null || !TryResolveMesh(byId, sourceId.Value, out var source))
-                    continue;
-                var plane = ResolvePlane(entity);
-                var mirrored = source!.Mirror(plane);
-                if (entity.MergeAtPlane)
-                {
-                    var fused = MeshBoolean.Concat(source, mirrored);
-                    if (entity.MergeTolerance > 0)
-                        MeshWeld.Apply(fused, new WeldOptions(entity.MergeTolerance));
-                    _cache.CadMeshes[entity.Id] = fused;
-                }
-                else
-                    _cache.CadMeshes[entity.Id] = MeshBoolean.Concat(source, mirrored);
-                continue;
-            }
-
-            if (kind is "split")
-            {
-                var sourceId = entity.SourceId ?? entity.LeftId;
-                if (sourceId is null || !TryResolveMesh(byId, sourceId.Value, out var source))
-                    continue;
-                var plane = ResolvePlane(entity);
-                var split = MeshPlaneSplit.Split(source!, plane);
-                // Keep positive half as the evaluated result of the split node
-                _cache.CadMeshes[entity.Id] = split.Positive;
-                continue;
-            }
-
-            if (kind is "connect")
-            {
-                var mode = (entity.Mode ?? "group").ToLowerInvariant();
-                if (mode is "group")
-                    continue;
-                var members = ResolveMembers(entity, byId);
-                if (members.Count == 0)
-                    continue;
-                EditableMesh? acc = null;
-                foreach (var m in members)
-                    acc = acc is null ? m.Clone() : MeshBoolean.Concat(acc, m);
-
-                if (acc is not null && mode is "fusesolid")
-                    MeshWeld.Apply(acc, new WeldOptions(entity.TouchEpsilonMeters ?? 1e-4f));
-
-                if (acc is not null)
-                    _cache.CadMeshes[entity.Id] = acc;
-                continue;
-            }
 
             var tess = CadSolidTessellator.TryTessellate(entity);
             if (tess is not null)
@@ -131,6 +64,14 @@ public sealed class CadModelEvaluator
 
         _cache.CadRevision++;
     }
+
+    internal bool TryResolveMeshPublic(Dictionary<Guid, CadEntity> byId, Guid id, out EditableMesh? mesh) =>
+        TryResolveMesh(byId, id, out mesh);
+
+    internal List<EditableMesh> ResolveMembersPublic(CadEntity entity, Dictionary<Guid, CadEntity> byId) =>
+        ResolveMembers(entity, byId);
+
+    internal static Plane ResolvePlanePublic(CadEntity entity) => ResolvePlane(entity);
 
     /// <summary>Solids first, then CAD generators ordered so operands evaluate before consumers.</summary>
     public static List<CadEntity> OrderForCadEvaluation(IReadOnlyList<CadEntity> entities)

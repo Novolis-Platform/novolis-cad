@@ -1,0 +1,165 @@
+using System.Numerics;
+using Novolis.Math.Geometry;
+
+namespace Novolis.Cad.Primitives;
+
+internal static class CadVecWorldPoints
+{
+    public static IEnumerable<Vector3> ForKind(CadEntity entity, string kind)
+    {
+        return kind switch
+        {
+            "line" => LinePoints(entity),
+            "circle" or "sphere" or "arc" => RadialPoints(entity),
+            "rect" => RectPoints(entity),
+            "spline" => SplinePoints(entity),
+            "box" or "wedge" => BoxPoints(entity),
+            "wall" => WallPoints(entity),
+            "space" => SpacePoints(entity),
+            "opening" => OpeningPoints(entity),
+            "cylinder" or "cone" => CylinderConePoints(entity),
+            "polyline" => PolylinePoints(entity),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<Vector3> LinePoints(CadEntity entity)
+    {
+        yield return CadVec.To(entity.A);
+        yield return CadVec.To(entity.B);
+    }
+
+    private static IEnumerable<Vector3> RadialPoints(CadEntity entity)
+    {
+        var c = CadVec.To(entity.Center);
+        yield return c + new Vector3(entity.Radius, 0, 0);
+        yield return c - new Vector3(entity.Radius, 0, 0);
+        yield return c + new Vector3(0, 0, entity.Radius);
+        yield return c - new Vector3(0, 0, entity.Radius);
+        if (entity.Kind is "sphere" or "cylinder" or "cone")
+        {
+            yield return c + new Vector3(0, entity.Radius, 0);
+            yield return c - new Vector3(0, entity.Radius, 0);
+        }
+    }
+
+    private static IEnumerable<Vector3> RectPoints(CadEntity entity)
+    {
+        if (entity.A is not null && entity.B is not null)
+        {
+            yield return CadVec.To(entity.A);
+            yield return CadVec.To(entity.B);
+            yield break;
+        }
+
+        if (entity.Min is not null && entity.Max is not null)
+        {
+            yield return CadVec.To(entity.Min);
+            yield return CadVec.To(entity.Max);
+            yield break;
+        }
+
+        if (entity.Center is not null && entity.HalfExtents is { Length: >= 2 })
+        {
+            var center = CadVec.To(entity.Center);
+            var hx = entity.HalfExtents[0];
+            var hz = entity.HalfExtents.Length > 2 ? entity.HalfExtents[2] : entity.HalfExtents[1];
+            yield return center + new Vector3(hx, 0, hz);
+            yield return center - new Vector3(hx, 0, hz);
+        }
+    }
+
+    private static IEnumerable<Vector3> SplinePoints(CadEntity entity)
+    {
+        if (entity.ControlPoints is { Count: > 0 } cps && entity.Knots is { Length: > 0 })
+        {
+            foreach (var p in NurbsCurve.Tessellate(
+                         entity.Degree <= 0 ? 3 : entity.Degree,
+                         cps.Select(p => CadVec.To(p)).ToArray(),
+                         entity.Knots,
+                         entity.Weights,
+                         sampleCount: 32))
+                yield return p;
+            yield break;
+        }
+
+        if (entity.FitPoints is { Count: > 0 })
+        {
+            foreach (var p in entity.FitPoints)
+                yield return CadVec.To(p);
+        }
+    }
+
+    private static IEnumerable<Vector3> BoxPoints(CadEntity entity)
+    {
+        if (!CadShipGeometry.TryGetBox(entity, out var boxCenter, out var he))
+            yield break;
+        yield return boxCenter + he;
+        yield return boxCenter - he;
+    }
+
+    private static IEnumerable<Vector3> WallPoints(CadEntity entity)
+    {
+        if (entity.A is not null)
+            yield return CadVec.To(entity.A);
+        if (entity.B is not null)
+            yield return CadVec.To(entity.B) + new Vector3(0, System.Math.Max(0f, entity.Height), 0);
+        if (entity.Points is null)
+            yield break;
+        foreach (var p in entity.Points)
+            yield return CadVec.To(p);
+    }
+
+    private static IEnumerable<Vector3> SpacePoints(CadEntity entity)
+    {
+        if (entity.Points is null)
+            yield break;
+        foreach (var p in entity.Points)
+        {
+            var v = CadVec.To(p);
+            yield return v;
+            yield return v + new Vector3(0, System.Math.Max(0f, entity.Height), 0);
+        }
+    }
+
+    private static IEnumerable<Vector3> OpeningPoints(CadEntity entity)
+    {
+        if (entity.Footprint is not null)
+        {
+            foreach (var p in entity.Footprint)
+                yield return CadVec.To(p);
+            yield break;
+        }
+
+        if (entity.Points is not null)
+        {
+            foreach (var p in entity.Points)
+                yield return CadVec.To(p);
+            yield break;
+        }
+
+        if (entity.A is not null && entity.B is not null)
+        {
+            yield return CadVec.To(entity.A);
+            yield return CadVec.To(entity.B);
+        }
+    }
+
+    private static IEnumerable<Vector3> CylinderConePoints(CadEntity entity)
+    {
+        if (entity.Center is null)
+            yield break;
+        var center = CadVec.To(entity.Center);
+        var hy = entity.Height * 0.5f;
+        yield return center + new Vector3(entity.Radius, hy, entity.Radius);
+        yield return center - new Vector3(entity.Radius, hy, entity.Radius);
+    }
+
+    private static IEnumerable<Vector3> PolylinePoints(CadEntity entity)
+    {
+        if (entity.Points is null)
+            yield break;
+        foreach (var p in entity.Points)
+            yield return CadVec.To(p);
+    }
+}
