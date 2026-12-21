@@ -6,9 +6,9 @@
 
 # Novolis.Cad.Query
 
-Avalonia-free fluent CAD authoring and compact `.cadjson` query. Scripts build a `CadDocument` with a CadQuery-like `Workplane` API, then save, evaluate, or export.
+Typed fluent CAD authoring and compact `.cadjson` query. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, PNG, and SVG.
 
-Novolis frame is **+Y up**. `"XY"` is accepted as an alias for the XZ ground plane.
+Novolis frame is **+Y up**. Ground is `CadPlane.Xz`.
 
 ## Install
 
@@ -23,24 +23,26 @@ dotnet add package Novolis.Cad.Query
 ```csharp
 using Novolis.Cad.Query;
 
-var plate = CadModel.Workplane("XZ")
+var plate = CadModel.Workplane(CadPlane.Xz)
     .Box(0.080f, 0.010f, 0.060f)
-    .Faces(">Y")
+    .Faces(CadFace.PlusY)
     .Workplane()
     .Hole(0.008f);
 
 plate.Save("plate.cadjson");
 plate.ExportStl("plate.stl");
+plate.ExportPng("plate.png");
+plate.ExportSvg("plate.svg", view => view.Orbit(45).Elevation(45).AimAt(0, 0, 0));
 ```
 
-`Hole` takes a diameter in meters. Booleans use the existing mesh evaluator (AABB triangle filter).
+`Hole` takes a diameter in meters. Preview cameras default to 45° orbit, 45° elevation, aimed at workspace origin, with distance fitted to the model.
 
 ## Query
 
 ```csharp
 var doc = CadQuery.Load("plate.cadjson");
 Console.WriteLine(CadQuery.Describe(doc));
-var hits = CadQuery.Find(doc, kind: "boolean");
+var hits = CadQuery.Find(doc, CadEntityKind.Boolean);
 var bounds = CadQuery.Bounds(doc);
 ```
 
@@ -48,11 +50,12 @@ var bounds = CadQuery.Bounds(doc);
 
 | API | Purpose |
 |-----|---------|
-| `CadModel.Workplane` | Start a fluent model on XY/XZ/YZ |
-| `Workplane.Box` / `Cylinder` / `Sphere` | Analytic solids centered on the workplane |
-| `Workplane.Rect` / `Circle` / `Extrude` | Sketch then extrude to box/cylinder |
-| `Workplane.Faces` / `Hole` / `Cut` / `Union` | Face workplane, diameter hole, booleans |
+| `CadModel.Workplane(CadPlane)` | Start a fluent model on Xz/Yz/Yx |
+| `Workplane.Box` / `Cylinder` / `Sphere` | Solids on the workplane |
+| `Workplane.Rect` / `Circle` / `Extrude` | Sketch then extrude |
+| `Workplane.Faces(CadFace)` / `Hole` / `Cut` / `Union` | Face workplane, diameter hole, booleans |
 | `CadQuery.Describe` / `Find` / `Bounds` | Compact document summaries |
+| `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
 
 ## Related / dogfood

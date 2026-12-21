@@ -42,7 +42,7 @@ internal static class CadModelEvaluatorCadRebuild
             "intersect" or "intersection" => MeshBooleanKind.Intersection,
             _ => MeshBooleanKind.Union,
         };
-        cache.CadMeshes[entity.Id] = MeshBoolean.ApplySolid(left!, right!, op);
+        cache.CadMeshes[entity.Id] = CadMeshCsg.Apply(left!, right!, op);
         return true;
     }
 

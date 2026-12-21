@@ -5,17 +5,13 @@ namespace Novolis.Cad.Query;
 /// <summary>Right-handed workplane: origin plus orthonormal U/V and normal.</summary>
 internal readonly record struct CadWorkplaneFrame(Vector3 Origin, Vector3 U, Vector3 V, Vector3 Normal)
 {
-    public static CadWorkplaneFrame FromPlane(string plane)
+    public static CadWorkplaneFrame FromPlane(CadPlane plane) => plane switch
     {
-        var key = plane.Trim().ToUpperInvariant();
-        return key switch
-        {
-            "XY" or "XZ" => new CadWorkplaneFrame(Vector3.Zero, Vector3.UnitX, Vector3.UnitZ, Vector3.UnitY),
-            "YZ" => new CadWorkplaneFrame(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, Vector3.UnitX),
-            "YX" => new CadWorkplaneFrame(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ),
-            _ => throw new ArgumentOutOfRangeException(nameof(plane), plane, "Plane must be XY, XZ, YZ, or YX."),
-        };
-    }
+        CadPlane.Xz => new CadWorkplaneFrame(Vector3.Zero, Vector3.UnitX, Vector3.UnitZ, Vector3.UnitY),
+        CadPlane.Yz => new CadWorkplaneFrame(Vector3.Zero, Vector3.UnitY, Vector3.UnitZ, Vector3.UnitX),
+        CadPlane.Yx => new CadWorkplaneFrame(Vector3.Zero, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ),
+        _ => throw new ArgumentOutOfRangeException(nameof(plane), plane, null),
+    };
 
     public CadWorkplaneFrame WithOrigin(Vector3 origin) => this with { Origin = origin };
 

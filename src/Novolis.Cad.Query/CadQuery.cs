@@ -31,7 +31,7 @@ public static class CadQuery
     {
         ArgumentNullException.ThrowIfNull(document);
         var kinds = document.Entities
-            .GroupBy(e => e.Kind, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(e => CadKinds.TryParse(e.Kind, out var kind) ? kind.ToString() : e.Kind, StringComparer.OrdinalIgnoreCase)
             .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => $"{g.Key}={g.Count()}");
         var sb = new StringBuilder();
@@ -50,15 +50,19 @@ public static class CadQuery
         return sb.ToString();
     }
 
-    public static IReadOnlyList<CadQueryHit> Find(CadDocument document, string? kind = null, string? name = null)
+    public static IReadOnlyList<CadQueryHit> Find(CadDocument document, CadEntityKind? kind = null, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         IEnumerable<CadEntity> query = document.Entities;
-        if (!string.IsNullOrWhiteSpace(kind))
-            query = query.Where(e => string.Equals(e.Kind, kind, StringComparison.OrdinalIgnoreCase));
+        if (kind is { } wanted)
+            query = query.Where(e => CadKinds.Is(e, wanted));
         if (!string.IsNullOrWhiteSpace(name))
             query = query.Where(e => e.Name is not null && e.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
-        return query.Select(e => new CadQueryHit(e.Id, e.Kind, e.Name, e.Summary)).ToArray();
+        return query.Select(e => new CadQueryHit(
+            e.Id,
+            CadKinds.TryParse(e.Kind, out var parsed) ? parsed : null,
+            e.Name,
+            e.Summary)).ToArray();
     }
 
     public static CadQueryBounds Bounds(CadDocument document, string? name = null)

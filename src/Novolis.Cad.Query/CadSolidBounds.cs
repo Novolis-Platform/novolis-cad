@@ -48,6 +48,20 @@ internal static class CadSolidBounds
             return true;
         }
 
+        if (kind is "mesh" && entity.MeshVertices is { Count: > 0 })
+        {
+            min = CadVec.To(entity.MeshVertices[0]);
+            max = min;
+            foreach (var vertex in entity.MeshVertices)
+            {
+                var p = CadVec.To(vertex);
+                min = Vector3.Min(min, p);
+                max = Vector3.Max(max, p);
+            }
+
+            return true;
+        }
+
         return false;
     }
 

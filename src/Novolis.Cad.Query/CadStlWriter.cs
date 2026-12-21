@@ -47,7 +47,7 @@ public static class CadStlWriter
         var ids = new HashSet<Guid>();
         foreach (var entity in document.Entities)
         {
-            if (!string.Equals(entity.Kind, "boolean", StringComparison.OrdinalIgnoreCase))
+            if (!CadKinds.Is(entity, CadEntityKind.Boolean))
                 continue;
             if ((entity.TargetId ?? entity.LeftId) is { } left)
                 ids.Add(left);

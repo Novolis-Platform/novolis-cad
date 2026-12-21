@@ -13,6 +13,8 @@ public static class CadScript
         string? stl = null;
         string? scene = null;
         string? phys = null;
+        string? png = null;
+        string? svg = null;
         for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
@@ -31,6 +33,12 @@ public static class CadScript
                 case "--phys":
                     phys = Next();
                     break;
+                case "--png":
+                    png = Next();
+                    break;
+                case "--svg":
+                    svg = Next();
+                    break;
             }
         }
 
@@ -48,6 +56,10 @@ public static class CadScript
             model.ExportScene(scene);
         if (!string.IsNullOrWhiteSpace(phys))
             model.ExportPhys(phys);
+        if (!string.IsNullOrWhiteSpace(png))
+            model.ExportPng(png);
+        if (!string.IsNullOrWhiteSpace(svg))
+            model.ExportSvg(svg);
         Console.WriteLine(CadQuery.Describe(model.Document));
         return 0;
     }

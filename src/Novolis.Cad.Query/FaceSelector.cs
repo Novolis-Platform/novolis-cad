@@ -2,20 +2,20 @@ using System.Numerics;
 
 namespace Novolis.Cad.Query;
 
-/// <summary>Selected analytic face on the current solid (`&gt;Y`, `&lt;X`, …).</summary>
+/// <summary>Selected analytic face on the current solid.</summary>
 public sealed class FaceSelector
 {
     private readonly Workplane _workplane;
 
-    internal FaceSelector(Workplane workplane, string selector, Vector3 origin, Vector3 normal)
+    internal FaceSelector(Workplane workplane, CadFace face, Vector3 origin, Vector3 normal)
     {
         _workplane = workplane;
-        Selector = selector;
+        Face = face;
         Origin = origin;
         Normal = normal;
     }
 
-    public string Selector { get; }
+    public CadFace Face { get; }
 
     public Vector3 Origin { get; }
 

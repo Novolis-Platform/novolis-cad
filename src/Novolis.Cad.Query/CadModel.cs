@@ -7,13 +7,16 @@ namespace Novolis.Cad.Query;
 /// <summary>Fluent CAD model that records operations onto a <see cref="CadDocument"/>.</summary>
 public sealed class CadModel
 {
-    internal CadModel(CadDocument document)
+    internal CadModel(CadDocument document, bool restoring = false)
     {
         Document = document;
         CadVec.EnsureDefaultLayer(document);
         if (string.IsNullOrWhiteSpace(document.CreatedAt))
             document.CreatedAt = DateTime.UtcNow.ToString("O");
-        document.Generator = new CadGenerator { Name = "Novolis.Cad.Query", Version = "2027.0.0" };
+        if (!restoring)
+            document.Generator = new CadGenerator { Name = "Novolis.Cad.Query", Version = "2027.0.0" };
+        if (restoring)
+            RestoreCurrentSolid();
     }
 
     public CadDocument Document { get; }
@@ -24,10 +27,10 @@ public sealed class CadModel
 
     internal int NameSeq { get; set; }
 
-    public static Workplane Workplane(string plane) =>
+    public static Workplane Workplane(CadPlane plane) =>
         new(new CadModel(new CadDocument { Name = "Untitled" }), CadWorkplaneFrame.FromPlane(plane));
 
-    public static CadModel Load(string path) => new(CadQuery.Load(path));
+    public static CadModel Load(string path) => new(CadQuery.Load(path), restoring: true);
 
     public void Save(string path) => CadQuery.Save(Document, path);
 
@@ -42,6 +45,12 @@ public sealed class CadModel
     public void ExportStl(string path) => CadStlWriter.Write(Document, path, CurrentSolidId);
 
     public void ExportScene(string path) => CadSceneBridge.SaveNov3dJson(Document, path);
+
+    public void ExportPng(string path, Func<CadView, CadView>? camera = null) =>
+        CadPreview.WritePng(Document, path, CadPreview.Resolve(camera), CurrentSolidId);
+
+    public void ExportSvg(string path, Func<CadView, CadView>? camera = null) =>
+        CadPreview.WriteSvg(Document, path, CadPreview.Resolve(camera), CurrentSolidId);
 
     internal CadEntity Add(CadEntity entity)
     {
@@ -58,4 +67,16 @@ public sealed class CadModel
     }
 
     internal string NextName(string prefix) => $"{prefix}{++NameSeq}";
+
+    private void RestoreCurrentSolid()
+    {
+        NameSeq = Document.Entities.Count;
+        for (var i = Document.Entities.Count - 1; i >= 0; i--)
+        {
+            if (!CadKinds.IsSolid(Document.Entities[i]))
+                continue;
+            CurrentSolidId = Document.Entities[i].Id;
+            return;
+        }
+    }
 }
