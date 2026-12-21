@@ -9,6 +9,7 @@
     <Project Path="src/Novolis.Cad.Drawing/Novolis.Cad.Drawing.csproj" />
     <Project Path="src/Novolis.Cad.Dxf/Novolis.Cad.Dxf.csproj" />
     <Project Path="src/Novolis.Cad.Generation/Novolis.Cad.Generation.csproj" />
+    <Project Path="src/Novolis.Cad.Query/Novolis.Cad.Query.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Novolis.Cad.Unit/Novolis.Cad.Unit.csproj" />

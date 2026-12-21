@@ -20,6 +20,7 @@
     <ProjectReference Include="../../src/Novolis.Cad.Visibility/Novolis.Cad.Visibility.csproj" />
     <ProjectReference Include="../../src/Novolis.Cad.Drawing/Novolis.Cad.Drawing.csproj" />
     <ProjectReference Include="../../src/Novolis.Cad.Generation/Novolis.Cad.Generation.csproj" />
+    <ProjectReference Include="../../src/Novolis.Cad.Query/Novolis.Cad.Query.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />

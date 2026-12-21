@@ -61,6 +61,7 @@ Avalonia-free CAD interchange packages for Novolis. Mesh scene graphs (`.nov3djs
 | [`Novolis.Cad.Blueprint`](src/Novolis.Cad.Blueprint/README.md) | `CadBlueprint` companion — walls, interiors, exteriors, openings + smart sheets |
 | [`Novolis.Cad.Evaluation`](src/Novolis.Cad.Evaluation/README.md) | Staged CadDocument eval + phys export |
 | [`Novolis.Cad.SceneBridge`](src/Novolis.Cad.SceneBridge/README.md) | `CadDocument` → `SceneDocument` tessellation bridge |
+| [`Novolis.Cad.Query`](src/Novolis.Cad.Query/README.md) | Fluent Workplane authoring + compact `.cadjson` query |
 
 Schemas: [novolis-governance](https://github.com/Novolis-Platform/novolis-governance) (`schemas/cad`). UI editor: [Novolis.Avalonia.Cad](https://github.com/Novolis-Platform/novolis-avalonia/tree/main/src/Novolis.Avalonia.Cad).
 
@@ -71,6 +72,7 @@ dotnet add package Novolis.Cad.Primitives
 dotnet add package Novolis.Cad.Blueprint
 dotnet add package Novolis.Cad.Evaluation
 dotnet add package Novolis.Cad.SceneBridge
+dotnet add package Novolis.Cad.Query
 ```
 
 **Prerequisites:** [.NET 11 SDK](https://dotnet.microsoft.com/download) (`net11.0`); `Novolis.*` packages from GitHub Packages at `2027.0.*`.

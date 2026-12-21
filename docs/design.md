@@ -9,3 +9,5 @@
 `Novolis.Cad.Evaluation` owns staged `CadDocument` evaluation and phys export (Avalonia-free).
 
 `Novolis.Cad.SceneBridge` projects `.cadjson` into `Novolis.Modeling.Scene` (`SceneDocument` / `.nov3djson`). Mesh scene authoring lives in **novolis-avalonia** (`Novolis.Modeling.Scene`, `Novolis.Modeling.Import.Assimp`), not in this repo.
+
+`Novolis.Cad.Query` is the fluent Workplane authoring and compact query API over the same `.cadjson` documents.

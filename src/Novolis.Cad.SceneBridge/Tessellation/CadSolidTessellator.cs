@@ -30,6 +30,18 @@ public static class CadSolidTessellator
                 mesh.Transform(Matrix4x4.CreateTranslation(CadVec.To(entity.Center)));
                 return mesh;
             }
+            case "cone" when entity.Center is not null:
+            {
+                var mesh = Cone(entity.Radius, entity.Height, 24);
+                mesh.Transform(Matrix4x4.CreateTranslation(CadVec.To(entity.Center)));
+                return mesh;
+            }
+            case "wedge" when CadShipGeometry.TryGetBox(entity, out var wedgeCenter, out var wedgeHe):
+            {
+                var mesh = Wedge(wedgeHe);
+                mesh.Transform(Matrix4x4.CreateTranslation(wedgeCenter));
+                return mesh;
+            }
             case "mesh" when entity.MeshVertices is { Count: > 0 } && entity.MeshIndices is { Count: > 0 }:
                 return FromStored(entity);
             default:
@@ -133,6 +145,75 @@ public static class CadSolidTessellator
             inds.Add(i0 + 3);
         }
 
+        var bottomCenter = verts.Count;
+        verts.Add(new Vector3(0, -hy, 0));
+        var topCenter = verts.Count;
+        verts.Add(new Vector3(0, hy, 0));
+        for (var i = 0; i < slices; i++)
+        {
+            var i0 = i * 2;
+            inds.Add(bottomCenter);
+            inds.Add(i0 + 2);
+            inds.Add(i0);
+            inds.Add(topCenter);
+            inds.Add(i0 + 1);
+            inds.Add(i0 + 3);
+        }
+
+        return new EditableMesh(verts, inds);
+    }
+
+    public static EditableMesh Cone(float radius, float height, int slices)
+    {
+        var verts = new List<Vector3>();
+        var inds = new List<int>();
+        var hy = height * 0.5f;
+        var apex = 0;
+        verts.Add(new Vector3(0, hy, 0));
+        for (var i = 0; i <= slices; i++)
+        {
+            var a = i / (float)slices * MathF.PI * 2f;
+            verts.Add(new Vector3(MathF.Cos(a) * radius, -hy, MathF.Sin(a) * radius));
+        }
+
+        for (var i = 0; i < slices; i++)
+        {
+            inds.Add(apex);
+            inds.Add(i + 1);
+            inds.Add(i + 2);
+        }
+
+        var bottomCenter = verts.Count;
+        verts.Add(new Vector3(0, -hy, 0));
+        for (var i = 0; i < slices; i++)
+        {
+            inds.Add(bottomCenter);
+            inds.Add(i + 2);
+            inds.Add(i + 1);
+        }
+
+        return new EditableMesh(verts, inds);
+    }
+
+    public static EditableMesh Wedge(Vector3 he)
+    {
+        var verts = new Vector3[]
+        {
+            new(-he.X, -he.Y, -he.Z),
+            new(he.X, -he.Y, -he.Z),
+            new(he.X, -he.Y, he.Z),
+            new(-he.X, -he.Y, he.Z),
+            new(-he.X, he.Y, -he.Z),
+            new(he.X, he.Y, -he.Z),
+        };
+        int[] inds =
+        [
+            0, 2, 1, 0, 3, 2,
+            0, 1, 5, 0, 5, 4,
+            0, 4, 3,
+            1, 2, 5,
+            3, 4, 5, 3, 5, 2,
+        ];
         return new EditableMesh(verts, inds);
     }
 }
