@@ -21,6 +21,38 @@ public static class CadStlWriter
         File.WriteAllText(path, Format(document.Name, mesh));
     }
 
+    internal static List<(EditableMesh Mesh, float[]? Color)> CollectParts(CadDocument document, Guid? solidId = null)
+    {
+        var evaluator = new CadModelEvaluator();
+        var cache = evaluator.Evaluate(document);
+        var parts = new List<(EditableMesh Mesh, float[]? Color)>();
+        if (solidId is { } id)
+        {
+            if (cache.CadMeshes.TryGetValue(id, out var solid) && solid.TriangleCount > 0)
+            {
+                var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+                parts.Add((solid, ColorOf(entity)));
+            }
+
+            return parts;
+        }
+
+        var consumed = OperandIds(document);
+        foreach (var entity in document.Entities)
+        {
+            if (consumed.Contains(entity.Id))
+                continue;
+            if (!cache.CadMeshes.TryGetValue(entity.Id, out var mesh) || mesh.TriangleCount == 0)
+                continue;
+            parts.Add((mesh, ColorOf(entity)));
+        }
+
+        return parts;
+    }
+
+    private static float[]? ColorOf(CadEntity? entity) =>
+        entity?.Color ?? entity?.Style?.Color;
+
     public static EditableMesh Collect(CadDocument document, Guid? solidId = null)
     {
         var evaluator = new CadModelEvaluator();

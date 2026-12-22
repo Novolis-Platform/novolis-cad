@@ -76,7 +76,15 @@ public static class CadPreview
                         new SvgPoint(tri.B.X, tri.B.Y),
                         new SvgPoint(tri.C.X, tri.C.Y),
                     ],
-                    p => p.Fill(SvgPaint.Color(tri.Hex)).Stroke(SvgPaint.Color("#282c34")).StrokeWidth(0.6));
+                    p => p.Fill(SvgPaint.Color(tri.Hex)).Stroke(SvgPaint.None));
+            }
+
+            foreach (var edge in frame.Edges)
+            {
+                doc.Line(
+                    new SvgPoint(edge.A.X, edge.A.Y),
+                    new SvgPoint(edge.B.X, edge.B.Y),
+                    line => line.Stroke(SvgPaint.Color("#282c34")).StrokeWidth(1.1));
             }
         });
         File.WriteAllText(path, svg.ToString());
@@ -100,7 +108,7 @@ public static class CadPreview
             IsAntialias = true,
             Style = SKPaintStyle.Stroke,
             Color = new SKColor(40, 44, 52),
-            StrokeWidth = 1f,
+            StrokeWidth = 1.15f,
         };
         foreach (var tri in frame.Triangles)
         {
@@ -110,10 +118,12 @@ public static class CadPreview
             builder.LineTo(tri.C.X, tri.C.Y);
             builder.Close();
             using var path2d = builder.Detach();
-            fill.Color = tri.Color;
+            fill.Color = Average(tri.ColorA, tri.ColorB, tri.ColorC);
             canvas.DrawPath(path2d, fill);
-            canvas.DrawPath(path2d, stroke);
         }
+
+        foreach (var edge in frame.Edges)
+            canvas.DrawLine(edge.A.X, edge.A.Y, edge.B.X, edge.B.Y, stroke);
 
         return bitmap;
     }
@@ -169,31 +179,164 @@ public static class CadPreview
         var aspect = view.PixelWidth / (float)view.PixelHeight;
         var tanHalf = MathF.Tan(fov * 0.5f);
 
-        var triangles = new List<PreviewTriangle>(mesh.TriangleCount);
+        var light = Vector3.Normalize(new Vector3(0.35f, 0.8f, 0.45f));
+        var triangles = new List<PreviewTriangle>();
+        var edges = new List<PreviewEdge>();
+        foreach (var part in CadStlWriter.CollectParts(document, solidId))
+            AddPart(part.Mesh, part.Color, eye, right, up, forward, tanHalf, aspect, view, light, triangles, edges);
+
+        if (triangles.Count == 0)
+            throw new InvalidOperationException("Document has no evaluable mesh for preview.");
+
+        triangles.Sort((x, y) => y.Depth.CompareTo(x.Depth));
+        return new PreviewFrame(view, triangles, edges);
+    }
+
+    private static void AddPart(
+        EditableMesh mesh,
+        float[]? color,
+        Vector3 eye,
+        Vector3 right,
+        Vector3 up,
+        Vector3 forward,
+        float tanHalf,
+        float aspect,
+        CadView view,
+        Vector3 light,
+        List<PreviewTriangle> triangles,
+        List<PreviewEdge> edges)
+    {
+        var normals = SmoothNormals(mesh);
+        var faces = new List<PreviewFace>(mesh.TriangleCount);
         for (var i = 0; i < mesh.Indices.Count; i += 3)
         {
-            var wa = mesh.Vertices[mesh.Indices[i]];
-            var wb = mesh.Vertices[mesh.Indices[i + 1]];
-            var wc = mesh.Vertices[mesh.Indices[i + 2]];
-            if (!TryProject(wa, eye, right, up, forward, tanHalf, aspect, view, out var pa)
-                || !TryProject(wb, eye, right, up, forward, tanHalf, aspect, view, out var pb)
-                || !TryProject(wc, eye, right, up, forward, tanHalf, aspect, view, out var pc))
-                continue;
+            var ia = mesh.Indices[i];
+            var ib = mesh.Indices[i + 1];
+            var ic = mesh.Indices[i + 2];
+            var wa = mesh.Vertices[ia];
+            var wb = mesh.Vertices[ib];
+            var wc = mesh.Vertices[ic];
             var normal = Vector3.Cross(wb - wa, wc - wa);
             if (normal.LengthSquared() < 1e-24f)
                 continue;
             normal = Vector3.Normalize(normal);
-            if (Vector3.Dot(normal, eye - wa) <= 0f)
+            var front = Vector3.Dot(normal, eye - wa) > 0f;
+            faces.Add(new PreviewFace(ia, ib, ic, normal, front));
+            if (!front)
                 continue;
-            var light = Vector3.Normalize(new Vector3(0.35f, 0.8f, 0.45f));
-            var shade = 0.28f + 0.72f * MathF.Max(0f, Vector3.Dot(normal, light));
+            if (!TryProject(wa, eye, right, up, forward, tanHalf, aspect, view, out var pa)
+                || !TryProject(wb, eye, right, up, forward, tanHalf, aspect, view, out var pb)
+                || !TryProject(wc, eye, right, up, forward, tanHalf, aspect, view, out var pc))
+                continue;
             var depth = Vector3.Dot((wa + wb + wc) / 3f - eye, forward);
-            triangles.Add(new PreviewTriangle(pa, pb, pc, Shade(shade), depth));
+            triangles.Add(new PreviewTriangle(
+                pa,
+                pb,
+                pc,
+                Paint(normals[ia], light, color),
+                Paint(normals[ib], light, color),
+                Paint(normals[ic], light, color),
+                depth));
         }
 
-        triangles.Sort((x, y) => y.Depth.CompareTo(x.Depth));
-        return new PreviewFrame(view, triangles);
+        var links = new Dictionary<(int, int), List<int>>();
+        for (var f = 0; f < faces.Count; f++)
+        {
+            AddLink(links, faces[f].A, faces[f].B, f);
+            AddLink(links, faces[f].B, faces[f].C, f);
+            AddLink(links, faces[f].C, faces[f].A, f);
+        }
+
+        foreach (var link in links)
+        {
+            var draw = link.Value.Count == 1;
+            if (link.Value.Count == 2)
+            {
+                var left = faces[link.Value[0]];
+                var rightFace = faces[link.Value[1]];
+                draw = left.Front != rightFace.Front
+                    || Vector3.Dot(left.Normal, rightFace.Normal) < 0.72f;
+            }
+
+            if (!draw)
+                continue;
+            if (!TryProject(mesh.Vertices[link.Key.Item1], eye, right, up, forward, tanHalf, aspect, view, out var a)
+                || !TryProject(mesh.Vertices[link.Key.Item2], eye, right, up, forward, tanHalf, aspect, view, out var b))
+                continue;
+            edges.Add(new PreviewEdge(a, b));
+        }
     }
+
+    private static void AddLink(Dictionary<(int, int), List<int>> links, int a, int b, int face)
+    {
+        var key = a < b ? (a, b) : (b, a);
+        if (!links.TryGetValue(key, out var list))
+        {
+            list = [];
+            links[key] = list;
+        }
+
+        list.Add(face);
+    }
+
+    private static Vector3[] SmoothNormals(EditableMesh mesh)
+    {
+        var normals = new Vector3[mesh.VertexCount];
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            var a = mesh.Indices[i];
+            var b = mesh.Indices[i + 1];
+            var c = mesh.Indices[i + 2];
+            var normal = Vector3.Cross(mesh.Vertices[b] - mesh.Vertices[a], mesh.Vertices[c] - mesh.Vertices[a]);
+            normals[a] += normal;
+            normals[b] += normal;
+            normals[c] += normal;
+        }
+
+        var welded = new Dictionary<(int, int, int), Vector3>();
+        for (var i = 0; i < mesh.VertexCount; i++)
+        {
+            var key = Quant(mesh.Vertices[i]);
+            welded[key] = welded.GetValueOrDefault(key) + normals[i];
+        }
+
+        for (var i = 0; i < mesh.VertexCount; i++)
+        {
+            var sum = welded[Quant(mesh.Vertices[i])];
+            normals[i] = sum.LengthSquared() < 1e-16f ? Vector3.UnitY : Vector3.Normalize(sum);
+        }
+
+        return normals;
+    }
+
+    private static (int, int, int) Quant(Vector3 point) =>
+        ((int)MathF.Round(point.X * 10000f), (int)MathF.Round(point.Y * 10000f), (int)MathF.Round(point.Z * 10000f));
+
+    private static SKColor Paint(Vector3 normal, Vector3 light, float[]? color)
+    {
+        var shade = 0.34f + 0.66f * MathF.Max(0f, Vector3.Dot(normal, light));
+        if (color is { Length: >= 3 })
+        {
+            var scale = color[0] > 1f || color[1] > 1f || color[2] > 1f ? 1f / 255f : 1f;
+            return new SKColor(
+                Channel(color[0] * scale * shade),
+                Channel(color[1] * scale * shade),
+                Channel(color[2] * scale * shade));
+        }
+
+        return new SKColor(
+            Channel((70f + 140f * shade) / 255f),
+            Channel((92f + 130f * shade) / 255f),
+            Channel((120f + 110f * shade) / 255f));
+    }
+
+    private static byte Channel(float value) =>
+        (byte)System.Math.Clamp((int)MathF.Round(value * 255f), 0, 255);
+
+    private static SKColor Average(SKColor a, SKColor b, SKColor c) => new(
+        (byte)((a.Red + b.Red + c.Red) / 3),
+        (byte)((a.Green + b.Green + c.Green) / 3),
+        (byte)((a.Blue + b.Blue + c.Blue) / 3));
 
     private static bool TryProject(
         Vector3 world,
@@ -222,19 +365,30 @@ public static class CadPreview
         return true;
     }
 
-    private static (SKColor Color, string Hex) Shade(float shade)
+    private readonly record struct PreviewTriangle(
+        Vector2 A,
+        Vector2 B,
+        Vector2 C,
+        SKColor ColorA,
+        SKColor ColorB,
+        SKColor ColorC,
+        float Depth)
     {
-        var r = (byte)System.Math.Clamp((int)(70 + 140 * shade), 0, 255);
-        var g = (byte)System.Math.Clamp((int)(92 + 130 * shade), 0, 255);
-        var b = (byte)System.Math.Clamp((int)(120 + 110 * shade), 0, 255);
-        return (new SKColor(r, g, b), $"#{r:x2}{g:x2}{b:x2}");
+        public string Hex
+        {
+            get
+            {
+                var r = (ColorA.Red + ColorB.Red + ColorC.Red) / 3;
+                var g = (ColorA.Green + ColorB.Green + ColorC.Green) / 3;
+                var b = (ColorA.Blue + ColorB.Blue + ColorC.Blue) / 3;
+                return $"#{r:x2}{g:x2}{b:x2}";
+            }
+        }
     }
 
-    private readonly record struct PreviewTriangle(Vector2 A, Vector2 B, Vector2 C, (SKColor Color, string Hex) Paint, float Depth)
-    {
-        public SKColor Color => Paint.Color;
-        public string Hex => Paint.Hex;
-    }
+    private readonly record struct PreviewEdge(Vector2 A, Vector2 B);
 
-    private sealed record PreviewFrame(CadView View, List<PreviewTriangle> Triangles);
+    private readonly record struct PreviewFace(int A, int B, int C, Vector3 Normal, bool Front);
+
+    private sealed record PreviewFrame(CadView View, List<PreviewTriangle> Triangles, List<PreviewEdge> Edges);
 }
