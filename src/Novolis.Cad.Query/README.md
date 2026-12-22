@@ -115,3 +115,13 @@ plate.Save(@"D:\out\plate.cadjson");
 | [`Novolis.Cad.Primitives`](../Novolis.Cad.Primitives/README.md) | `.cadjson` DTOs |
 | [`Novolis.Cad.Evaluation`](../Novolis.Cad.Evaluation/README.md) | Mesh evaluation + phys |
 | `novolis-cad` tool (`Novolis.Cad.Cli`) | Conversational host: inspect, model, import, export, drawings |
+
+## Static mesh and joint checks
+
+Create one `MeshProbe` per evaluated `CadMesh`, or use `MeshProbe.Box(lo, hi)` for an axis-aligned solid. Supply vertices in a common frame. Recreate the snapshots after edits. `a.Compare(b, tolerance)` uses model units and defaults to 0.00001. `MeshProbe.CheckJoint` tests the finding against an explicit bearing, seam, clearance or interference requirement.
+
+- Convex solids use separating axes from both sets of faces and edge cross products. For penetration, translate the second solid by `Axis * Depth` to reach contact. `Location` is a witness in the original intersection.
+- `GapLowerBound` is a proven lower bound. An insufficient bound leaves the requested minimum clearance unverified.
+- Coincident closed meshes are detected by their triangles regardless of vertex indexing or winding. Convex solids also allow different diagonals with identical vertices.
+- Nonconvex boundaries use separating planes, supporting triangle patches and triangle separation with containment checks. A positive `Chord` is a measured interval of shared interior centred on `Location` along `Axis`. A missed line sample cannot establish clearance.
+- Supply simple solid boundaries. The probe checks edge incidence after exact vertex welding and rejects degenerate triangles. It does not repair seams or certify freedom from self-intersection. Open boundaries, ambiguous contacts and inconclusive measurements stay unresolved. Face contact alone does not certify load capacity or joint intent.
