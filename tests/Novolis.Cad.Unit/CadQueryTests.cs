@@ -31,6 +31,7 @@ public sealed class CadQueryTests
             CadModel.Workplane(CadPlane.Xz).Box(0.080f, 0.010f, 0.060f).Document);
         var holeMesh = CadStlWriter.Collect(doc, boolean.Id);
         await Assert.That(holeMesh.TriangleCount).IsGreaterThan(boxMesh.TriangleCount);
+        await Assert.That(holeMesh.TriangleCount).IsLessThan(180);
         await Assert.That(HitsAlongY(holeMesh, 0f, 0f)).IsEqualTo(0);
         await Assert.That(HitsAlongY(boxMesh, 0f, 0f)).IsGreaterThan(0);
         await Assert.That(OpeningRadius(holeMesh, 0f)).IsEqualTo(0.004f).Within(0.001f);
