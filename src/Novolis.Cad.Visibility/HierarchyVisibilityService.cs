@@ -17,6 +17,9 @@ public sealed class HierarchyVisibilityService
     private readonly Stack<VisibilitySnapshot> _undo = new();
     private readonly Stack<VisibilitySnapshot> _redo = new();
     private HashSet<Guid>? _entityReveal;
+    private CadClassificationFilter? _classification;
+    private CadDocument? _document;
+    private Dictionary<Guid, CadEntity>? _entitiesById;
     private ICadHierarchySource? _hierarchy;
     private string _rootId = "ROOT";
     private string _unclassifiedFallbackId = "DIAGNOSTICS";
@@ -26,6 +29,8 @@ public sealed class HierarchyVisibilityService
     public bool IsolationActive => _isolationStack.Count > 0 || _entityReveal is not null;
     public string? ActivePresetLabel { get; private set; }
     public bool HasEntityRevealFilter => _entityReveal is not null;
+    public bool HasClassificationFilter => _classification is not null && !_classification.IsEmpty;
+    public CadClassificationFilter? ClassificationFilter => _classification;
 
     public void BindHierarchy(
         ICadHierarchySource hierarchy,
@@ -34,6 +39,7 @@ public sealed class HierarchyVisibilityService
         string? unclassifiedFallbackId = null)
     {
         _hierarchy = hierarchy;
+        _document = document;
         _rootId = rootId ?? hierarchy.RootId;
         if (!string.IsNullOrWhiteSpace(unclassifiedFallbackId))
             _unclassifiedFallbackId = unclassifiedFallbackId!;
@@ -67,10 +73,48 @@ public sealed class HierarchyVisibilityService
         if (_entityReveal is not null && !_entityReveal.Contains(entityId))
             return false;
 
+        if (!MatchesClassification(entityId))
+            return false;
+
         if (_entityToNode.TryGetValue(entityId, out var nodeId))
             return IsEffectivelyVisible(nodeId);
 
         return IsEffectivelyVisible(_unclassifiedFallbackId);
+    }
+
+    /// <summary>
+    /// Restrict visibility by layer, space, and tag.
+    /// Combines with hierarchy Inherit/Visible/Hidden using AND.
+    /// </summary>
+    public void SetClassificationFilter(CadClassificationFilter? filter)
+    {
+        _classification = filter is null || filter.IsEmpty ? null : filter;
+        Changed?.Invoke();
+    }
+
+    public void SetClassificationFilter(CadDocument document, CadClassificationFilter? filter)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        _document = document;
+        _entitiesById = null;
+        SetClassificationFilter(filter);
+    }
+
+    public void ClearClassificationFilter()
+    {
+        if (_classification is null)
+            return;
+        _classification = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Apply a classification query as the entity reveal set (drawings / 3D isolate).</summary>
+    public void RevealClassification(CadDocument document, CadClassificationFilter filter)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(filter);
+        _document = document;
+        SetEntityRevealFilter(CadClassificationQuery.SelectIds(document, filter));
     }
 
     public void SetEntityRevealFilter(IEnumerable<Guid>? entityIds)
@@ -147,6 +191,7 @@ public sealed class HierarchyVisibilityService
 
         _overrides.Clear();
         _entityReveal = null;
+        _classification = null;
         HideAllTopLevelExcept(selectedNodeId);
         EnsureAncestorsVisible(selectedNodeId);
         SetLocal(selectedNodeId, LocalVisibility.Visible, recordUndo: false);
@@ -161,6 +206,7 @@ public sealed class HierarchyVisibilityService
     {
         if (_entityReveal is not null)
             ClearEntityRevealFilter();
+        ClearClassificationFilter();
         if (_isolationStack.Count == 0)
             return;
         var prior = _isolationStack.Pop();
@@ -236,6 +282,9 @@ public sealed class HierarchyVisibilityService
     public void RebuildEntityMap(CadDocument? document = null)
     {
         _entityToNode.Clear();
+        _entitiesById = null;
+        if (document is not null)
+            _document = document;
         if (_hierarchy is null)
             return;
 
@@ -275,6 +324,18 @@ public sealed class HierarchyVisibilityService
 
     public string? SemanticNodeForEntity(Guid entityId) =>
         _entityToNode.TryGetValue(entityId, out var id) ? id : null;
+
+    private bool MatchesClassification(Guid entityId)
+    {
+        if (_classification is null || _classification.IsEmpty)
+            return true;
+        if (_document is null)
+            return true;
+        _entitiesById ??= _document.Entities.ToDictionary(entity => entity.Id);
+        if (!_entitiesById.TryGetValue(entityId, out var entity))
+            return false;
+        return CadClassificationQuery.Matches(_document, entity, _classification);
+    }
 
     private bool ResolveWalk(string nodeId, HashSet<string> visited)
     {

@@ -211,19 +211,20 @@ public sealed class CadSession
         };
     }
 
-    public void ExportStl(string path, string? name = null) =>
-        CadStlWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id);
+    public void ExportStl(string path, string? name = null, CadClassificationFilter? classification = null) =>
+        CadStlWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id, classification);
 
-    public void ExportPng(string path, CadView? view = null, string? name = null) =>
-        CadPreview.WritePng(Document, path, view, name is null ? null : RequireRoot(name).Id);
+    public void ExportPng(string path, CadView? view = null, string? name = null, CadClassificationFilter? classification = null) =>
+        CadPreview.WritePng(Document, path, view, name is null ? null : RequireRoot(name).Id, classification);
 
-    public void ExportSvg(string path, CadView? view = null, string? name = null) =>
-        CadPreview.WriteSvg(Document, path, view, name is null ? null : RequireRoot(name).Id);
+    public void ExportSvg(string path, CadView? view = null, string? name = null, CadClassificationFilter? classification = null) =>
+        CadPreview.WriteSvg(Document, path, view, name is null ? null : RequireRoot(name).Id, classification);
 
-    public void Snapshot(string path, string? name = null) =>
-        CadPreview.WriteContactSheet(Document, path, name is null ? null : RequireRoot(name).Id);
+    public void Snapshot(string path, string? name = null, CadClassificationFilter? classification = null) =>
+        CadPreview.WriteContactSheet(Document, path, name is null ? null : RequireRoot(name).Id, classification);
 
-    public void ExportScene(string path) => CadSceneBridge.SaveNov3dJson(Document, path);
+    public void ExportScene(string path, CadClassificationFilter? classification = null) =>
+        CadSceneBridge.SaveNov3dJson(Document, path, new CadSceneBridgeOptions { Classification = classification });
 
     public void ExportPhys(string path)
     {

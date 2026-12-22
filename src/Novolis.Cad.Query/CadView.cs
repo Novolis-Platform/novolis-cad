@@ -2,14 +2,14 @@ using System.Numerics;
 
 namespace Novolis.Cad.Query;
 
-/// <summary>Preview camera for PNG/SVG export. Defaults: 45° orbit, 45° elevation, aim at workspace origin.</summary>
+/// <summary>Preview camera for PNG/SVG export. Defaults: 45° orbit, 45° elevation, aim at the drawn bounds center.</summary>
 public sealed class CadView
 {
     public float OrbitDegrees { get; private set; } = 45f;
 
     public float ElevationDegrees { get; private set; } = 45f;
 
-    public Vector3 Aim { get; private set; } = Vector3.Zero;
+    public Vector3? Aim { get; private set; }
 
     public float? DistanceMeters { get; private set; }
 

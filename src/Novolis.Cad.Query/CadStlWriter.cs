@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text;
 using Novolis.Cad.Evaluation;
 using Novolis.Cad.Primitives;
+using Novolis.Cad.SceneBridge;
 using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.Query;
@@ -10,18 +11,21 @@ namespace Novolis.Cad.Query;
 /// <summary>ASCII STL export from evaluated CAD meshes.</summary>
 public static class CadStlWriter
 {
-    public static void Write(CadDocument document, string path, Guid? solidId = null)
+    public static void Write(CadDocument document, string path, Guid? solidId = null, CadClassificationFilter? classification = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var mesh = Collect(document, solidId);
+        var mesh = Collect(document, solidId, classification);
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
         File.WriteAllText(path, Format(document.Name, mesh));
     }
 
-    internal static List<(EditableMesh Mesh, float[]? Color)> CollectParts(CadDocument document, Guid? solidId = null)
+    internal static List<(EditableMesh Mesh, float[]? Color)> CollectParts(
+        CadDocument document,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null)
     {
         var evaluator = new CadModelEvaluator();
         var cache = evaluator.Evaluate(document);
@@ -33,6 +37,13 @@ public static class CadStlWriter
                 var entity = document.Entities.FirstOrDefault(item => item.Id == id);
                 parts.Add((solid, ColorOf(entity)));
             }
+            else
+            {
+                var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+                var tess = entity is null ? null : CadEntityTessellator.TryTessellate(entity);
+                if (tess is { TriangleCount: > 0 })
+                    parts.Add((tess, ColorOf(entity)));
+            }
 
             return parts;
         }
@@ -42,9 +53,18 @@ public static class CadStlWriter
         {
             if (consumed.Contains(entity.Id))
                 continue;
-            if (!cache.CadMeshes.TryGetValue(entity.Id, out var mesh) || mesh.TriangleCount == 0)
+            if (classification is { IsEmpty: false }
+                && !CadClassificationQuery.Matches(document, entity, classification))
                 continue;
-            parts.Add((mesh, ColorOf(entity)));
+            if (cache.CadMeshes.TryGetValue(entity.Id, out var mesh) && mesh.TriangleCount > 0)
+            {
+                parts.Add((mesh, ColorOf(entity)));
+                continue;
+            }
+
+            var tess = CadEntityTessellator.TryTessellate(entity);
+            if (tess is { TriangleCount: > 0 })
+                parts.Add((tess, ColorOf(entity)));
         }
 
         return parts;
@@ -53,24 +73,14 @@ public static class CadStlWriter
     private static float[]? ColorOf(CadEntity? entity) =>
         entity?.Color ?? entity?.Style?.Color;
 
-    public static EditableMesh Collect(CadDocument document, Guid? solidId = null)
+    public static EditableMesh Collect(
+        CadDocument document,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null)
     {
-        var evaluator = new CadModelEvaluator();
-        var cache = evaluator.Evaluate(document);
-        if (solidId is { } id && cache.CadMeshes.TryGetValue(id, out var solid))
-            return solid;
-
         EditableMesh? merged = null;
-        var consumed = OperandIds(document);
-        foreach (var entity in document.Entities)
-        {
-            if (consumed.Contains(entity.Id))
-                continue;
-            if (!cache.CadMeshes.TryGetValue(entity.Id, out var mesh) || mesh.TriangleCount == 0)
-                continue;
+        foreach (var (mesh, _) in CollectParts(document, solidId, classification))
             merged = merged is null ? mesh.Clone() : Concat(merged, mesh);
-        }
-
         return merged ?? new EditableMesh();
     }
 

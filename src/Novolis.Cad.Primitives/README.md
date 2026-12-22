@@ -9,8 +9,9 @@
 Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` documents.
 
 - Document / entity / layer DTOs (`CadDocument`, `CadEntity`, …)
+- Classification query over layers, spaces, and tags (`CadClassificationQuery`)
 - Workspace and selection enums (`CadWorkspace`, `CadSelectionMode`, …)
-- Vec / deck / bounds helpers (`CadVec`, `CadShipGeometry`)
+- Vec / elevation / bounds helpers (`CadVec`, `CadShipGeometry`). Ship `deck` is optional stacking; generic documents use layers and world Y.
 - Opening wall-split helper (`OpeningDerivation`)
 - Phys mesh / collider DTOs (`CadPhysDocument`)
 
@@ -51,10 +52,11 @@ var workspace = CadWorkspaceMapping.Parse("modeling");
 | `CadDocument` | Root `.cadjson`: `Format`, `Entities`, `Layers`, `Camera`, `UnitScaleMeters` |
 | `CadEntity` | Polymorphic entity by `Kind`; geometry fields (`A`/`B`, `Center`, `Points`, `MeshVertices`/`MeshIndices`) |
 | `CadLayer`, `CadCamera`, `CadGenerator`, `CadTransform` | Document metadata |
+| `CadClassificationQuery` | Include/exclude by layer, space, and tag |
 | `CadPhysDocument` | `.cadphys`: `Meshes`, `Colliders`, `BaseDocument` |
 | `CadWorkspace` | Cad, Modeling, Preview |
 | `CadWorkspaceMapping` | `Parse`, `ToStorage`, `ToDisplay`, `FromViewMode`, `ToViewMode` |
-| `CadVec` | `Xz`, `Xyz`, `Plan`, deck helpers, `EnumerateWorldPoints`, `TranslateEntity` |
+| `CadVec` | `Xz`, `Xyz`, `Plan`, elevation / optional ship deck helpers, `EnumerateWorldPoints`, `TranslateEntity` |
 | `CadShipGeometry.TryGetBox` | Extract box center/half-extents from entity |
 | `OpeningDerivation.Apply` | Split walls at opening footprints |
 

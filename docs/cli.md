@@ -32,8 +32,9 @@ session.Save(@"D:\parts\plate.cadjson");
 | `AddMesh` / `ImportStl` | Store a welded triangle mesh |
 | `Faces` / `Report` | Named-face samples and a compact report |
 | `Save` | Write `.cadjson` |
-| `ExportStl` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export |
-| `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json` |
+| `ExportStl` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export; optional layer/space/tag classification |
+| `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json`; scene export accepts the same classification filter |
+| `CadQuery.Select` | Include/exclude by layer, space, and tag |
 
 `Body.Open(document, name)` reseeds named faces from the current bounds. Features that need `end` or another stored extrude face should run before the first save, or the CLI should select `top` / `front` and the other bounds faces.
 

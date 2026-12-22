@@ -65,6 +65,10 @@ public static class CadQuery
             e.Summary)).ToArray();
     }
 
+    /// <summary>Select entities by layer, space, and tag.</summary>
+    public static IReadOnlyList<CadEntity> Select(CadDocument document, CadClassificationFilter filter) =>
+        CadClassificationQuery.Select(document, filter);
+
     public static CadQueryBounds Bounds(CadDocument document, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(document);

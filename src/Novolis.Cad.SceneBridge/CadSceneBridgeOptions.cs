@@ -1,3 +1,5 @@
+using Novolis.Cad.Primitives;
+
 namespace Novolis.Cad.SceneBridge;
 
 /// <summary>Options for <see cref="CadSceneBridge"/>.</summary>
@@ -11,4 +13,7 @@ public sealed class CadSceneBridgeOptions
 
     /// <summary>Include ceiling plates when tessellating spaces.</summary>
     public bool IncludeSpaceCeilings { get; set; }
+
+    /// <summary>When set, tessellate only entities that match layers, spaces, and tags.</summary>
+    public CadClassificationFilter? Classification { get; set; }
 }

@@ -15,6 +15,15 @@ public sealed class CadEntity
 
     public Guid? ParentId { get; set; }
 
+    /// <summary>
+    /// Spaces this entity belongs to or bounds. A space entity is a member of itself.
+    /// An entity may belong to more than one space.
+    /// </summary>
+    public List<Guid>? SpaceIds { get; set; }
+
+    /// <summary>Orthogonal labels for include/exclude, independent of layers, spaces, and hierarchy.</summary>
+    public List<string>? Tags { get; set; }
+
     public string Kind { get; set; } = "line";
 
     public List<CadHook>? Hooks { get; set; }
@@ -40,7 +49,10 @@ public sealed class CadEntity
     /// <summary>Wall / extruded thickness (meters). Also used as box width fallback.</summary>
     public float Thickness { get; set; }
 
-    /// <summary>Ship deck index; 0 = mid, negative = lower.</summary>
+    /// <summary>
+    /// Optional ship stacking index; 0 = mid, negative = lower.
+    /// Generic CAD uses layers for storeys and world Y for elevation.
+    /// </summary>
     public int Deck { get; set; }
 
     public float[]? HalfExtents { get; set; }
@@ -178,8 +190,12 @@ public sealed class CadEntity
                 "spline" => $"{name} — spline deg={Degree} cps={ControlPoints?.Count ?? 0}",
                 "box" when CadShipGeometry.TryGetBox(this, out _, out var he) =>
                     $"{name} — box {he.X * 2:0.##}×{he.Y * 2:0.##}×{he.Z * 2:0.##}",
-                "wall" => $"{name} — wall t={Thickness:0.##} h={Height:0.##} deck={Deck}",
-                "space" => $"{name} — space h={Height:0.##} deck={Deck}",
+                "wall" => Deck == 0
+                    ? $"{name} — wall t={Thickness:0.##} h={Height:0.##}"
+                    : $"{name} — wall t={Thickness:0.##} h={Height:0.##} deck={Deck}",
+                "space" => Deck == 0
+                    ? $"{name} — space h={Height:0.##}"
+                    : $"{name} — space h={Height:0.##} deck={Deck}",
                 "opening" => $"{name} — opening {OpeningType ?? "door"}",
                 "cylinder" => $"{name} — cylinder r={Radius:0.##} h={Height:0.##}",
                 "sphere" => $"{name} — sphere r={Radius:0.##}",

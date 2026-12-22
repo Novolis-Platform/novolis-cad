@@ -52,8 +52,9 @@ public static class CadGeometryNormalizer
 
         if (kind is "wall" && entity.A is { Length: >= 3 } && entity.B is { Length: >= 3 })
         {
-            var a = CadVec.To(entity.A);
-            var b = CadVec.To(entity.B);
+            var lift = new Vector3(0, CadVec.PlanLift(entity), 0);
+            var a = CadVec.To(entity.A) + lift;
+            var b = CadVec.To(entity.B) + lift;
             var h = System.Math.Max(0.05f, entity.Height);
             var corners = new[]
             {
@@ -87,6 +88,13 @@ public static class CadGeometryNormalizer
             var ring = ExtractRing(entity);
             if (ring.Length >= 3)
             {
+                var lift = CadVec.PlanLift(entity);
+                if (lift != 0f)
+                {
+                    for (var i = 0; i < ring.Length; i++)
+                        ring[i] += new Vector3(0, lift, 0);
+                }
+
                 var h = System.Math.Max(0f, entity.Height);
                 var bounds = BoundsOf(ring);
                 if (h > 0)

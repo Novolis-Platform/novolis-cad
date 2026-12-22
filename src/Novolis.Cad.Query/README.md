@@ -35,14 +35,22 @@ plate.ExportPng("plate.png");
 plate.ExportSvg("plate.svg", view => view.Orbit(45).Elevation(45).AimAt(0, 0, 0));
 ```
 
-`Hole` takes a diameter in meters. Preview cameras default to 45° orbit, 45° elevation, aimed at workspace origin, with distance fitted to the model.
+`Hole` takes a diameter in meters. Preview cameras default to 45° orbit, 45° elevation, aimed at the drawn bounds center, with distance fitted to the model.
 
 ## Query
 
 ```csharp
+using Novolis.Cad.Primitives;
+
 var doc = CadQuery.Load("plate.cadjson");
 Console.WriteLine(CadQuery.Describe(doc));
 var hits = CadQuery.Find(doc, CadEntityKind.Boolean);
+var tagged = CadQuery.Select(doc, new CadClassificationFilter
+{
+    IncludeSpaceNames = ["STAIR"],
+    IncludeTags = ["opening"],
+    IncludeLayerNames = ["L0"],
+});
 var bounds = CadQuery.Bounds(doc);
 ```
 
@@ -102,7 +110,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `Workplane.Box` / `Cylinder` / `Sphere` | Solids on the workplane |
 | `Workplane.Rect` / `Circle` / `Extrude` | Sketch then extrude |
 | `Workplane.Faces(CadFace)` / `Hole` / `Cut` / `Union` | Face workplane, diameter hole, booleans |
-| `CadQuery.Describe` / `Find` / `Bounds` | Compact document summaries |
+| `CadQuery.Describe` / `Find` / `Select` / `Bounds` | Compact document summaries and layer/space/tag selection |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
 | `CadSession` | Open an existing `.cadjson`, edit named solids, save |

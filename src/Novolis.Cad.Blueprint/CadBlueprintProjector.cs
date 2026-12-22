@@ -46,7 +46,7 @@ public static class CadBlueprintProjector
         foreach (var e in doc.Entities)
         {
             if (e.Kind is "wall" or "space" or "opening")
-                levelIndexes.Add(e.Deck);
+                levelIndexes.Add(CadVec.LevelIndexOf(e));
         }
 
         if (levelIndexes.Count == 0)
@@ -313,7 +313,7 @@ public static class CadBlueprintProjector
     {
         Id = e.Id,
         Name = e.Name,
-        LevelIndex = e.Deck,
+        LevelIndex = CadVec.LevelIndexOf(e),
         A = e.A,
         B = e.B,
         Thickness = e.Thickness,
@@ -327,7 +327,7 @@ public static class CadBlueprintProjector
     {
         Id = e.Id,
         Name = e.Name ?? "Space",
-        LevelIndex = e.Deck,
+        LevelIndex = CadVec.LevelIndexOf(e),
         Kind = InferSpaceKind(e),
         Footprint = e.Footprint ?? e.Points,
         Height = e.Height,
@@ -366,7 +366,7 @@ public static class CadBlueprintProjector
         {
             Id = e.Id,
             Name = e.Name,
-            LevelIndex = e.Deck,
+            LevelIndex = CadVec.LevelIndexOf(e),
             Kind = kind,
             ClearWidth = EstimateClearWidth(e),
             ClearHeight = e.Height > 0 ? e.Height : 2.1f,

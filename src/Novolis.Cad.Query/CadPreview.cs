@@ -9,22 +9,31 @@ namespace Novolis.Cad.Query;
 /// <summary>Shaded PNG and SVG previews of an evaluated CAD mesh.</summary>
 public static class CadPreview
 {
-    public static void WritePng(CadDocument document, string path, CadView? view = null, Guid? solidId = null)
+    public static void WritePng(
+        CadDocument document,
+        string path,
+        CadView? view = null,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        using var bitmap = Render(document, view, solidId);
+        using var bitmap = Render(document, view, solidId, classification);
         SavePng(bitmap, path);
     }
 
     /// <summary>Front, right, top, and iso tiles in one PNG, aimed at the solid bounds center.</summary>
-    public static void WriteContactSheet(CadDocument document, string path, Guid? solidId = null)
+    public static void WriteContactSheet(
+        CadDocument document,
+        string path,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         const int tileWidth = 400;
         const int tileHeight = 300;
-        var aim = AimOf(document, solidId);
+        var aim = AimOf(document, solidId, classification);
         (string Label, float Orbit, float Elevation)[] views =
         [
             ("front", 180f, 0f),
@@ -45,7 +54,7 @@ public static class CadPreview
                 .Elevation(views[i].Elevation)
                 .AimAt(aim)
                 .Size(tileWidth, tileHeight);
-            using var tile = Render(document, view, solidId);
+            using var tile = Render(document, view, solidId, classification);
             var x = (i % 2) * tileWidth;
             var y = (i / 2) * tileHeight;
             canvas.DrawBitmap(tile, x, y, new SKSamplingOptions(SKFilterMode.Linear));
@@ -55,11 +64,16 @@ public static class CadPreview
         SavePng(sheet, path);
     }
 
-    public static void WriteSvg(CadDocument document, string path, CadView? view = null, Guid? solidId = null)
+    public static void WriteSvg(
+        CadDocument document,
+        string path,
+        CadView? view = null,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var frame = BuildFrame(document, view, solidId);
+        var frame = BuildFrame(document, view, solidId, classification);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
         var svg = SvgMarkup.Document(doc =>
         {
@@ -96,9 +110,13 @@ public static class CadPreview
         return camera is null ? view : camera(view) ?? view;
     }
 
-    private static SKBitmap Render(CadDocument document, CadView? view, Guid? solidId)
+    private static SKBitmap Render(
+        CadDocument document,
+        CadView? view,
+        Guid? solidId,
+        CadClassificationFilter? classification)
     {
-        var frame = BuildFrame(document, view, solidId);
+        var frame = BuildFrame(document, view, solidId, classification);
         var width = frame.View.PixelWidth;
         var height = frame.View.PixelHeight;
         var pixels = new SKColor[width * height];
@@ -255,7 +273,7 @@ public static class CadPreview
         data.SaveTo(stream);
     }
 
-    private static Vector3 AimOf(CadDocument document, Guid? solidId)
+    private static Vector3 AimOf(CadDocument document, Guid? solidId, CadClassificationFilter? classification)
     {
         if (solidId is { } id)
         {
@@ -264,21 +282,63 @@ public static class CadPreview
                 return (min + max) * 0.5f;
         }
 
+        if (classification is { IsEmpty: false })
+        {
+            var mesh = CadStlWriter.Collect(document, solidId, classification);
+            if (mesh.VertexCount > 0)
+            {
+                var min = mesh.Vertices[0];
+                var max = mesh.Vertices[0];
+                foreach (var vertex in mesh.Vertices)
+                {
+                    min = Vector3.Min(min, vertex);
+                    max = Vector3.Max(max, vertex);
+                }
+
+                return (min + max) * 0.5f;
+            }
+        }
+
         if (!CadQuery.TryBounds(document, out var bounds))
             throw new InvalidOperationException("Document has no bounds for preview.");
         return bounds.Center;
     }
 
-    private static PreviewFrame BuildFrame(CadDocument document, CadView? view, Guid? solidId)
+    private static PreviewFrame BuildFrame(
+        CadDocument document,
+        CadView? view,
+        Guid? solidId,
+        CadClassificationFilter? classification)
     {
         view ??= new CadView();
-        var mesh = CadStlWriter.Collect(document, solidId);
+        var mesh = CadStlWriter.Collect(document, solidId, classification);
         if (mesh.TriangleCount == 0)
             throw new InvalidOperationException("Document has no evaluable mesh for preview.");
-        if (!CadQuery.TryBounds(document, out var bounds))
+        Vector3 boundsMin;
+        Vector3 boundsMax;
+        if (classification is { IsEmpty: false } && mesh.VertexCount > 0)
+        {
+            boundsMin = mesh.Vertices[0];
+            boundsMax = mesh.Vertices[0];
+            foreach (var vertex in mesh.Vertices)
+            {
+                boundsMin = Vector3.Min(boundsMin, vertex);
+                boundsMax = Vector3.Max(boundsMax, vertex);
+            }
+        }
+        else if (!CadQuery.TryBounds(document, out var documentBounds))
+        {
             throw new InvalidOperationException("Document has no bounds for preview.");
+        }
+        else
+        {
+            boundsMin = documentBounds.Min;
+            boundsMax = documentBounds.Max;
+        }
 
-        var target = view.Aim;
+        var bounds = new CadQueryBounds(boundsMin, boundsMax);
+
+        var target = view.Aim ?? bounds.Center;
         var radius = MathF.Max((bounds.Max - bounds.Min).Length() * 0.5f, 1e-4f);
         var fov = view.FieldOfViewDegrees * (MathF.PI / 180f);
         var distance = view.DistanceMeters ?? radius / MathF.Sin(fov * 0.5f) * 1.2f;
@@ -300,7 +360,7 @@ public static class CadPreview
         var light = Vector3.Normalize(new Vector3(0.35f, 0.8f, 0.45f));
         var triangles = new List<PreviewTriangle>();
         var edges = new List<PreviewEdge>();
-        foreach (var part in CadStlWriter.CollectParts(document, solidId))
+        foreach (var part in CadStlWriter.CollectParts(document, solidId, classification))
             AddPart(part.Mesh, part.Color, eye, right, up, forward, tanHalf, aspect, view, light, triangles, edges);
 
         if (triangles.Count == 0)

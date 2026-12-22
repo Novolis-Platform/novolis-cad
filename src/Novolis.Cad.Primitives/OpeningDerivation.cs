@@ -62,7 +62,7 @@ public static class OpeningDerivation
         var c = FootprintCenter(opening);
         CadEntity? best = null;
         var bestDist = float.MaxValue;
-        foreach (var wall in walls.Where(w => w.Deck == opening.Deck))
+        foreach (var wall in walls.Where(w => MathF.Abs(CadVec.ElevationOf(w) - CadVec.ElevationOf(opening)) < 0.2f))
         {
             var a = CadVec.To(wall.A);
             var b = CadVec.To(wall.B);

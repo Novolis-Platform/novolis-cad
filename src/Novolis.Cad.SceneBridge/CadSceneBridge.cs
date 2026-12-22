@@ -20,6 +20,10 @@ public static class CadSceneBridge
 
         foreach (var entity in cad.Entities)
         {
+            if (options.Classification is { IsEmpty: false }
+                && !CadClassificationQuery.Matches(cad, entity, options.Classification))
+                continue;
+
             var kind = entity.Kind.ToLowerInvariant();
             if (kind is "camera")
             {
