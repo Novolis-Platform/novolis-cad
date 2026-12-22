@@ -14,6 +14,15 @@ public sealed class CadSceneBridgeTests
         var mesh = CadSolidTessellator.Box(new Vector3(1, 0.5f, 1));
         await Assert.That(mesh.VertexCount).IsEqualTo(8);
         await Assert.That(mesh.TriangleCount).IsEqualTo(12);
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            var a = mesh.Vertices[mesh.Indices[i]];
+            var b = mesh.Vertices[mesh.Indices[i + 1]];
+            var c = mesh.Vertices[mesh.Indices[i + 2]];
+            var normal = Vector3.Cross(b - a, c - a);
+            var centroid = (a + b + c) / 3f;
+            await Assert.That(Vector3.Dot(normal, centroid)).IsGreaterThan(0f);
+        }
     }
 
     [Test]
