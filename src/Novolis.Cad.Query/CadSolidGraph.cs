@@ -43,10 +43,49 @@ internal static class CadSolidGraph
                 return false;
             }
 
-            if (!CadKinds.Is(entity, CadEntityKind.Boolean))
+            if (!CadKinds.Is(entity, CadEntityKind.Boolean)
+                && !CadFeatureKinds.ConsumesTarget(entity)
+                && CadFeatureKinds.Normalize(entity.Kind) is not (CadFeatureKinds.Extrude or CadFeatureKinds.Revolve))
             {
                 order.Add(new Node(entity));
                 done.Add(id);
+                continue;
+            }
+
+            if (CadFeatureKinds.Normalize(entity.Kind) is CadFeatureKinds.Extrude or CadFeatureKinds.Revolve
+                && !CadFeatureKinds.IsCut(entity))
+            {
+                order.Add(new Node(entity));
+                done.Add(id);
+                continue;
+            }
+
+            if (CadFeatureKinds.ConsumesTarget(entity)
+                || (CadFeatureKinds.Normalize(entity.Kind) is CadFeatureKinds.Extrude or CadFeatureKinds.Revolve
+                    && CadFeatureKinds.IsCut(entity)))
+            {
+                if ((entity.TargetId ?? entity.LeftId ?? entity.SourceId) is not { } host)
+                {
+                    error = $"Incomplete target on {entity.Kind} {id}.";
+                    return false;
+                }
+
+                if (visit.Exit)
+                {
+                    active.Remove(id);
+                    done.Add(id);
+                    order.Add(new Node(entity, host, null));
+                    continue;
+                }
+
+                if (!active.Add(id))
+                {
+                    error = $"Cyclic feature dependency at {id}.";
+                    return false;
+                }
+
+                stack.Push((id, true));
+                stack.Push((host, false));
                 continue;
             }
 

@@ -12,4 +12,10 @@ public enum CadEntityKind
     Circle,
     Boolean,
     Mesh,
+    Sketch,
+    Extrude,
+    Revolve,
+    Hole,
+    Fillet,
+    Chamfer,
 }

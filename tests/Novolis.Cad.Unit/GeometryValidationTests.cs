@@ -57,4 +57,18 @@ public sealed class GeometryValidationTests
         await Assert.That(report.Issues.Any(issue => issue.Code == "missingCollider")).IsFalse();
         await Assert.That(report.Issues.Any(issue => issue.Code == "emptyVolume")).IsFalse();
     }
+
+    [Test]
+    public async Task HoleFeature_ValidatesTheRemainingSolid()
+    {
+        var session = CadSession.Create("hole");
+        session.Add(Body.Box(0.080f, 0.060f, 0.010f, "plate"), "plate");
+        session.Hole("plate", "top", 0.008f);
+
+        var report = session.Validate();
+        await Assert.That(report.ColliderCount).IsEqualTo(1);
+        await Assert.That(report.Issues.Any(issue => issue.Code == "intersection")).IsFalse();
+        await Assert.That(report.Issues.Any(issue => issue.Code == "missingCollider")).IsFalse();
+        await Assert.That(report.Issues.Any(issue => issue.Code == "emptyVolume")).IsFalse();
+    }
 }

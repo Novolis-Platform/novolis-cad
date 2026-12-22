@@ -27,9 +27,13 @@ internal static class CadSolidBounds
                     _ => Enclose(lhs, rhs), // Evaluation defaults to union.
                 };
             }
+            else if (left is { } host)
+            {
+                bounds[solid.Id] = bounds[host];
+            }
             else
             {
-                if (!TryPrimitive(solid, out var lo, out var hi))
+                if (!TryPrimitive(solid, out var lo, out var hi) && !TryEvaluated(document, solid, out lo, out hi))
                     return false;
                 bounds[solid.Id] = new CadQueryBounds(lo, hi);
             }
@@ -104,6 +108,23 @@ internal static class CadSolidBounds
         }
 
         return false;
+    }
+
+    private static bool TryEvaluated(CadDocument document, CadEntity entity, out Vector3 min, out Vector3 max)
+    {
+        min = max = default;
+        var mesh = CadStlWriter.Collect(document, entity.Id);
+        if (mesh.VertexCount == 0)
+            return false;
+        min = mesh.Vertices[0];
+        max = min;
+        foreach (var vertex in mesh.Vertices)
+        {
+            min = Vector3.Min(min, vertex);
+            max = Vector3.Max(max, vertex);
+        }
+
+        return true;
     }
 
     public static bool TryGetDocument(CadDocument document, out Vector3 min, out Vector3 max)

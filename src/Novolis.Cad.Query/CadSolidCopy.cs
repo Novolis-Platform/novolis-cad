@@ -6,21 +6,8 @@ namespace Novolis.Cad.Query;
 /// <summary>Copy or drop a reachable solid graph inside a document.</summary>
 internal static class CadSolidCopy
 {
-    public static HashSet<Guid> OperandIds(CadDocument document)
-    {
-        var ids = new HashSet<Guid>();
-        foreach (var entity in document.Entities)
-        {
-            if (!CadKinds.Is(entity, CadEntityKind.Boolean))
-                continue;
-            if ((entity.TargetId ?? entity.LeftId) is { } left)
-                ids.Add(left);
-            if ((entity.CutterId ?? entity.RightId) is { } right)
-                ids.Add(right);
-        }
-
-        return ids;
-    }
+    public static HashSet<Guid> OperandIds(CadDocument document) =>
+        CadConsumedOperands.Collect(document);
 
     public static List<CadEntity> Roots(CadDocument document)
     {
@@ -80,8 +67,11 @@ internal static class CadSolidCopy
             clone.Id = ids[entity.Id];
             clone.LayerId = null;
             clone.ParentId = entity.ParentId is { } parent && ids.ContainsKey(parent) ? ids[parent] : null;
-            clone.LeftId = clone.TargetId = left is { } a ? ids[a] : null;
-            clone.RightId = clone.CutterId = right is { } b ? ids[b] : null;
+            clone.LeftId = clone.TargetId = left is { } a ? ids[a] : Remap(ids, entity.TargetId ?? entity.LeftId);
+            clone.RightId = clone.CutterId = right is { } b ? ids[b] : Remap(ids, entity.CutterId ?? entity.RightId);
+            clone.SourceId = Remap(ids, entity.SourceId);
+            if (entity.MemberIds is not null)
+                clone.MemberIds = entity.MemberIds.Select(id => ids.TryGetValue(id, out var mapped) ? mapped : id).ToList();
             if (clone.Name is { } name)
                 clone.Name = NextName(document, name, staged);
             staged.Add(clone);
@@ -96,6 +86,9 @@ internal static class CadSolidCopy
 
         return ids[rootId];
     }
+
+    private static Guid? Remap(Dictionary<Guid, Guid> ids, Guid? id) =>
+        id is { } value && ids.TryGetValue(value, out var mapped) ? mapped : id;
 
     public static string NextName(CadDocument document, string name, List<CadEntity>? staged = null)
     {

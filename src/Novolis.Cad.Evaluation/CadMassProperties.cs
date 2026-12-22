@@ -150,18 +150,7 @@ public static class CadMassProperties
 
     private static HashSet<Guid> OperandIds(CadDocument document)
     {
-        var ids = new HashSet<Guid>();
-        foreach (var entity in document.Entities)
-        {
-            if (!entity.Kind.Equals("boolean", StringComparison.OrdinalIgnoreCase))
-                continue;
-            if ((entity.TargetId ?? entity.LeftId) is { } left)
-                ids.Add(left);
-            if ((entity.CutterId ?? entity.RightId) is { } right)
-                ids.Add(right);
-        }
-
-        return ids;
+        return CadConsumedOperands.Collect(document);
     }
 
     private static string Csv(CadBomDocument bom)

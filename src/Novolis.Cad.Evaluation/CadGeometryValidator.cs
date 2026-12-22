@@ -37,7 +37,7 @@ public static class CadGeometryValidator
         CadValidationReport report)
     {
         var cache = new CadModelEvaluator().Evaluate(document);
-        var consumed = OperandIds(document);
+        var consumed = CadConsumedOperands.Collect(document);
         var parts = new List<ColliderPart>();
         foreach (var entity in document.Entities)
         {
@@ -172,22 +172,6 @@ public static class CadGeometryValidator
         if (cache.CadMeshes.TryGetValue(entity.Id, out var evaluated) && evaluated.TriangleCount > 0)
             return evaluated;
         return CadEntityTessellator.TryTessellate(entity);
-    }
-
-    private static HashSet<Guid> OperandIds(CadDocument document)
-    {
-        var ids = new HashSet<Guid>();
-        foreach (var entity in document.Entities)
-        {
-            if (!entity.Kind.Equals("boolean", StringComparison.OrdinalIgnoreCase))
-                continue;
-            if ((entity.TargetId ?? entity.LeftId) is { } left)
-                ids.Add(left);
-            if ((entity.CutterId ?? entity.RightId) is { } right)
-                ids.Add(right);
-        }
-
-        return ids;
     }
 
     private static (Vector3 Min, Vector3 Max) BoundsOf(EditableMesh mesh)

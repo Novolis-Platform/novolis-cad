@@ -96,6 +96,46 @@ public sealed class CadSession
         return keep;
     }
 
+    public string Hole(string name, string face, float diameter, float? depth = null, float dx = 0f, float dy = 0f, float? wallDegrees = null)
+    {
+        var body = Solid(name);
+        var faceRef = face.Trim().ToLowerInvariant() switch
+        {
+            "top" => body.Top,
+            "bottom" => body.Bottom,
+            "front" => body.Front,
+            "back" => body.Back,
+            "left" => body.Left,
+            "right" => body.Right,
+            "wall" => body.WallAt(wallDegrees ?? 0f),
+            "surface" => body.Surface,
+            _ => body.Face(face),
+        };
+        var at = faceRef.Center.Move(dx, dy);
+        var hole = CadFeatureAuthoring.AddHole(Document, body.RootId, at.World, faceRef.Normal, diameter, depth, name);
+        hole.Name = name;
+        Touch();
+        return name;
+    }
+
+    public string Fillet(string name, float radius)
+    {
+        var root = RequireRoot(name);
+        var fillet = CadFeatureAuthoring.AddFillet(Document, root.Id, radius, name);
+        fillet.Name = name;
+        Touch();
+        return name;
+    }
+
+    public string Chamfer(string name, float distance)
+    {
+        var root = RequireRoot(name);
+        var chamfer = CadFeatureAuthoring.AddChamfer(Document, root.Id, distance, name);
+        chamfer.Name = name;
+        Touch();
+        return name;
+    }
+
     public void Remove(string name)
     {
         var root = RequireRoot(name);

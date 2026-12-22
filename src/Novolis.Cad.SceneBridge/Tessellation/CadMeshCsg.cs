@@ -1,7 +1,7 @@
 using System.Numerics;
 using Novolis.Math.Geometry;
 
-namespace Novolis.Cad.Evaluation;
+namespace Novolis.Cad.SceneBridge.Tessellation;
 
 /// <summary>Mesh CSG. Convex solids are clipped to each other's faces; other meshes are refined along the overlap.</summary>
 public static class CadMeshCsg

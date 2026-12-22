@@ -18,8 +18,13 @@ public static class CadSceneBridge
         var root = doc.Roots().OfType<GroupNode>().First();
         var materials = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
 
+        var rebuilt = CadFeatureRebuild.Evaluate(cad);
+        var consumed = CadConsumedOperands.Collect(cad);
+
         foreach (var entity in cad.Entities)
         {
+            if (consumed.Contains(entity.Id))
+                continue;
             if (options.Classification is { IsEmpty: false }
                 && !CadClassificationQuery.Matches(cad, entity, options.Classification))
                 continue;
@@ -43,9 +48,11 @@ public static class CadSceneBridge
                 continue;
             }
 
-            EditableMesh? mesh = kind == "space"
-                ? CadSpaceTessellator.TryTessellate(entity, options.IncludeSpaceCeilings)
-                : CadEntityTessellator.TryTessellate(entity);
+            EditableMesh? mesh = rebuilt.TryGetValue(entity.Id, out var evaluated)
+                ? evaluated
+                : kind == "space"
+                    ? CadSpaceTessellator.TryTessellate(entity, options.IncludeSpaceCeilings)
+                    : CadEntityTessellator.TryTessellate(entity);
             if (mesh is null)
                 continue;
 

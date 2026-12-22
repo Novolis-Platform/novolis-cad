@@ -94,18 +94,7 @@ public static class CadStlWriter
 
     private static HashSet<Guid> OperandIds(CadDocument document)
     {
-        var ids = new HashSet<Guid>();
-        foreach (var entity in document.Entities)
-        {
-            if (!CadKinds.Is(entity, CadEntityKind.Boolean))
-                continue;
-            if ((entity.TargetId ?? entity.LeftId) is { } left)
-                ids.Add(left);
-            if ((entity.CutterId ?? entity.RightId) is { } right)
-                ids.Add(right);
-        }
-
-        return ids;
+        return CadConsumedOperands.Collect(document);
     }
 
     private static EditableMesh Concat(EditableMesh a, EditableMesh b)

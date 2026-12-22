@@ -46,6 +46,9 @@ public sealed class CadEntity
 
     public float Height { get; set; }
 
+    /// <summary>Driving dimension value in meters, or other feature scalar.</summary>
+    public float Value { get; set; }
+
     /// <summary>Wall / extruded thickness (meters). Also used as box width fallback.</summary>
     public float Thickness { get; set; }
 
@@ -179,7 +182,8 @@ public sealed class CadEntity
     public Dictionary<string, JsonElement>? Properties { get; set; }
 
     [JsonIgnore]
-    public bool IsSolid => Kind is "box" or "cylinder" or "sphere" or "cone" or "wedge";
+    public bool IsSolid => Kind is "box" or "cylinder" or "sphere" or "cone" or "wedge"
+        or "mesh" or "extrude" or "revolve" or "hole" or "fillet" or "chamfer";
 
     [JsonIgnore]
     public string Summary
@@ -210,6 +214,15 @@ public sealed class CadEntity
                     : $"{name} — elevator {Travel.Percent:0.#}%",
                 "cylinder" => $"{name} — cylinder r={Radius:0.##} h={Height:0.##}",
                 "sphere" => $"{name} — sphere r={Radius:0.##}",
+                "sketch" => $"{name} — sketch",
+                "extrude" => $"{name} — extrude h={Height:0.##} {Mode ?? "boss"}",
+                "revolve" => $"{name} — revolve {Height:0.##}°",
+                "hole" => $"{name} — hole Ø={Radius * 2:0.##} {Mode ?? "through"}",
+                "fillet" => $"{name} — fillet r={Radius:0.##}",
+                "chamfer" => $"{name} — chamfer d={Thickness:0.##}",
+                "dimension" => Value > 0f
+                    ? $"{name} — dim {Value:0.###}"
+                    : $"{name} — dimension",
                 _ => $"{name} — {Kind}",
             };
         }

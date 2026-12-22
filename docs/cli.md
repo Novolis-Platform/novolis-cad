@@ -15,12 +15,11 @@ Install and the full command reference: [Novolis.Cad.Cli README](https://github.
 
 ## Session API
 
-`CadSession` is the library form of the same loop. Open an existing document, edit named solids, then save.
+`CadSession` is the library form of the same loop. Open an existing document, edit named solids, then save. `Hole`, `Fillet`, and `Chamfer` write history features so a later size edit rebuilds the solid.
 
 ```csharp
 var session = CadSession.Open(@"D:\parts\plate.cadjson");
-var plate = session.Solid("plate");
-session.Replace("plate", plate.Top.Hole(0.008f));
+session.Hole("plate", "top", 0.008f);
 session.Save(@"D:\parts\plate.cadjson");
 ```
 
