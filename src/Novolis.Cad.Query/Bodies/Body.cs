@@ -124,19 +124,15 @@ public sealed class Body
     {
         get
         {
-            var mesh = CadStlWriter.Collect(Document, RootId);
-            double volume = 0;
-            for (var i = 0; i < mesh.Indices.Count; i += 3)
-            {
-                var a = mesh.Vertices[mesh.Indices[i]];
-                var b = mesh.Vertices[mesh.Indices[i + 1]];
-                var c = mesh.Vertices[mesh.Indices[i + 2]];
-                volume += Vector3.Dot(a, Vector3.Cross(b, c));
-            }
-
-            return (float)System.Math.Abs(volume / 6.0);
+            return Novolis.Cad.Evaluation.CadMeshMeasure.Volume(CadStlWriter.Collect(Document, RootId));
         }
     }
+
+    /// <summary>Mesh surface area in square meters.</summary>
+    public float Area => Novolis.Cad.Evaluation.CadMeshMeasure.Area(CadStlWriter.Collect(Document, RootId));
+
+    /// <summary>Mass in kilograms from volume and the root material density.</summary>
+    public float MassKg => Novolis.Cad.Evaluation.CadMassProperties.MassKg(Root, Volume);
 
     /// <summary>Open a named root solid from an existing document. Faces reseed from the current bounds.</summary>
     public static Body Open(CadDocument document, string name)

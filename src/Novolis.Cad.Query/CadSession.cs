@@ -120,6 +120,13 @@ public sealed class CadSession
         Touch();
     }
 
+    public void Material(string name, string material)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(material);
+        RequireRoot(name).Material = material.Trim();
+        Touch();
+    }
+
     public string AddMesh(string name, IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices, float[]? color = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -243,6 +250,15 @@ public sealed class CadSession
         var exporter = new Novolis.Cad.Evaluation.CadPhysExporter();
         exporter.Write(exporter.Build(Document), path);
     }
+
+    public Novolis.Cad.Evaluation.CadMassReport Measure(
+        string? name = null,
+        CadClassificationFilter? classification = null,
+        float fluidDensityKgPerM3 = CadMaterials.FreshWaterDensity) =>
+        CadQuery.Measure(Document, name, classification, fluidDensityKgPerM3);
+
+    public void ExportBom(string path, CadClassificationFilter? classification = null) =>
+        Novolis.Cad.Evaluation.CadMassProperties.WriteBom(CadQuery.Bom(Document, classification), path);
 
     private static IEnumerable<string> FaceNames(Body body)
     {

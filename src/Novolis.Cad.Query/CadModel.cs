@@ -49,6 +49,15 @@ public sealed class CadModel
         exporter.Write(EvaluatePhys(), path);
     }
 
+    public Novolis.Cad.Evaluation.CadMassReport Measure(
+        string? name = null,
+        CadClassificationFilter? classification = null,
+        float fluidDensityKgPerM3 = CadMaterials.FreshWaterDensity) =>
+        CadQuery.Measure(Document, name, classification, fluidDensityKgPerM3);
+
+    public void ExportBom(string path, CadClassificationFilter? classification = null) =>
+        Novolis.Cad.Evaluation.CadMassProperties.WriteBom(CadQuery.Bom(Document, classification), path);
+
     public void ExportStl(string path) => CadStlWriter.Write(Document, path, CurrentSolidId);
 
     public void ExportObj(string path) => CadObjWriter.Write(Document, path, CurrentSolidId);

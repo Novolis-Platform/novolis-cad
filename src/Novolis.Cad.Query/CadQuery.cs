@@ -69,6 +69,18 @@ public static class CadQuery
     public static IReadOnlyList<CadEntity> Select(CadDocument document, CadClassificationFilter filter) =>
         CadClassificationQuery.Select(document, filter);
 
+    public static Novolis.Cad.Evaluation.CadMassReport Measure(
+        CadDocument document,
+        string? name = null,
+        CadClassificationFilter? classification = null,
+        float fluidDensityKgPerM3 = CadMaterials.FreshWaterDensity) =>
+        Novolis.Cad.Evaluation.CadMassProperties.Measure(document, name, classification, fluidDensityKgPerM3);
+
+    public static Novolis.Cad.Evaluation.CadBomDocument Bom(
+        CadDocument document,
+        CadClassificationFilter? classification = null) =>
+        Novolis.Cad.Evaluation.CadMassProperties.Bom(document, classification);
+
     public static CadQueryBounds Bounds(CadDocument document, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(document);

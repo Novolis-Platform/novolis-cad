@@ -54,6 +54,8 @@ var tagged = CadQuery.Select(doc, new CadClassificationFilter
     IncludeLayerNames = ["L0"],
 });
 var bounds = CadQuery.Bounds(doc);
+var mass = CadQuery.Measure(doc, "plate");
+CadQuery.Bom(doc);
 ```
 
 ### Geometry and scope
@@ -112,7 +114,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `Workplane.Box` / `Cylinder` / `Sphere` | Solids on the workplane |
 | `Workplane.Rect` / `Circle` / `Extrude` | Sketch then extrude |
 | `Workplane.Faces(CadFace)` / `Hole` / `Cut` / `Union` | Face workplane, diameter hole, booleans |
-| `CadQuery.Describe` / `Find` / `Select` / `Bounds` | Compact document summaries and layer/space/tag selection |
+| `CadQuery.Describe` / `Find` / `Select` / `Bounds` / `Measure` / `Bom` | Compact document summaries, classification, mass properties, and BOM |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
 | `CadSession` | Open an existing `.cadjson`, edit named solids, import/export STL, OBJ, and STEP, save |

@@ -45,7 +45,7 @@ public sealed class CadPhysExporter
                         Kind = "box",
                         Center = CadVec.From(boxCenter),
                         HalfExtents = CadVec.From(he),
-                        Body = new CadColliderBody { Mass = 1f, InertiaDiagonal = BoxInertia(1f, he), Kinematic = false },
+                        Body = BodyOf(entity, 8f * he.X * he.Y * he.Z, BoxInertia(1f, he)),
                     });
                     _ = verts;
                     _ = inds;
@@ -64,16 +64,14 @@ public sealed class CadPhysExporter
                         Kind = "sphere",
                         Center = (float[])entity.Center.Clone(),
                         Radius = entity.Radius,
-                        Body = new CadColliderBody
-                        {
-                            Mass = 1f,
-                            InertiaDiagonal =
+                        Body = BodyOf(
+                            entity,
+                            4f / 3f * MathF.PI * entity.Radius * entity.Radius * entity.Radius,
                             [
                                 0.4f * entity.Radius * entity.Radius,
                                 0.4f * entity.Radius * entity.Radius,
                                 0.4f * entity.Radius * entity.Radius,
-                            ],
-                        },
+                            ]),
                     });
                     break;
                 }
@@ -91,7 +89,7 @@ public sealed class CadPhysExporter
                         A = CadVec.Xyz(entity.Center[0], entity.Center[1] - entity.Height * 0.5f, entity.Center[2]),
                         B = CadVec.Xyz(entity.Center[0], entity.Center[1] + entity.Height * 0.5f, entity.Center[2]),
                         Radius = entity.Radius,
-                        Body = new CadColliderBody { Mass = 1f },
+                        Body = BodyOf(entity, MathF.PI * entity.Radius * entity.Radius * entity.Height, inertia: null),
                     });
                     break;
                 }
@@ -107,6 +105,29 @@ public sealed class CadPhysExporter
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
         File.WriteAllText(path, JsonSerializer.Serialize(phys, _json));
+    }
+
+    private static CadColliderBody BodyOf(CadEntity entity, float volumeM3, float[]? inertia)
+    {
+        var mass = CadMassProperties.MassKg(entity, volumeM3);
+        if (mass <= 0f)
+            mass = 1f;
+        if (inertia is { Length: 3 })
+        {
+            inertia =
+            [
+                inertia[0] * mass,
+                inertia[1] * mass,
+                inertia[2] * mass,
+            ];
+        }
+
+        return new CadColliderBody
+        {
+            Mass = mass,
+            InertiaDiagonal = inertia ?? [1f, 1f, 1f],
+            Kinematic = false,
+        };
     }
 
     private static float[] BoxInertia(float mass, Vector3 he)

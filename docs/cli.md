@@ -35,6 +35,9 @@ session.Save(@"D:\parts\plate.cadjson");
 | `ExportStl` / `ExportObj` / `ExportStep` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export; optional layer/space/tag classification |
 | `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json`; scene export accepts the same classification filter |
 | `CadQuery.Select` | Include/exclude by layer, space, and tag |
+| `CadSession.Measure` / `CadQuery.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
+| `CadSession.ExportBom` / `CadQuery.Bom` | Bill of materials as JSON or CSV |
+| `CadSession.Material` | Named material for density (`steel`, `aluminum`, `oak`, …) |
 
 `Body.Open(document, name)` reseeds named faces from the current bounds. Features that need `end` or another stored extrude face should run before the first save, or the CLI should select `top` / `front` and the other bounds faces.
 
@@ -46,7 +49,7 @@ session.Save(@"D:\parts\plate.cadjson");
 | --- | --- |
 | Document | `.cadjson` |
 | Import | `.cadjson`, `.dxf`, `.stl`, `.obj`, `.step`, `.stp` |
-| Export | `.stl`, `.obj`, `.step`, `.dxf`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg` |
+| Export | `.stl`, `.obj`, `.step`, `.dxf`, BOM `.json` / `.csv`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg` |
 | Convert | any import format to `.cadjson`, `.stl`, `.obj`, `.step`, or `.dxf` |
 | Blueprint | companion JSON plus HTML / SVG / PDF sheets for wall documents |
 

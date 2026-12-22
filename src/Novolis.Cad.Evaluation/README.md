@@ -6,7 +6,7 @@
 
 # Novolis.Cad.Evaluation
 
-Avalonia-free staged evaluation over `CadDocument`: solids → MeshFromSolid → modifiers → instances / preview bags, plus `.cadphys` export and document bounds.
+Avalonia-free staged evaluation over `CadDocument`: solids → MeshFromSolid → modifiers → instances / preview bags, plus `.cadphys` export, document bounds, mass properties, and BOM.
 
 ## Install
 
@@ -19,7 +19,9 @@ dotnet add package Novolis.Cad.Evaluation
 | API | Purpose |
 |-----|---------|
 | `CadModelEvaluator` | Staged `Evaluate(CadDocument)` with `CadEvaluationCache` |
-| `CadPhysExporter` | Analytic solids → `CadPhysDocument` / `.cadphys.json` |
+| `CadPhysExporter` | Analytic solids → `CadPhysDocument` / `.cadphys.json`; collider mass from volume × density |
 | `EntityBounds.Compute` | World AABB center/radius for framing |
+| `CadMassProperties.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
+| `CadMassProperties.Bom` / `WriteBom` | Bill of materials as JSON or CSV |
 
 Tessellation kernels live in `Novolis.Cad.SceneBridge.Tessellation`.
