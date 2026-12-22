@@ -1,4 +1,5 @@
 using System.Globalization;
+using Novolis.Cad.Primitives;
 using Novolis.Markup.Svg;
 
 namespace Novolis.Cad.Blueprint;
@@ -274,6 +275,8 @@ public static class CadBlueprintSheetSvg
                     AppendWindow(g, cx, cz, tx, tz, halfW, hostThick, layout);
                 else if (kind is "hatch" or "hole")
                     AppendHole(g, cx, cz, tx, tz, halfW, hostThick, layout);
+                else if (opening.Leaves is { Count: > 0 })
+                    AppendLeafDoors(g, opening, layout);
                 else
                     AppendDoor(g, cx, cz, tx, tz, halfW, hostThick, planCx, planCz, layout);
             }
@@ -371,6 +374,55 @@ public static class CadBlueprintSheetSvg
             .LineTo(P(ax - hx, az - hz, layout))
             .Close();
         g.Path(path, p => p.Fill(WallFill).Stroke(Ink).StrokeWidth(0.25));
+    }
+
+    private static void AppendLeafDoors(
+        SvgGroup g,
+        CadBlueprintOpening opening,
+        CadBlueprintSheetLayout layout)
+    {
+        foreach (var leaf in opening.Leaves!)
+        {
+            var closed = CadLeafPose.Corners(leaf, 0f);
+            var open = CadLeafPose.Corners(leaf, leaf.Swing.MaxDegrees);
+            var hinge = CadVec.To(leaf.Hinge);
+            var closedFree = leaf.Hand.Equals("bottom", StringComparison.OrdinalIgnoreCase)
+                ? closed[2]
+                : closed[4];
+            var openFree = leaf.Hand.Equals("bottom", StringComparison.OrdinalIgnoreCase)
+                ? open[2]
+                : open[4];
+
+            if (leaf.Hand.Equals("bottom", StringComparison.OrdinalIgnoreCase))
+            {
+                var far = CadVec.To(leaf.Hinge) + CadLeafPose.Axis(leaf) * leaf.Width;
+                g.Line(P(hinge.X, hinge.Z, layout), P(far.X, far.Z, layout), l =>
+                    l.Stroke(Ink).StrokeWidth(0.9).Fill(SvgPaint.None));
+                g.Line(P(hinge.X, hinge.Z, layout), P(openFree.X, openFree.Z, layout), l =>
+                    l.Stroke(Ink).StrokeWidth(0.7).Fill(SvgPaint.None));
+                g.Line(P(far.X, far.Z, layout), P(far.X + (openFree.X - hinge.X), far.Z + (openFree.Z - hinge.Z), layout), l =>
+                    l.Stroke(Ink).StrokeWidth(0.7).Fill(SvgPaint.None));
+                g.Line(
+                    P(openFree.X, openFree.Z, layout),
+                    P(far.X + (openFree.X - hinge.X), far.Z + (openFree.Z - hinge.Z), layout),
+                    l => l.Stroke(Ink).StrokeWidth(0.7).Fill(SvgPaint.None));
+                continue;
+            }
+
+            g.Line(P(hinge.X, hinge.Z, layout), P(openFree.X, openFree.Z, layout), l =>
+                l.Stroke(Ink).StrokeWidth(0.9).Fill(SvgPaint.None));
+            var pageHinge = P(hinge.X, hinge.Z, layout);
+            var pageLatch = P(closedFree.X, closedFree.Z, layout);
+            var pageLeaf = P(openFree.X, openFree.Z, layout);
+            var radius = Dist(pageHinge, pageLatch);
+            if (radius < 0.5) radius = Dist(pageHinge, pageLeaf);
+            var sweep = ArcSweepMinor(pageHinge, pageLeaf, pageLatch);
+            var swing = new SvgPathData()
+                .MoveTo(pageLeaf)
+                .ArcTo(radius, radius, 0, false, sweep, pageLatch);
+            g.Path(swing, p =>
+                p.Fill(SvgPaint.None).Stroke(Ink).StrokeWidth(0.35));
+        }
     }
 
     private static void AppendDoor(

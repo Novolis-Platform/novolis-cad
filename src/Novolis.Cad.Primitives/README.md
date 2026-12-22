@@ -13,6 +13,7 @@ Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` document
 - Workspace and selection enums (`CadWorkspace`, `CadSelectionMode`, …)
 - Vec / elevation / bounds helpers (`CadVec`, `CadShipGeometry`). Ship `deck` is optional stacking; generic documents use layers and world Y.
 - Opening wall-split helper (`OpeningDerivation`)
+- Door assemblies (`CadDoors`, `CadLeaf`, `CadLeafSwing`, `CadLeafPose`): classic door, French door, and bottom-hinged ramp
 - Phys mesh / collider DTOs (`CadPhysDocument`)
 
 Contextual companion **`CadBlueprint`** (walls / interiors / exteriors / openings + smart sheets) lives in [`Novolis.Cad.Blueprint`](../Novolis.Cad.Blueprint/README.md).

@@ -359,6 +359,7 @@ public static class CadBlueprintProjector
             "hatch" => "hatch",
             "hole" or "void" => "hole",
             "window" => "window",
+            "ramp" => "ramp",
             _ => "door",
         };
 
@@ -372,6 +373,7 @@ public static class CadBlueprintProjector
             ClearHeight = e.Height > 0 ? e.Height : 2.1f,
             Footprint = e.Footprint,
             HostWallId = e.HostWallId,
+            Leaves = e.Leaves,
             LayerId = e.LayerId,
             LayerName = e.LayerId is { } id && layerName.TryGetValue(id, out var n) ? n : null,
             SourceEntityId = e.Id,

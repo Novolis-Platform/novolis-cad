@@ -127,6 +127,15 @@ internal static class CadVecWorldPoints
     private static IEnumerable<Vector3> OpeningPoints(CadEntity entity)
     {
         var lift = new Vector3(0, CadVec.PlanLift(entity), 0);
+        if (entity.Leaves is { Count: > 0 })
+        {
+            foreach (var leaf in entity.Leaves)
+            {
+                foreach (var corner in CadLeafPose.Corners(leaf))
+                    yield return corner + lift;
+            }
+        }
+
         if (entity.Footprint is not null)
         {
             foreach (var p in entity.Footprint)

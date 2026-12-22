@@ -51,6 +51,10 @@ public sealed class CadModel
 
     public void ExportStl(string path) => CadStlWriter.Write(Document, path, CurrentSolidId);
 
+    public void ExportObj(string path) => CadObjWriter.Write(Document, path, CurrentSolidId);
+
+    public void ExportStep(string path) => CadStepWriter.Write(Document, path, CurrentSolidId);
+
     public void ExportScene(string path) => CadSceneBridge.SaveNov3dJson(Document, path);
 
     public void ExportPng(string path, Func<CadView, CadView>? camera = null) =>

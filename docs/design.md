@@ -1,6 +1,6 @@
 # Design
 
-`Novolis.Cad.Primitives` is the interchange layer for CAD documents:
+`Novolis.Cad.Primitives` is the interchange layer for CAD documents. Openings may carry `leaves[]`: each leaf has a hinge, a latch, and a swing (axis, direction, degrees). `CadDoors.Classic`, `CadDoors.French`, and `CadDoors.BradleyRearRamp` build those assemblies.
 
 - No Avalonia, Raylib, or UI chrome
 - String `Kind` entity bag (compatible with governance `novolis.cad.schema.json`)
@@ -10,4 +10,6 @@
 
 `Novolis.Cad.SceneBridge` projects `.cadjson` into `Novolis.Modeling.Scene` (`SceneDocument` / `.nov3djson`). Mesh scene authoring lives in **novolis-avalonia** (`Novolis.Modeling.Scene`, `Novolis.Modeling.Import.Assimp`), not in this repo.
 
-`Novolis.Cad.Query` is the typed Workplane authoring and compact query API over the same `.cadjson` documents, including STL, PNG, and SVG export. `CadSession` opens an existing document so a host or the `novolis-cad` tool can inspect, edit, and save named solids.
+`Novolis.Cad.Query` is the typed Workplane authoring and compact query API over the same `.cadjson` documents, including STL, OBJ, STEP, PNG, and SVG export. `CadSession` opens an existing document so a host or the `novolis-cad` tool can inspect, edit, and save named solids.
+
+`Novolis.Cad.Dxf` imports architectural DXF into walls, spaces, and openings, and exports a `.cadjson` document back to DXF.

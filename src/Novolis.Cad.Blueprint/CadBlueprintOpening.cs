@@ -32,5 +32,8 @@ public sealed class CadBlueprintOpening
 
     public Guid? SourceEntityId { get; set; }
 
+    /// <summary>Moving panels copied from the source opening, including swing degrees.</summary>
+    public List<CadLeaf>? Leaves { get; set; }
+
     public Dictionary<string, JsonElement>? Properties { get; set; }
 }

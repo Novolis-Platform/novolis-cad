@@ -233,6 +233,10 @@ public sealed class Workplane
 
     public void ExportStl(string path) => _model.ExportStl(path);
 
+    public void ExportObj(string path) => _model.ExportObj(path);
+
+    public void ExportStep(string path) => _model.ExportStep(path);
+
     public void ExportScene(string path) => _model.ExportScene(path);
 
     public void ExportPhys(string path) => _model.ExportPhys(path);

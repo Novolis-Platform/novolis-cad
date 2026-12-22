@@ -6,7 +6,7 @@
 
 # Novolis.Cad.Query
 
-Typed fluent CAD authoring and compact `.cadjson` query. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, PNG, and SVG.
+Typed fluent CAD authoring and compact `.cadjson` query. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, OBJ, STEP, PNG, and SVG.
 
 Novolis frame is **+Y up**. Ground is `CadPlane.Xz`.
 
@@ -31,6 +31,8 @@ var plate = CadModel.Workplane(CadPlane.Xz)
 
 plate.Save("plate.cadjson");
 plate.ExportStl("plate.stl");
+plate.ExportObj("plate.obj");
+plate.ExportStep("plate.step");
 plate.ExportPng("plate.png");
 plate.ExportSvg("plate.svg", view => view.Orbit(45).Elevation(45).AimAt(0, 0, 0));
 ```
@@ -113,7 +115,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `CadQuery.Describe` / `Find` / `Select` / `Bounds` | Compact document summaries and layer/space/tag selection |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
-| `CadSession` | Open an existing `.cadjson`, edit named solids, save |
+| `CadSession` | Open an existing `.cadjson`, edit named solids, import/export STL, OBJ, and STEP, save |
 | `Body` / `FaceRef` / `Sketch` | Named faces, face-local extrude, immutable booleans |
 
 ## Related / dogfood

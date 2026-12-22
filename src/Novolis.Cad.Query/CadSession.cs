@@ -153,6 +153,18 @@ public sealed class CadSession
         return AddMesh(solid, mesh.Vertices, mesh.Indices);
     }
 
+    public IReadOnlyList<string> ImportObj(string path, string? name = null) =>
+        ImportMeshes(CadObjReader.Read(path), name, Path.GetFileNameWithoutExtension(path));
+
+    public IReadOnlyList<string> ImportStep(string path, string? name = null) =>
+        ImportMeshes(CadStepReader.Read(path), name, Path.GetFileNameWithoutExtension(path));
+
+    public void ExportObj(string path, string? name = null, CadClassificationFilter? classification = null) =>
+        CadObjWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id, classification);
+
+    public void ExportStep(string path, string? name = null, CadClassificationFilter? classification = null) =>
+        CadStepWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id, classification);
+
     public IReadOnlyList<CadFaceInfo> Faces(string name)
     {
         var body = Solid(name);
@@ -242,6 +254,30 @@ public sealed class CadSession
         yield return "back";
         yield return "left";
         yield return "right";
+    }
+
+    private IReadOnlyList<string> ImportMeshes(IReadOnlyList<CadNamedMesh> meshes, string? name, string fallback)
+    {
+        var added = new List<string>();
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            var mesh = meshes[i];
+            var solid = meshes.Count == 1 && !string.IsNullOrWhiteSpace(name)
+                ? name
+                : string.IsNullOrWhiteSpace(mesh.Name) ? fallback : mesh.Name;
+            added.Add(AddMesh(UniqueRoot(solid), mesh.Vertices, mesh.Indices));
+        }
+
+        return added;
+    }
+
+    private string UniqueRoot(string name)
+    {
+        var candidate = name;
+        var n = 2;
+        while (RootNames().Any(existing => string.Equals(existing, candidate, StringComparison.OrdinalIgnoreCase)))
+            candidate = name + "-" + n++;
+        return candidate;
     }
 
     private void Touch() => Document.ModifiedAt = DateTime.UtcNow.ToString("O");

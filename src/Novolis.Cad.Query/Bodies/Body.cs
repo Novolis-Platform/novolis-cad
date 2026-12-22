@@ -301,6 +301,10 @@ public sealed class Body
 
     public void ExportStl(string path) => CadStlWriter.Write(Document, path, RootId);
 
+    public void ExportObj(string path) => CadObjWriter.Write(Document, path, RootId);
+
+    public void ExportStep(string path) => CadStepWriter.Write(Document, path, RootId);
+
     public void ExportPng(string path, Func<CadView, CadView>? camera = null) =>
         CadPreview.WritePng(Document, path, CadPreview.Resolve(camera), RootId);
 

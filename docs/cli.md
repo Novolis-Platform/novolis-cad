@@ -29,10 +29,10 @@ session.Save(@"D:\parts\plate.cadjson");
 | `CadSession.Create` / `Open` / `FromDocument` | Start or load a document |
 | `RootNames` / `Solid` / `RequireRoot` | Select a root solid |
 | `Add` / `Replace` / `Remove` / `Rename` / `Color` | Edit named solids |
-| `AddMesh` / `ImportStl` | Store a welded triangle mesh |
+| `AddMesh` / `ImportStl` / `ImportObj` / `ImportStep` | Store a welded triangle mesh |
 | `Faces` / `Report` | Named-face samples and a compact report |
 | `Save` | Write `.cadjson` |
-| `ExportStl` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export; optional layer/space/tag classification |
+| `ExportStl` / `ExportObj` / `ExportStep` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export; optional layer/space/tag classification |
 | `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json`; scene export accepts the same classification filter |
 | `CadQuery.Select` | Include/exclude by layer, space, and tag |
 
@@ -45,11 +45,12 @@ session.Save(@"D:\parts\plate.cadjson");
 | Direction | Formats |
 | --- | --- |
 | Document | `.cadjson` |
-| Import | `.cadjson`, `.dxf`, `.stl` |
-| Export | `.stl`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg` |
+| Import | `.cadjson`, `.dxf`, `.stl`, `.obj`, `.step`, `.stp` |
+| Export | `.stl`, `.obj`, `.step`, `.dxf`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg` |
+| Convert | any import format to `.cadjson`, `.stl`, `.obj`, `.step`, or `.dxf` |
 | Blueprint | companion JSON plus HTML / SVG / PDF sheets for wall documents |
 
-An STL import into an existing `.cadjson` adds the mesh as a named solid. A DXF import builds walls, spaces, and openings.
+An STL, OBJ, or STEP import into an existing `.cadjson` adds the mesh as a named solid. A DXF import builds walls, spaces, and openings. STEP import reads tessellated and faceted solids. STEP export tessellates the document first.
 
 ## LLM contract
 
@@ -72,4 +73,5 @@ Use a script when the first model is easier as code, or when the same generator 
 - Mesh booleans are approximate. Prefer analytic primitives when the part can be built from them.
 - `draw` is an orthographic feature-edge sheet, not a hidden-line or section engine.
 - `blueprint` expects walls, spaces, and openings.
-- There is no STEP import.
+- STEP import reads tessellated and faceted solids. Analytic NURBS B-rep without loops or tessellation is rejected.
+- DXF export maps CAD +Y up to DXF +Z up, matching the DXF importer.
