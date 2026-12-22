@@ -99,33 +99,151 @@ public static class CadPreview
     private static SKBitmap Render(CadDocument document, CadView? view, Guid? solidId)
     {
         var frame = BuildFrame(document, view, solidId);
-        var bitmap = new SKBitmap(frame.View.PixelWidth, frame.View.PixelHeight);
-        using var canvas = new SKCanvas(bitmap);
-        canvas.Clear(new SKColor(236, 238, 242));
-        using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
-        using var stroke = new SKPaint
-        {
-            IsAntialias = true,
-            Style = SKPaintStyle.Stroke,
-            Color = new SKColor(40, 44, 52),
-            StrokeWidth = 1.15f,
-        };
+        var width = frame.View.PixelWidth;
+        var height = frame.View.PixelHeight;
+        var pixels = new SKColor[width * height];
+        var depth = new float[width * height];
+        Array.Fill(pixels, new SKColor(236, 238, 242));
+        Array.Fill(depth, float.PositiveInfinity);
+
         foreach (var tri in frame.Triangles)
+            Rasterize(tri, pixels, depth, width, height);
+
+        var ink = new SKColor(40, 44, 52);
+        foreach (var edge in frame.Edges)
+            RasterizeEdge(edge, pixels, depth, width, height, ink);
+
+        var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        bitmap.Pixels = pixels;
+        return bitmap;
+    }
+
+    private static void Rasterize(PreviewTriangle tri, SKColor[] pixels, float[] depth, int width, int height)
+    {
+        var minX = System.Math.Max(0, (int)MathF.Floor(MathF.Min(tri.A.X, MathF.Min(tri.B.X, tri.C.X))));
+        var maxX = System.Math.Min(width - 1, (int)MathF.Ceiling(MathF.Max(tri.A.X, MathF.Max(tri.B.X, tri.C.X))));
+        var minY = System.Math.Max(0, (int)MathF.Floor(MathF.Min(tri.A.Y, MathF.Min(tri.B.Y, tri.C.Y))));
+        var maxY = System.Math.Min(height - 1, (int)MathF.Ceiling(MathF.Max(tri.A.Y, MathF.Max(tri.B.Y, tri.C.Y))));
+        var area = Edge(tri.A, tri.B, tri.C);
+        if (MathF.Abs(area) < 1e-4f)
+            return;
+
+        for (var y = minY; y <= maxY; y++)
         {
-            using var builder = new SKPathBuilder();
-            builder.MoveTo(tri.A.X, tri.A.Y);
-            builder.LineTo(tri.B.X, tri.B.Y);
-            builder.LineTo(tri.C.X, tri.C.Y);
-            builder.Close();
-            using var path2d = builder.Detach();
-            fill.Color = Average(tri.ColorA, tri.ColorB, tri.ColorC);
-            canvas.DrawPath(path2d, fill);
+            for (var x = minX; x <= maxX; x++)
+                Cover(tri, pixels, depth, width, x, y, area);
+        }
+    }
+
+    private static void Cover(
+        PreviewTriangle tri,
+        SKColor[] pixels,
+        float[] depth,
+        int width,
+        int x,
+        int y,
+        float area)
+    {
+        if (!TryWeights(tri, x + 0.5f, y + 0.5f, area, out var w0, out var w1, out var w2))
+            return;
+
+        var invZa = 1f / MathF.Max(tri.Za, 1e-5f);
+        var invZb = 1f / MathF.Max(tri.Zb, 1e-5f);
+        var invZc = 1f / MathF.Max(tri.Zc, 1e-5f);
+        var invZ = w0 * invZa + w1 * invZb + w2 * invZc;
+        if (invZ <= 1e-8f)
+            return;
+
+        var z = 1f / invZ;
+        var i = y * width + x;
+        if (z >= depth[i])
+            return;
+        depth[i] = z;
+        pixels[i] = Lerp(tri.ColorA, tri.ColorB, tri.ColorC, w0, w1, w2, invZa, invZb, invZc, invZ);
+    }
+
+    private static bool TryWeights(
+        PreviewTriangle tri,
+        float px,
+        float py,
+        float area,
+        out float w0,
+        out float w1,
+        out float w2)
+    {
+        var p = new Vector2(px, py);
+        w0 = Edge(tri.B, tri.C, p);
+        w1 = Edge(tri.C, tri.A, p);
+        w2 = Edge(tri.A, tri.B, p);
+        if (area < 0f)
+        {
+            w0 = -w0;
+            w1 = -w1;
+            w2 = -w2;
         }
 
-        foreach (var edge in frame.Edges)
-            canvas.DrawLine(edge.A.X, edge.A.Y, edge.B.X, edge.B.Y, stroke);
+        if (w0 < -0.01f || w1 < -0.01f || w2 < -0.01f)
+            return false;
 
-        return bitmap;
+        var denom = w0 + w1 + w2;
+        if (denom <= 1e-8f)
+            return false;
+        w0 /= denom;
+        w1 /= denom;
+        w2 /= denom;
+        return true;
+    }
+
+    private static void RasterizeEdge(
+        PreviewEdge edge,
+        SKColor[] pixels,
+        float[] depth,
+        int width,
+        int height,
+        SKColor ink)
+    {
+        var dx = edge.B.X - edge.A.X;
+        var dy = edge.B.Y - edge.A.Y;
+        var steps = System.Math.Max(1, (int)MathF.Ceiling(MathF.Max(MathF.Abs(dx), MathF.Abs(dy))));
+        var invZa = 1f / MathF.Max(edge.Za, 1e-5f);
+        var invZb = 1f / MathF.Max(edge.Zb, 1e-5f);
+        for (var s = 0; s <= steps; s++)
+        {
+            var t = s / (float)steps;
+            var x = (int)MathF.Round(edge.A.X + dx * t);
+            var y = (int)MathF.Round(edge.A.Y + dy * t);
+            if ((uint)x >= (uint)width || (uint)y >= (uint)height)
+                continue;
+            var invZ = invZa + (invZb - invZa) * t;
+            if (invZ <= 1e-8f)
+                continue;
+            var z = 1f / invZ;
+            var i = y * width + x;
+            if (z > depth[i] + 0.012f)
+                continue;
+            pixels[i] = ink;
+        }
+    }
+
+    private static float Edge(Vector2 a, Vector2 b, Vector2 c) =>
+        (c.X - a.X) * (b.Y - a.Y) - (c.Y - a.Y) * (b.X - a.X);
+
+    private static SKColor Lerp(
+        SKColor a,
+        SKColor b,
+        SKColor c,
+        float w0,
+        float w1,
+        float w2,
+        float invZa,
+        float invZb,
+        float invZc,
+        float invZ)
+    {
+        var r = (w0 * a.Red * invZa + w1 * b.Red * invZb + w2 * c.Red * invZc) / invZ;
+        var g = (w0 * a.Green * invZa + w1 * b.Green * invZb + w2 * c.Green * invZc) / invZ;
+        var bl = (w0 * a.Blue * invZa + w1 * b.Blue * invZb + w2 * c.Blue * invZc) / invZ;
+        return new SKColor(Channel(r / 255f), Channel(g / 255f), Channel(bl / 255f));
     }
 
     private static void SavePng(SKBitmap bitmap, string path)
@@ -224,27 +342,44 @@ public static class CadPreview
             faces.Add(new PreviewFace(ia, ib, ic, normal, front));
             if (!front)
                 continue;
-            if (!TryProject(wa, eye, right, up, forward, tanHalf, aspect, view, out var pa)
-                || !TryProject(wb, eye, right, up, forward, tanHalf, aspect, view, out var pb)
-                || !TryProject(wc, eye, right, up, forward, tanHalf, aspect, view, out var pc))
+            if (!TryProject(wa, eye, right, up, forward, tanHalf, aspect, view, out var pa, out var za)
+                || !TryProject(wb, eye, right, up, forward, tanHalf, aspect, view, out var pb, out var zb)
+                || !TryProject(wc, eye, right, up, forward, tanHalf, aspect, view, out var pc, out var zc))
                 continue;
-            var depth = Vector3.Dot((wa + wb + wc) / 3f - eye, forward);
+            var depth = (za + zb + zc) / 3f;
             triangles.Add(new PreviewTriangle(
                 pa,
                 pb,
                 pc,
+                za,
+                zb,
+                zc,
                 Paint(normals[ia], light, color),
                 Paint(normals[ib], light, color),
                 Paint(normals[ic], light, color),
                 depth));
         }
 
+        var weld = new int[mesh.VertexCount];
+        var first = new Dictionary<(int, int, int), int>();
+        for (var i = 0; i < mesh.VertexCount; i++)
+        {
+            var key = Quant(mesh.Vertices[i]);
+            if (!first.TryGetValue(key, out var canon))
+            {
+                canon = i;
+                first[key] = i;
+            }
+
+            weld[i] = canon;
+        }
+
         var links = new Dictionary<(int, int), List<int>>();
         for (var f = 0; f < faces.Count; f++)
         {
-            AddLink(links, faces[f].A, faces[f].B, f);
-            AddLink(links, faces[f].B, faces[f].C, f);
-            AddLink(links, faces[f].C, faces[f].A, f);
+            AddLink(links, weld[faces[f].A], weld[faces[f].B], f);
+            AddLink(links, weld[faces[f].B], weld[faces[f].C], f);
+            AddLink(links, weld[faces[f].C], weld[faces[f].A], f);
         }
 
         foreach (var link in links)
@@ -255,20 +390,24 @@ public static class CadPreview
                 var left = faces[link.Value[0]];
                 var rightFace = faces[link.Value[1]];
                 draw = left.Front != rightFace.Front
-                    || Vector3.Dot(left.Normal, rightFace.Normal) < 0.72f;
+                    || Vector3.Dot(left.Normal, rightFace.Normal) < 0.68f;
             }
 
             if (!draw)
                 continue;
-            if (!TryProject(mesh.Vertices[link.Key.Item1], eye, right, up, forward, tanHalf, aspect, view, out var a)
-                || !TryProject(mesh.Vertices[link.Key.Item2], eye, right, up, forward, tanHalf, aspect, view, out var b))
+            var aWorld = mesh.Vertices[link.Key.Item1];
+            var bWorld = mesh.Vertices[link.Key.Item2];
+            if (!TryProject(aWorld, eye, right, up, forward, tanHalf, aspect, view, out var a, out var za)
+                || !TryProject(bWorld, eye, right, up, forward, tanHalf, aspect, view, out var b, out var zb))
                 continue;
-            edges.Add(new PreviewEdge(a, b));
+            edges.Add(new PreviewEdge(a, b, za, zb));
         }
     }
 
     private static void AddLink(Dictionary<(int, int), List<int>> links, int a, int b, int face)
     {
+        if (a == b)
+            return;
         var key = a < b ? (a, b) : (b, a);
         if (!links.TryGetValue(key, out var list))
         {
@@ -333,11 +472,6 @@ public static class CadPreview
     private static byte Channel(float value) =>
         (byte)System.Math.Clamp((int)MathF.Round(value * 255f), 0, 255);
 
-    private static SKColor Average(SKColor a, SKColor b, SKColor c) => new(
-        (byte)((a.Red + b.Red + c.Red) / 3),
-        (byte)((a.Green + b.Green + c.Green) / 3),
-        (byte)((a.Blue + b.Blue + c.Blue) / 3));
-
     private static bool TryProject(
         Vector3 world,
         Vector3 eye,
@@ -347,18 +481,19 @@ public static class CadPreview
         float tanHalf,
         float aspect,
         CadView view,
-        out Vector2 pixel)
+        out Vector2 pixel,
+        out float depth)
     {
         var rel = world - eye;
-        var z = Vector3.Dot(rel, forward);
-        if (z <= 1e-5f)
+        depth = Vector3.Dot(rel, forward);
+        if (depth <= 1e-5f)
         {
             pixel = default;
             return false;
         }
 
-        var x = Vector3.Dot(rel, right) / (z * tanHalf * aspect);
-        var y = Vector3.Dot(rel, up) / (z * tanHalf);
+        var x = Vector3.Dot(rel, right) / (depth * tanHalf * aspect);
+        var y = Vector3.Dot(rel, up) / (depth * tanHalf);
         pixel = new Vector2(
             (x * 0.5f + 0.5f) * view.PixelWidth,
             (0.5f - y * 0.5f) * view.PixelHeight);
@@ -369,6 +504,9 @@ public static class CadPreview
         Vector2 A,
         Vector2 B,
         Vector2 C,
+        float Za,
+        float Zb,
+        float Zc,
         SKColor ColorA,
         SKColor ColorB,
         SKColor ColorC,
@@ -386,7 +524,7 @@ public static class CadPreview
         }
     }
 
-    private readonly record struct PreviewEdge(Vector2 A, Vector2 B);
+    private readonly record struct PreviewEdge(Vector2 A, Vector2 B, float Za, float Zb);
 
     private readonly record struct PreviewFace(int A, int B, int C, Vector3 Normal, bool Front);
 
