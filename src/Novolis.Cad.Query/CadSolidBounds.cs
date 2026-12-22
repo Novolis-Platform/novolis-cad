@@ -9,22 +9,77 @@ internal static class CadSolidBounds
     {
         min = default;
         max = default;
-        var kind = entity.Kind.ToLowerInvariant();
-        if (kind is "boolean")
+        if (!CadSolidGraph.TryOrder(document, entity.Id, out var order, out _))
+            return false;
+
+        // A null entry means a proven empty intersection. An unmeasurable input fails the query.
+        var bounds = new Dictionary<Guid, CadQueryBounds?>(order.Count);
+        foreach (var (solid, left, right) in order)
         {
-            var leftId = entity.TargetId ?? entity.LeftId;
-            if (leftId is { } id)
+            if (left is { } a && right is { } b)
             {
-                var left = document.Entities.FirstOrDefault(e => e.Id == id);
-                if (left is not null)
-                    return TryGet(document, left, out min, out max);
+                var lhs = bounds[a];
+                var rhs = bounds[b];
+                bounds[solid.Id] = solid.Operation?.ToLowerInvariant() switch
+                {
+                    "subtract" or "difference" => lhs,
+                    "intersect" or "intersection" => Overlap(lhs, rhs),
+                    _ => Enclose(lhs, rhs), // Evaluation defaults to union.
+                };
+            }
+            else
+            {
+                if (!TryPrimitive(solid, out var lo, out var hi))
+                    return false;
+                bounds[solid.Id] = new CadQueryBounds(lo, hi);
             }
         }
 
+        if (bounds[entity.Id] is not { } result)
+            return false;
+        (min, max) = result;
+        return true;
+    }
+
+    private static CadQueryBounds? Enclose(CadQueryBounds? a, CadQueryBounds? b)
+    {
+        if (a is not { } x) return b;
+        if (b is not { } y) return a;
+        return new CadQueryBounds(Vector3.Min(x.Min, y.Min), Vector3.Max(x.Max, y.Max));
+    }
+
+    private static CadQueryBounds? Overlap(CadQueryBounds? a, CadQueryBounds? b)
+    {
+        if (a is not { } x || b is not { } y) return null;
+        var min = Vector3.Max(x.Min, y.Min);
+        var max = Vector3.Min(x.Max, y.Max);
+        return min.X > max.X || min.Y > max.Y || min.Z > max.Z
+            ? null
+            : new CadQueryBounds(min, max);
+    }
+
+    private static bool TryPrimitive(CadEntity entity, out Vector3 min, out Vector3 max)
+    {
+        min = max = default;
+        var kind = entity.Kind.ToLowerInvariant();
         if (kind is "box" or "wedge" && CadShipGeometry.TryGetBox(entity, out var boxCenter, out var he))
         {
             min = boxCenter - he;
             max = boxCenter + he;
+            return true;
+        }
+
+        if (kind is "mesh" && entity.MeshVertices is { Count: > 0 })
+        {
+            min = CadVec.To(entity.MeshVertices[0]);
+            max = min;
+            foreach (var vertex in entity.MeshVertices)
+            {
+                var p = CadVec.To(vertex);
+                min = Vector3.Min(min, p);
+                max = Vector3.Max(max, p);
+            }
+
             return true;
         }
 
@@ -48,20 +103,6 @@ internal static class CadSolidBounds
             return true;
         }
 
-        if (kind is "mesh" && entity.MeshVertices is { Count: > 0 })
-        {
-            min = CadVec.To(entity.MeshVertices[0]);
-            max = min;
-            foreach (var vertex in entity.MeshVertices)
-            {
-                var p = CadVec.To(vertex);
-                min = Vector3.Min(min, p);
-                max = Vector3.Max(max, p);
-            }
-
-            return true;
-        }
-
         return false;
     }
 
@@ -79,7 +120,9 @@ internal static class CadSolidBounds
                 any = true;
             }
 
-            if (TryGet(document, entity, out var emin, out var emax))
+            // The document envelope includes construction geometry and every operand.
+            // No supported Boolean can enlarge it beyond those operands.
+            if (TryPrimitive(entity, out var emin, out var emax))
             {
                 min = Vector3.Min(min, emin);
                 max = Vector3.Max(max, emax);

@@ -153,6 +153,234 @@ public sealed class CadQueryTests
         }
     }
 
+    [Test]
+    public async Task Union_UsesBothOperandsForNamedBoundsFaceAndThroughHole()
+    {
+        var part = CadModel.Workplane(CadPlane.Xz).Box(4, 2, 4)
+            .Union(CadModel.Workplane(CadPlane.Xz).Box(4, 4, 4).Translate(1, 2, -1));
+        var root = part.Document.Entities.Last();
+        var bounds = CadQuery.Bounds(part.Document, root.Name!);
+        await Assert.That(bounds.Min).IsEqualTo(new Vector3(-2, -1, -3));
+        await Assert.That(bounds.Max).IsEqualTo(new Vector3(3, 4, 2));
+        var top = part.Faces(CadFace.PlusY);
+        await Assert.That(top.Normal).IsEqualTo(Vector3.UnitY);
+        await Assert.That(top.Origin).IsEqualTo(new Vector3(0.5f, 4, -0.5f));
+        await Assert.That(part.Faces(CadFace.MinusZ).Origin.Z).IsEqualTo(-3f);
+
+        top.Workplane().Hole(0.2f);
+        var tool = part.Document.Entities.Single(e => e.Kind == "cylinder");
+        await Assert.That(tool.Height).IsEqualTo(5.0004f).Within(1e-5f);
+        await Assert.That(CadVec.To(tool.Center).Y).IsEqualTo(1.5f).Within(1e-5f);
+    }
+
+    [Test]
+    public async Task Subtraction_SeparatesTargetEnvelopeFromConstructionGeometry()
+    {
+        var part = CadModel.Workplane(CadPlane.Xz).Box(2, 2, 2)
+            .Cut(CadModel.Workplane(CadPlane.Xz).Box(4, 4, 4).Translate(2, 0, 0));
+        var root = part.Document.Entities.Last();
+        // Material at x > 0 is gone. The conservative target envelope still ends at x = 1.
+        await Assert.That(CadQuery.Bounds(part.Document, root.Name!).Max.X).IsEqualTo(1f);
+        await Assert.That(CadQuery.Bounds(part.Document).Max.X).IsEqualTo(4f);
+        root.Operation = "difference";
+        root.TargetId = root.CutterId = null;
+        await Assert.That(part.Faces(CadFace.PlusX).Origin.X).IsEqualTo(1f);
+    }
+
+    [Test]
+    public async Task SchemaIntersection_ClipsBoundsAndPropagatesEmptyThroughUnion()
+    {
+        var part = CadModel.Workplane(CadPlane.Xz).Box(2, 2, 2)
+            .Union(CadModel.Workplane(CadPlane.Xz).Box(2, 2, 2).Translate(1, 0, 0));
+        var root = part.Document.Entities.Last();
+        root.Operation = "intersect";
+        root.LeftId = root.RightId = null;
+        var bounds = CadQuery.Bounds(part.Document, root.Name!);
+        await Assert.That(bounds.Min).IsEqualTo(new Vector3(0, -1, -1));
+        await Assert.That(bounds.Max).IsEqualTo(Vector3.One);
+
+        root.Operation = "intersection";
+        part.Document.Entities.Single(e => e.Id == root.CutterId).Center = [10, 0, 0];
+        await Assert.That(Rejected(() => part.Faces(CadFace.PlusX))).IsTrue();
+        part.Union(CadModel.Workplane(CadPlane.Xz).Box(2, 2, 2).Translate(-8, 0, 0));
+        await Assert.That(part.Faces(CadFace.PlusX).Origin.X).IsEqualTo(-7f);
+    }
+
+    [Test]
+    public async Task Cut_ImportsNestedOperandsAndEvaluatesTheSavedRoot()
+    {
+        var tool = CadModel.Workplane(CadPlane.Xz).Box(1, 1, 1)
+            .Union(CadModel.Workplane(CadPlane.Xz).Box(1, 1, 1).Translate(3, 0, 0));
+        var union = tool.Document.Entities.Last();
+        union.TargetId = union.CutterId = null; // Legacy left/right only.
+        tool.Document.Entities.Add(new CadEntity { Kind = "sphere", Center = [80, 0, 0], Radius = 2 });
+        var sourceIds = tool.Document.Entities.Select(e => e.Id).ToHashSet();
+        var part = CadModel.Workplane(CadPlane.Xz).Box(2, 2, 2).Translate(-5, 0, 0).Cut(tool);
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.cadjson");
+        try
+        {
+            part.Save(path);
+            var doc = CadQuery.Load(path);
+            var byId = doc.Entities.ToDictionary(e => e.Id);
+            await Assert.That(byId.Count).IsEqualTo(5);
+            await Assert.That(sourceIds.Overlaps(byId.Keys)).IsFalse();
+            await Assert.That(doc.Entities.Select(e => e.Name).Distinct().Count()).IsEqualTo(5);
+            var cut = doc.Entities.Last();
+            var imported = byId[cut.CutterId!.Value];
+            await Assert.That(cut.Operation).IsEqualTo("subtract");
+            await Assert.That(imported.Operation).IsEqualTo("union");
+            await Assert.That(imported.Mode).IsEqualTo("solid");
+            foreach (var node in new[] { imported, cut })
+            {
+                await Assert.That(node.TargetId == node.LeftId && node.CutterId == node.RightId).IsTrue();
+                await Assert.That(byId.ContainsKey(node.LeftId!.Value)).IsTrue();
+                await Assert.That(byId.ContainsKey(node.RightId!.Value)).IsTrue();
+            }
+            await Assert.That(CadQuery.Bounds(doc, imported.Name!).Max.X).IsEqualTo(3.5f);
+            await Assert.That(CadQuery.Bounds(doc, cut.Name!).Max.X).IsEqualTo(-4f);
+            var meshes = new CadModelEvaluator().Evaluate(doc).CadMeshes;
+            await Assert.That(meshes[imported.Id].TriangleCount).IsGreaterThan(0);
+            await Assert.That(meshes[cut.Id].TriangleCount).IsGreaterThan(0);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task Union_DrilledPlateRetainsSubtractionAndIndependentGeometry()
+    {
+        var plate = CadModel.Workplane(CadPlane.Xz).Box(4, 2, 6)
+            .Faces(CadFace.PlusY).Workplane().Hole(0.5f);
+        var original = plate.Document.Entities.First();
+        original.Material = "steel";
+        var part = CadModel.Workplane(CadPlane.Xz).Sphere(1).Union(plate);
+        var nodes = part.Document.Entities.ToDictionary(e => e.Id);
+        var union = part.Document.Entities.Last();
+        var cut = nodes[union.RightId!.Value];
+        var target = nodes[cut.TargetId!.Value];
+        var cutter = nodes[cut.CutterId!.Value];
+        await Assert.That(cut.Operation).IsEqualTo("subtract");
+        await Assert.That(cutter.Radius).IsEqualTo(0.25f);
+        await Assert.That(target.Material).IsEqualTo("steel");
+        await Assert.That(ReferenceEquals(target.HalfExtents, original.HalfExtents)).IsFalse();
+        part.Translate(10, 20, 30);
+        await Assert.That(CadVec.To(target.Center)).IsEqualTo(new Vector3(10, 20, 30));
+        await Assert.That(CadVec.To(cutter.Center).Y).IsEqualTo(20f).Within(1e-5f);
+        await Assert.That(CadVec.To(original.Center)).IsEqualTo(Vector3.Zero);
+        await Assert.That(plate.Faces(CadFace.PlusY).Origin.Y).IsEqualTo(1f);
+    }
+
+    [Test]
+    public async Task Union_ImportsSharedMeshOnceAndKeepsSourceIndependent()
+    {
+        var tool = CadModel.Workplane(CadPlane.Yz).Cylinder(1, 4);
+        var mesh = tool.Document.Entities.Single();
+        var first = CadVec.To(mesh.MeshVertices![0]);
+        await Assert.That(tool.Faces(CadFace.PlusX).Origin.X).IsEqualTo(2f).Within(1e-5f);
+        tool.Union(tool);
+        var part = CadModel.Workplane(CadPlane.Xz).Box(1, 1, 1).Union(tool);
+        await Assert.That(part.Document.Entities.Count).IsEqualTo(4);
+        var inner = part.Document.Entities.Single(e => e.Id == part.Document.Entities.Last().RightId);
+        var copy = part.Document.Entities.Single(e => e.Kind == "mesh");
+        await Assert.That(inner.LeftId == copy.Id && inner.RightId == copy.Id).IsTrue();
+        await Assert.That(ReferenceEquals(mesh.MeshIndices, copy.MeshIndices)).IsFalse();
+        await Assert.That(ReferenceEquals(mesh.MeshVertices![0], copy.MeshVertices![0])).IsFalse();
+
+        part.Translate(3, 4, -5);
+        await Assert.That(CadVec.To(copy.MeshVertices![0])).IsEqualTo(first + new Vector3(3, 4, -5));
+        await Assert.That(CadVec.To(mesh.MeshVertices![0])).IsEqualTo(first);
+        await Assert.That(part.Faces(CadFace.PlusX).Origin.X).IsEqualTo(5f).Within(1e-5f);
+    }
+
+    [Test]
+    public async Task Translate_SelfUnionMovesTheSharedBoxAndFrameOncePerCall()
+    {
+        var part = CadModel.Workplane(CadPlane.Xz).Box(2, 4, 6);
+        var box = part.Document.Entities.Single();
+        part.Union(part);
+        await Assert.That(part.Document.Entities.Count).IsEqualTo(2);
+        part.Translate(2, 3, -4).Translate(-1, 2, 1);
+        await Assert.That(CadVec.To(box.Center)).IsEqualTo(new Vector3(1, 5, -3));
+        await Assert.That(part.Origin).IsEqualTo(new Vector3(1, 5, -3));
+        await Assert.That(part.Faces(CadFace.PlusY).Origin.Y).IsEqualTo(7f);
+    }
+
+    [Test]
+    public async Task Translate_DiamondMovesSharedLeafOnceAndLeavesUnrelatedSolidsAlone()
+    {
+        var part = CadModel.Workplane(CadPlane.Xz).Box(2, 2, 2)
+            .Union(CadModel.Workplane(CadPlane.Xz).Sphere(1))
+            .Cut(CadModel.Workplane(CadPlane.Xz).Cylinder(1, 2));
+        var doc = part.Document;
+        var shared = doc.Entities.Single(e => e.Kind == "box");
+        var root = doc.Entities.Last();
+        var branch = new CadEntity
+        {
+            Kind = "boolean", Operation = "union", TargetId = shared.Id, CutterId = root.CutterId,
+        };
+        doc.Entities.Add(branch);
+        root.CutterId = root.RightId = branch.Id;
+        var unrelated = new CadEntity { Kind = "sphere", Center = [10, 0, 0], Radius = 1 };
+        doc.Entities.Add(unrelated);
+
+        part.Translate(-3, 7, 11);
+        foreach (var leaf in doc.Entities.Where(e => e.IsSolid && e != unrelated))
+            await Assert.That(CadVec.To(leaf.Center)).IsEqualTo(new Vector3(-3, 7, 11));
+        await Assert.That(CadVec.To(unrelated.Center)).IsEqualTo(new Vector3(10, 0, 0));
+    }
+
+    [Test]
+    public async Task Translate_ShipBoxPreservesHalfExtentsAndRefreshesEvaluation()
+    {
+        var part = CadModel.Workplane(CadPlane.Xz).Box(2, 4, 6);
+        var box = part.Document.Entities.Single();
+        box.Center = box.HalfExtents = null;
+        box.Points = [[1, 2, 3], [1, 2, 3]];
+        var evaluator = new CadModelEvaluator();
+        var before = evaluator.Evaluate(part.Document).CadMeshes[box.Id].Vertices[0];
+        part.Translate(-1, 3, 4);
+        var after = evaluator.Evaluate(part.Document).CadMeshes[box.Id].Vertices[0];
+        await Assert.That(after - before).IsEqualTo(new Vector3(-1, 3, 4));
+        await Assert.That(CadVec.To(box.Points![1])).IsEqualTo(new Vector3(1, 2, 3));
+    }
+
+    [Test]
+    public async Task InvalidGraph_FailsBeforeImportOrTranslation()
+    {
+        var tool = CadModel.Workplane(CadPlane.Xz).Box(2, 2, 2)
+            .Cut(CadModel.Workplane(CadPlane.Xz).Sphere(1));
+        var root = tool.Document.Entities.Last();
+        var box = tool.Document.Entities.First();
+        var destination = CadModel.Workplane(CadPlane.Xz).Box(1, 1, 1);
+        root.CutterId = root.RightId = Guid.NewGuid();
+        await Assert.That(Rejected(() => tool.Faces(CadFace.PlusY))).IsTrue();
+        await Assert.That(Rejected(() => tool.Translate(1, 2, 3))).IsTrue();
+        await Assert.That(Rejected(() => destination.Union(tool))).IsTrue();
+        await Assert.That(CadVec.To(box.Center)).IsEqualTo(Vector3.Zero);
+        await Assert.That(tool.Origin).IsEqualTo(Vector3.Zero);
+        root.CutterId = root.RightId = root.Id;
+        await Assert.That(Rejected(() => destination.Cut(tool))).IsTrue();
+        await Assert.That(Rejected(() => tool.Faces(CadFace.PlusX))).IsTrue();
+        await Assert.That(Rejected(() => tool.Translate(1, 2, 3))).IsTrue();
+        await Assert.That(destination.Document.Entities.Count).IsEqualTo(1);
+        await Assert.That(CadVec.To(box.Center)).IsEqualTo(Vector3.Zero);
+    }
+
+    private static bool Rejected(Action action)
+    {
+        try
+        {
+            action();
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
     private static float OpeningRadius(EditableMesh mesh, float angle)
     {
         var dx = MathF.Cos(angle);
