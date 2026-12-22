@@ -6,7 +6,7 @@
 - String `Kind` entity bag (compatible with governance `novolis.cad.schema.json`)
 - Light dependency on `Novolis.Math.Geometry` for NURBS tessellation in `CadVec`
 
-`Novolis.Cad.Evaluation` owns staged `CadDocument` evaluation, phys export, mesh mass properties, and BOM (Avalonia-free). Density comes from `properties.density` or a named `material` in `CadMaterials`.
+`Novolis.Cad.Evaluation` owns staged `CadDocument` evaluation, phys export, mesh mass properties, and BOM (Avalonia-free). Density comes from `properties.density` or a named `material` in `CadMaterials`. Phys colliders stay primitive for intact box, sphere, and cylinder solids; cuts, stored meshes, cones, and wedges export as `triangleMesh`.
 
 `Novolis.Cad.SceneBridge` projects `.cadjson` into `Novolis.Modeling.Scene` (`SceneDocument` / `.nov3djson`). Mesh scene authoring lives in **novolis-avalonia** (`Novolis.Modeling.Scene`, `Novolis.Modeling.Import.Assimp`), not in this repo.
 

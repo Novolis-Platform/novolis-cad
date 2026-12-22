@@ -33,7 +33,7 @@ session.Save(@"D:\parts\plate.cadjson");
 | `Faces` / `Report` | Named-face samples and a compact report |
 | `Save` | Write `.cadjson` |
 | `ExportStl` / `ExportObj` / `ExportStep` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export; optional layer/space/tag classification |
-| `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json`; scene export accepts the same classification filter |
+| `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json`; phys writes primitive colliders for intact box/sphere/cylinder and `triangleMesh` colliders for cuts, cones, wedges, and stored meshes |
 | `CadQuery.Select` | Include/exclude by layer, space, and tag |
 | `CadSession.Measure` / `CadQuery.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
 | `CadSession.ExportBom` / `CadQuery.Bom` | Bill of materials as JSON or CSV |

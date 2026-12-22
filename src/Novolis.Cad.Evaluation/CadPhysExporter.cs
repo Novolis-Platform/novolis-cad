@@ -2,10 +2,12 @@ using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Novolis.Cad.Primitives;
+using Novolis.Cad.SceneBridge;
+using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.Evaluation;
 
-/// <summary>Tessellates analytic solids from <c>novolis.cad</c> into <c>novolis.cad.phys</c>.</summary>
+/// <summary>Tessellates CAD solids into <c>novolis.cad.phys</c> with primitive or triangle-mesh colliders.</summary>
 public sealed class CadPhysExporter
 {
     private readonly JsonSerializerOptions _json = new()
@@ -17,6 +19,7 @@ public sealed class CadPhysExporter
 
     public CadPhysDocument Build(CadDocument document, string? baseDocumentRelative = "draft.cadjson")
     {
+        ArgumentNullException.ThrowIfNull(document);
         var now = DateTime.UtcNow.ToString("O");
         var phys = new CadPhysDocument
         {
@@ -28,72 +31,20 @@ public sealed class CadPhysExporter
             Generator = new CadGenerator { Name = "Novolis.Cad", Version = "2026.1.0" },
         };
 
-        foreach (var entity in document.Entities.Where(e => e.IsSolid))
+        var cache = new CadModelEvaluator().Evaluate(document);
+        var consumed = OperandIds(document);
+        foreach (var entity in document.Entities)
         {
-            switch (entity.Kind.ToLowerInvariant())
-            {
-                case "box" when CadShipGeometry.TryGetBox(entity, out var boxCenter, out var he):
-                {
-                    var (mesh, verts, inds) = BoxMeshLocal(he);
-                    mesh.EntityId = entity.Id;
-                    mesh.Name = (entity.Name ?? "box") + "-mesh";
-                    mesh.Material = entity.Material;
-                    phys.Meshes.Add(mesh);
-                    phys.Colliders.Add(new CadCollider
-                    {
-                        EntityId = entity.Id,
-                        Kind = "box",
-                        Center = CadVec.From(boxCenter),
-                        HalfExtents = CadVec.From(he),
-                        Body = BodyOf(entity, 8f * he.X * he.Y * he.Z, BoxInertia(1f, he)),
-                    });
-                    _ = verts;
-                    _ = inds;
-                    break;
-                }
-                case "sphere" when entity.Center is not null:
-                {
-                    var (mesh, _) = SphereMeshLocal(entity.Radius, 16, 24);
-                    mesh.EntityId = entity.Id;
-                    mesh.Name = (entity.Name ?? "sphere") + "-mesh";
-                    mesh.Material = entity.Material;
-                    phys.Meshes.Add(mesh);
-                    phys.Colliders.Add(new CadCollider
-                    {
-                        EntityId = entity.Id,
-                        Kind = "sphere",
-                        Center = (float[])entity.Center.Clone(),
-                        Radius = entity.Radius,
-                        Body = BodyOf(
-                            entity,
-                            4f / 3f * MathF.PI * entity.Radius * entity.Radius * entity.Radius,
-                            [
-                                0.4f * entity.Radius * entity.Radius,
-                                0.4f * entity.Radius * entity.Radius,
-                                0.4f * entity.Radius * entity.Radius,
-                            ]),
-                    });
-                    break;
-                }
-                case "cylinder" when entity.Center is not null:
-                {
-                    var (mesh, _) = CylinderMeshLocal(entity.Radius, entity.Height, 24);
-                    mesh.EntityId = entity.Id;
-                    mesh.Name = (entity.Name ?? "cylinder") + "-mesh";
-                    mesh.Material = entity.Material;
-                    phys.Meshes.Add(mesh);
-                    phys.Colliders.Add(new CadCollider
-                    {
-                        EntityId = entity.Id,
-                        Kind = "capsule",
-                        A = CadVec.Xyz(entity.Center[0], entity.Center[1] - entity.Height * 0.5f, entity.Center[2]),
-                        B = CadVec.Xyz(entity.Center[0], entity.Center[1] + entity.Height * 0.5f, entity.Center[2]),
-                        Radius = entity.Radius,
-                        Body = BodyOf(entity, MathF.PI * entity.Radius * entity.Radius * entity.Height, inertia: null),
-                    });
-                    break;
-                }
-            }
+            if (consumed.Contains(entity.Id))
+                continue;
+            if (entity.Kind.Equals("space", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (TryAddPrimitive(phys, entity))
+                continue;
+            var mesh = MeshOf(entity, cache);
+            if (mesh is not { TriangleCount: > 0 })
+                continue;
+            AddMeshCollider(phys, entity, mesh);
         }
 
         return phys;
@@ -105,6 +56,140 @@ public sealed class CadPhysExporter
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
         File.WriteAllText(path, JsonSerializer.Serialize(phys, _json));
+    }
+
+    private static bool TryAddPrimitive(CadPhysDocument phys, CadEntity entity)
+    {
+        switch (entity.Kind.ToLowerInvariant())
+        {
+            case "box" when CadShipGeometry.TryGetBox(entity, out var boxCenter, out var he):
+            {
+                var (mesh, verts, inds) = BoxMeshLocal(he);
+                mesh.EntityId = entity.Id;
+                mesh.Name = (entity.Name ?? "box") + "-mesh";
+                mesh.Material = entity.Material;
+                phys.Meshes.Add(mesh);
+                phys.Colliders.Add(new CadCollider
+                {
+                    EntityId = entity.Id,
+                    Kind = "box",
+                    Center = CadVec.From(boxCenter),
+                    HalfExtents = CadVec.From(he),
+                    Body = BodyOf(entity, 8f * he.X * he.Y * he.Z, BoxInertia(1f, he)),
+                });
+                _ = verts;
+                _ = inds;
+                return true;
+            }
+            case "sphere" when entity.Center is not null:
+            {
+                var (mesh, _) = SphereMeshLocal(entity.Radius, 16, 24);
+                mesh.EntityId = entity.Id;
+                mesh.Name = (entity.Name ?? "sphere") + "-mesh";
+                mesh.Material = entity.Material;
+                phys.Meshes.Add(mesh);
+                phys.Colliders.Add(new CadCollider
+                {
+                    EntityId = entity.Id,
+                    Kind = "sphere",
+                    Center = (float[])entity.Center.Clone(),
+                    Radius = entity.Radius,
+                    Body = BodyOf(
+                        entity,
+                        4f / 3f * MathF.PI * entity.Radius * entity.Radius * entity.Radius,
+                        [
+                            0.4f * entity.Radius * entity.Radius,
+                            0.4f * entity.Radius * entity.Radius,
+                            0.4f * entity.Radius * entity.Radius,
+                        ]),
+                });
+                return true;
+            }
+            case "cylinder" when entity.Center is not null:
+            {
+                var (mesh, _) = CylinderMeshLocal(entity.Radius, entity.Height, 24);
+                mesh.EntityId = entity.Id;
+                mesh.Name = (entity.Name ?? "cylinder") + "-mesh";
+                mesh.Material = entity.Material;
+                phys.Meshes.Add(mesh);
+                phys.Colliders.Add(new CadCollider
+                {
+                    EntityId = entity.Id,
+                    Kind = "capsule",
+                    A = CadVec.Xyz(entity.Center[0], entity.Center[1] - entity.Height * 0.5f, entity.Center[2]),
+                    B = CadVec.Xyz(entity.Center[0], entity.Center[1] + entity.Height * 0.5f, entity.Center[2]),
+                    Radius = entity.Radius,
+                    Body = BodyOf(entity, MathF.PI * entity.Radius * entity.Radius * entity.Height, inertia: null),
+                });
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    private static void AddMeshCollider(CadPhysDocument phys, CadEntity entity, EditableMesh source)
+    {
+        var mesh = new CadMesh
+        {
+            EntityId = entity.Id,
+            Name = (entity.Name ?? entity.Kind) + "-mesh",
+            Material = entity.Material,
+            Space = "world",
+            Winding = "ccw",
+            Vertices = source.Vertices.Select(CadVec.From).ToList(),
+            Indices = [.. source.Indices],
+        };
+        phys.Meshes.Add(mesh);
+        var volume = CadMeshMeasure.Volume(source);
+        var he = HalfExtents(source);
+        phys.Colliders.Add(new CadCollider
+        {
+            EntityId = entity.Id,
+            Kind = "triangleMesh",
+            MeshId = mesh.Id,
+            Center = CadVec.From(CadMeshMeasure.Centroid(source)),
+            Body = BodyOf(entity, volume, BoxInertia(1f, he)),
+        });
+    }
+
+    private static EditableMesh? MeshOf(CadEntity entity, CadEvaluationCache cache)
+    {
+        if (cache.CadMeshes.TryGetValue(entity.Id, out var evaluated) && evaluated.TriangleCount > 0)
+            return evaluated;
+        return CadEntityTessellator.TryTessellate(entity);
+    }
+
+    private static HashSet<Guid> OperandIds(CadDocument document)
+    {
+        var ids = new HashSet<Guid>();
+        foreach (var entity in document.Entities)
+        {
+            if (!entity.Kind.Equals("boolean", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if ((entity.TargetId ?? entity.LeftId) is { } left)
+                ids.Add(left);
+            if ((entity.CutterId ?? entity.RightId) is { } right)
+                ids.Add(right);
+        }
+
+        return ids;
+    }
+
+    private static Vector3 HalfExtents(EditableMesh mesh)
+    {
+        if (mesh.VertexCount == 0)
+            return new Vector3(0.5f, 0.5f, 0.5f);
+        var min = mesh.Vertices[0];
+        var max = mesh.Vertices[0];
+        foreach (var vertex in mesh.Vertices)
+        {
+            min = Vector3.Min(min, vertex);
+            max = Vector3.Max(max, vertex);
+        }
+
+        var he = (max - min) * 0.5f;
+        return new Vector3(MathF.Max(he.X, 1e-4f), MathF.Max(he.Y, 1e-4f), MathF.Max(he.Z, 1e-4f));
     }
 
     private static CadColliderBody BodyOf(CadEntity entity, float volumeM3, float[]? inertia)

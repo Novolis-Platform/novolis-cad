@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using Novolis.Cad.Evaluation;
 using Novolis.Cad.Primitives;
@@ -104,6 +105,32 @@ public sealed class MassPropertiesTests
         session.Add(Body.Box(1f, 1f, 1f, "cube"), "cube");
         session.Material("cube", "steel");
         var phys = new CadPhysExporter().Build(session.Document);
+        await Assert.That(phys.Colliders[0].Kind).IsEqualTo("box");
         await Assert.That(phys.Colliders[0].Body!.Mass).IsEqualTo(7850f).Within(1f);
+    }
+
+    [Test]
+    public async Task PhysExport_UsesTriangleMeshForCutSolidAndStoredMesh()
+    {
+        var session = CadSession.Create("phys-mesh");
+        var plate = Body.Box(0.080f, 0.060f, 0.010f, "plate");
+        plate -= plate.Top.Extrude(Sketch.Circle(diameter: 0.008f), through: true);
+        session.Add(plate, "plate");
+        session.Material("plate", "steel");
+        session.AddMesh(
+            "scan",
+            [new(0, 0, 0), new(0.1f, 0, 0), new(0, 0.1f, 0), new(0, 0, 0.1f)],
+            [0, 1, 2, 0, 1, 3, 0, 2, 3, 1, 2, 3]);
+
+        var phys = new CadPhysExporter().Build(session.Document);
+        await Assert.That(phys.Colliders.Count).IsEqualTo(2);
+        await Assert.That(phys.Colliders.All(c => c.Kind == "triangleMesh")).IsTrue();
+        await Assert.That(phys.Colliders.All(c => c.MeshId is not null)).IsTrue();
+        await Assert.That(phys.Meshes.Count).IsEqualTo(2);
+        await Assert.That(phys.Meshes.All(m => m.Space == "world")).IsTrue();
+        var plateCollider = phys.Colliders.Single(c =>
+            session.Document.Entities.Any(e => e.Id == c.EntityId && e.Name == "plate"));
+        await Assert.That(plateCollider.Body!.Mass).IsGreaterThan(0.3f);
+        await Assert.That(plateCollider.Body.Mass).IsLessThan(0.45f);
     }
 }
