@@ -104,4 +104,4 @@ static Body Build()
 novolis-cad run D:\parts\plate.cs --out D:\parts\plate.cadjson --stl D:\parts\plate.stl --png D:\parts\plate.png --svg D:\parts\plate.svg --snapshot D:\parts\plate-sheet.png
 ```
 
-`CadScript.Run` honors `--out`, `--stl`, `--png`, `--svg`, `--snapshot`, `--scene`, and `--phys`.
+`CadScript.Run` honors `--out`, `--stl`, `--png`, `--svg`, `--snapshot`, `--scene`, and `--phys`. After the script writes `.cadjson`, `novolis-cad hole`, `extrude`, `move`, and `draw` edit or export that file. See [cli.md](cli.md).

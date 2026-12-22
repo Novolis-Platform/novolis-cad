@@ -105,6 +105,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `CadQuery.Describe` / `Find` / `Bounds` | Compact document summaries |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
+| `CadSession` | Open an existing `.cadjson`, edit named solids, save |
 | `Body` / `FaceRef` / `Sketch` | Named faces, face-local extrude, immutable booleans |
 
 ## Related / dogfood
@@ -113,4 +114,4 @@ plate.Save(@"D:\out\plate.cadjson");
 |---------------|-------|
 | [`Novolis.Cad.Primitives`](../Novolis.Cad.Primitives/README.md) | `.cadjson` DTOs |
 | [`Novolis.Cad.Evaluation`](../Novolis.Cad.Evaluation/README.md) | Mesh evaluation + phys |
-| `novolis-cad` tool (`Novolis.Cad.Cli`) | `dotnet tool` host: run / describe / export |
+| `novolis-cad` tool (`Novolis.Cad.Cli`) | Conversational host: inspect, model, import, export, drawings |

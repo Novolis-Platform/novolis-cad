@@ -10,6 +10,7 @@ Published docs: [https://novolis-platform.github.io/.github/novolis-cad/](https:
 | --- | --- |
 | [getting-started.md](getting-started.md) | Install, restore from GitHub Packages, first use |
 | [named-faces.md](named-faces.md) | Named-face bodies, sketches, weld, and scripts |
+| [cli.md](cli.md) | `novolis-cad` inspect, edit, import, export, and drawings |
 | [design.md](design.md) | Goals, layer placement, non-goals |
 | [release.md](release.md) | CalVer publish and package list |
 
@@ -18,9 +19,12 @@ Published docs: [https://novolis-platform.github.io/.github/novolis-cad/](https:
 | Package |
 | --- |
 | `Novolis.Cad.Primitives` |
+| `Novolis.Cad.Query` |
 | `Novolis.Cad.Blueprint` |
 | `Novolis.Cad.Evaluation` |
 | `Novolis.Cad.SceneBridge` |
+| `Novolis.Cad.Dxf` |
+| `Novolis.Cad.Drawing` |
 
 3D scene graph packages (`Novolis.Modeling.Scene`, `Novolis.Modeling.Import.Assimp`) ship from [novolis-avalonia](https://github.com/Novolis-Platform/novolis-avalonia).
 

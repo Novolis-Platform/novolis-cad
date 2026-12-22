@@ -1,0 +1,74 @@
+# novolis-cad CLI
+
+`novolis-cad` is the conversational host for `Novolis.Cad.Query`. Scripts still create the first model. After that, the CLI opens the saved `.cadjson`, inspects it, edits named solids, imports other formats, and exports drawings.
+
+Install and the full command reference: [Novolis.Cad.Cli README](https://github.com/Novolis-Platform/novolis-tools/blob/main/src/Novolis.Cad.Cli/README.md) and [novolis-tools cad-cli.md](https://github.com/Novolis-Platform/novolis-tools/blob/main/docs/cad-cli.md).
+
+## Frames
+
+- Units: meters
+- Up: +Y
+- Ground: XZ
+- Face `dx`: face-right
+- Face `dy`: face-up
+- Preview default: orbit 45°, elevation 45°
+
+## Session API
+
+`CadSession` is the library form of the same loop. Open an existing document, edit named solids, then save.
+
+```csharp
+var session = CadSession.Open(@"D:\parts\plate.cadjson");
+var plate = session.Solid("plate");
+session.Replace("plate", plate.Top.Hole(0.008f));
+session.Save(@"D:\parts\plate.cadjson");
+```
+
+| API | Purpose |
+| --- | --- |
+| `CadSession.Create` / `Open` / `FromDocument` | Start or load a document |
+| `RootNames` / `Solid` / `RequireRoot` | Select a root solid |
+| `Add` / `Replace` / `Remove` / `Rename` / `Color` | Edit named solids |
+| `AddMesh` / `ImportStl` | Store a welded triangle mesh |
+| `Faces` / `Report` | Named-face samples and a compact report |
+| `Save` | Write `.cadjson` |
+| `ExportStl` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export |
+| `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json` |
+
+`Body.Open(document, name)` reseeds named faces from the current bounds. Features that need `end` or another stored extrude face should run before the first save, or the CLI should select `top` / `front` and the other bounds faces.
+
+`Replace` keeps the original root name. Operand solids that still share that name are renamed with a `Stock` suffix so later commands can still select the root.
+
+## Formats
+
+| Direction | Formats |
+| --- | --- |
+| Document | `.cadjson` |
+| Import | `.cadjson`, `.dxf`, `.stl` |
+| Export | `.stl`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg` |
+| Blueprint | companion JSON plus HTML / SVG / PDF sheets for wall documents |
+
+An STL import into an existing `.cadjson` adds the mesh as a named solid. A DXF import builds walls, spaces, and openings.
+
+## LLM contract
+
+Prefer `--json`. The report names the roots, bounds, and faces for the next command. `apply` accepts a JSON array when several edits are already known. `commands --json` is the catalog.
+
+Do not invent face names. Read `faces --name <solid> --json` after each save.
+
+A typical loop:
+
+1. Create, import, or open
+2. `describe --json` and `faces --json`
+3. One edit, or `apply`
+4. `export --png` and `draw`
+5. Repeat
+
+Use a script when the first model is easier as code, or when the same generator must run again from parameters. Use CLI commands for later adjustments.
+
+## Limits
+
+- Mesh booleans are approximate. Prefer analytic primitives when the part can be built from them.
+- `draw` is an orthographic feature-edge sheet, not a hidden-line or section engine.
+- `blueprint` expects walls, spaces, and openings.
+- There is no STEP import.

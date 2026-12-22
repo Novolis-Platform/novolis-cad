@@ -1,0 +1,247 @@
+using System.Numerics;
+using Novolis.Cad.Primitives;
+using Novolis.Cad.Query.Bodies;
+using Novolis.Cad.SceneBridge;
+
+namespace Novolis.Cad.Query;
+
+/// <summary>
+/// Mutable CAD document session. Open an existing <c>.cadjson</c>, add or edit named solids, then save.
+/// Units are meters. +Y is up.
+/// </summary>
+public sealed class CadSession
+{
+    private CadSession(CadDocument document)
+    {
+        Document = document;
+        CadVec.EnsureDefaultLayer(document);
+        if (string.IsNullOrWhiteSpace(document.CreatedAt))
+            document.CreatedAt = DateTime.UtcNow.ToString("O");
+        document.Generator ??= new CadGenerator { Name = "Novolis.Cad.Query", Version = "2027.0.0" };
+    }
+
+    public CadDocument Document { get; }
+
+    public static CadSession Create(string? name = null)
+    {
+        var document = new CadDocument
+        {
+            Name = string.IsNullOrWhiteSpace(name) ? "Untitled" : name,
+            CreatedAt = DateTime.UtcNow.ToString("O"),
+            Generator = new CadGenerator { Name = "Novolis.Cad.Query", Version = "2027.0.0" },
+        };
+        CadVec.EnsureDefaultLayer(document);
+        return new CadSession(document);
+    }
+
+    public static CadSession Open(string path) => new(CadQuery.Load(path));
+
+    public static CadSession FromDocument(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return new CadSession(document);
+    }
+
+    public void Save(string path) => CadQuery.Save(Document, path);
+
+    public IReadOnlyList<string> RootNames() =>
+        CadSolidCopy.Roots(Document)
+            .Select(entity => entity.Name ?? entity.Id.ToString("N"))
+            .ToArray();
+
+    public Body Solid(string name) => Body.Open(Document, name);
+
+    public CadEntity RequireRoot(string name) => CadSolidCopy.RequireRoot(Document, name);
+
+    internal static CadEntity RequireRoot(CadDocument document, string name) =>
+        CadSolidCopy.RequireRoot(document, name);
+
+    public string Add(Body body, string? name = null)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var rootId = CadSolidCopy.Import(Document, body.Document, body.RootId);
+        var root = Document.Entities.First(entity => entity.Id == rootId);
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            if (RootNames().Any(existing =>
+                    string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(existing, root.Name, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException($"A root solid named '{name}' already exists.");
+            root.Name = name;
+        }
+
+        Touch();
+        return root.Name ?? root.Id.ToString("N");
+    }
+
+    public string Replace(string name, Body next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        var root = RequireRoot(name);
+        var keep = root.Name ?? name;
+        CadSolidCopy.RemoveGraph(Document, root.Id);
+        var imported = CadSolidCopy.Import(Document, next.Document, next.RootId);
+        var replaced = Document.Entities.First(entity => entity.Id == imported);
+        replaced.Name = keep;
+        foreach (var entity in Document.Entities)
+        {
+            if (entity.Id == imported)
+                continue;
+            if (string.Equals(entity.Name, keep, StringComparison.OrdinalIgnoreCase))
+                entity.Name = CadSolidCopy.NextName(Document, keep + "Stock");
+        }
+        if (next.Root.Color is { } color)
+            replaced.Color = color;
+        Touch();
+        return keep;
+    }
+
+    public void Remove(string name)
+    {
+        var root = RequireRoot(name);
+        CadSolidCopy.RemoveGraph(Document, root.Id);
+        Touch();
+    }
+
+    public void Rename(string name, string next)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(next);
+        if (RootNames().Any(existing =>
+                string.Equals(existing, next, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"A root solid named '{next}' already exists.");
+        RequireRoot(name).Name = next;
+        Touch();
+    }
+
+    public void Color(string name, float r, float g, float b)
+    {
+        RequireRoot(name).Color = [r, g, b];
+        Touch();
+    }
+
+    public string AddMesh(string name, IReadOnlyList<Vector3> vertices, IReadOnlyList<int> indices, float[]? color = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(vertices);
+        ArgumentNullException.ThrowIfNull(indices);
+        if (vertices.Count < 3 || indices.Count < 3)
+            throw new ArgumentException("Mesh needs vertices and triangle indices.");
+        if (RootNames().Any(existing => string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"A root solid named '{name}' already exists.");
+
+        var entity = new CadEntity
+        {
+            Name = name,
+            Kind = CadKinds.ToSchema(CadEntityKind.Mesh),
+            Color = color,
+            MeshVertices = vertices.Select(CadVec.From).ToList(),
+            MeshIndices = indices.ToList(),
+            LayerId = CadVec.EnsureDefaultLayer(Document),
+        };
+        Document.Entities.Add(entity);
+        Touch();
+        return name;
+    }
+
+    public string ImportStl(string path, string? name = null)
+    {
+        var mesh = CadStlReader.Read(path);
+        var solid = string.IsNullOrWhiteSpace(name)
+            ? Path.GetFileNameWithoutExtension(path)
+            : name;
+        return AddMesh(solid, mesh.Vertices, mesh.Indices);
+    }
+
+    public IReadOnlyList<CadFaceInfo> Faces(string name)
+    {
+        var body = Solid(name);
+        var faces = new List<CadFaceInfo>();
+        foreach (var faceName in FaceNames(body).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var face = faceName switch
+                {
+                    "top" => body.Top,
+                    "bottom" => body.Bottom,
+                    "front" => body.Front,
+                    "back" => body.Back,
+                    "left" => body.Left,
+                    "right" => body.Right,
+                    "wall" => body.Wall,
+                    "surface" => body.Surface,
+                    _ => body.Face(faceName),
+                };
+                faces.Add(new CadFaceInfo(
+                    face.Name,
+                    face.Origin,
+                    face.Normal,
+                    face.Right,
+                    face.Up,
+                    face.Width,
+                    face.Height));
+            }
+            catch (InvalidOperationException)
+            {
+                // A named sample can miss after a cut. Skip it in the report.
+            }
+        }
+
+        return faces;
+    }
+
+    public CadSessionReport Report(string? selected = null)
+    {
+        CadQueryBounds? bounds = null;
+        if (CadQuery.TryBounds(Document, out var measured))
+            bounds = measured;
+        IReadOnlyList<CadFaceInfo> faces = [];
+        if (!string.IsNullOrWhiteSpace(selected))
+            faces = Faces(selected);
+        return new CadSessionReport
+        {
+            Name = Document.Name,
+            Summary = CadQuery.Describe(Document),
+            Roots = RootNames(),
+            Entities = CadQuery.Find(Document),
+            Bounds = bounds,
+            Selected = selected,
+            Faces = faces,
+        };
+    }
+
+    public void ExportStl(string path, string? name = null) =>
+        CadStlWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id);
+
+    public void ExportPng(string path, CadView? view = null, string? name = null) =>
+        CadPreview.WritePng(Document, path, view, name is null ? null : RequireRoot(name).Id);
+
+    public void ExportSvg(string path, CadView? view = null, string? name = null) =>
+        CadPreview.WriteSvg(Document, path, view, name is null ? null : RequireRoot(name).Id);
+
+    public void Snapshot(string path, string? name = null) =>
+        CadPreview.WriteContactSheet(Document, path, name is null ? null : RequireRoot(name).Id);
+
+    public void ExportScene(string path) => CadSceneBridge.SaveNov3dJson(Document, path);
+
+    public void ExportPhys(string path)
+    {
+        var exporter = new Novolis.Cad.Evaluation.CadPhysExporter();
+        exporter.Write(exporter.Build(Document), path);
+    }
+
+    private static IEnumerable<string> FaceNames(Body body)
+    {
+        foreach (var face in body.FaceTable)
+            yield return face.Name;
+        yield return "top";
+        yield return "bottom";
+        yield return "front";
+        yield return "back";
+        yield return "left";
+        yield return "right";
+    }
+
+    private void Touch() => Document.ModifiedAt = DateTime.UtcNow.ToString("O");
+}

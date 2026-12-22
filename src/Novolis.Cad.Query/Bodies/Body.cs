@@ -138,6 +138,15 @@ public sealed class Body
         }
     }
 
+    /// <summary>Open a named root solid from an existing document. Faces reseed from the current bounds.</summary>
+    public static Body Open(CadDocument document, string name)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var root = CadSession.RequireRoot(document, name);
+        return new Body(document, root.Id);
+    }
+
     /// <summary>Box centered at the origin. <paramref name="width"/> is X, <paramref name="depth"/> is Z, <paramref name="height"/> is Y.</summary>
     public static Body Box(float width, float depth, float height, string? name = null, float[]? color = null)
     {
