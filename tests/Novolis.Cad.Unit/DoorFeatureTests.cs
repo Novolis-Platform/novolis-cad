@@ -3,6 +3,7 @@ using System.Text.Json;
 using Novolis.Cad.Blueprint;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.SceneBridge.Tessellation;
+using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.Unit;
 
@@ -115,5 +116,82 @@ public sealed class DoorFeatureTests
         await Assert.That(blueprint.Openings.Single().Kind).IsEqualTo("ramp");
         var svg = CadBlueprintSheetSvg.ToMarkup(blueprint, blueprint.Sheets[0]);
         await Assert.That(svg).Contains("<svg");
+    }
+
+    [Test]
+    public async Task SingleSlidingDoor_LeafParksBesideOpening()
+    {
+        var door = CadDoors.Sliding("POCKET", new Vector3(0, 0, 0), new Vector3(1.0f, 0, 0), hand: "left");
+        CadDoors.Validate(door);
+        await Assert.That(door.OpeningType).IsEqualTo("sliding");
+        await Assert.That(door.Leaves!.Count).IsEqualTo(1);
+        await Assert.That(door.Leaves[0].Swing.IsSlide).IsTrue();
+        await Assert.That(door.Leaves[0].Swing.TravelMeters).IsEqualTo(1.0f);
+
+        var closed = CadLeafPose.Corners(door.Leaves[0], percent: 0f);
+        await Assert.That(closed[0].X).IsEqualTo(0f).Within(1e-4f);
+
+        CadDoors.SetPercent(door, 100f);
+        var open = CadLeafPose.Corners(door.Leaves[0]);
+        await Assert.That(open[0].X).IsEqualTo(-1.0f).Within(1e-4f);
+        await Assert.That(open[4].X).IsEqualTo(0f).Within(1e-4f);
+
+        CadDoors.SetPercent(door, 140f);
+        await Assert.That(door.Leaves[0].Swing.Percent).IsEqualTo(100f);
+
+        var mesh = CadOpeningTessellator.TryTessellate(door);
+        await Assert.That(mesh!.TriangleCount).IsEqualTo(12);
+    }
+
+    [Test]
+    public async Task DoubleSlidingDoor_LeavesParkOpposite()
+    {
+        var door = CadDoors.DoubleSliding("PATIO-SLIDE", new Vector3(0, 0, 0), new Vector3(2.0f, 0, 0));
+        CadDoors.Validate(door);
+        await Assert.That(door.Leaves!.Count).IsEqualTo(2);
+
+        CadDoors.SetPercent(door, 100f, 0);
+        CadDoors.SetPercent(door, 100f, 1);
+        var left = CadLeafPose.Corners(door.Leaves[0]);
+        var right = CadLeafPose.Corners(door.Leaves[1]);
+        await Assert.That(left[0].X).IsEqualTo(-1.0f).Within(1e-4f);
+        await Assert.That(right[0].X).IsEqualTo(2.0f).Within(1e-4f);
+        await Assert.That(left[4].X).IsLessThan(0.05f);
+        await Assert.That(right[4].X).IsGreaterThan(1.95f);
+
+        var mesh = CadOpeningTessellator.TryTessellate(door);
+        await Assert.That(mesh!.TriangleCount).IsEqualTo(24);
+    }
+
+    [Test]
+    public async Task Elevator_TravelPercentMovesCarBetweenStops()
+    {
+        var elevator = CadElevators.Shaft(
+            "LIFT",
+            [new Vector3(0, 0, 0), new Vector3(2, 0, 0), new Vector3(2, 0, 2), new Vector3(0, 0, 2)],
+            minY: 0f,
+            maxY: 9f,
+            percent: 0f);
+        CadElevators.Validate(elevator);
+        await Assert.That(elevator.Travel!.Position()).IsEqualTo(0f).Within(1e-4f);
+
+        CadElevators.SetPercent(elevator, 50f);
+        await Assert.That(elevator.Travel.Percent).IsEqualTo(50f);
+        await Assert.That(elevator.Travel.Position()).IsEqualTo(4.5f).Within(1e-4f);
+        await Assert.That(elevator.Center![1]).IsEqualTo(4.5f).Within(1e-4f);
+
+        CadElevators.SetPercent(elevator, 140f);
+        await Assert.That(elevator.Travel.Percent).IsEqualTo(100f);
+        await Assert.That(elevator.Travel.Position()).IsEqualTo(9f).Within(1e-4f);
+
+        var mesh = CadElevatorTessellator.TryTessellate(elevator);
+        await Assert.That(mesh).IsNotNull();
+        await Assert.That(mesh!.Vertices.Min(v => v.Y)).IsEqualTo(9f).Within(1e-3f);
+
+        var json = JsonSerializer.Serialize(elevator, CadJson.Options);
+        var loaded = JsonSerializer.Deserialize<CadEntity>(json, CadJson.Options);
+        await Assert.That(loaded!.Travel!.Percent).IsEqualTo(100f);
+        await Assert.That(json).Contains("\"travel\"");
+        await Assert.That(json).Contains("\"percent\"");
     }
 }

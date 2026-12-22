@@ -37,7 +37,7 @@ public static class CadVec
     public static float PlanLift(CadEntity entity)
     {
         var kind = entity.Kind.ToLowerInvariant();
-        if (kind is not ("wall" or "space" or "opening"))
+        if (kind is not ("wall" or "space" or "opening" or "elevator"))
             return 0f;
         return HasWorldElevation(entity) ? 0f : entity.Deck * DeckHeightMeters;
     }
@@ -46,7 +46,7 @@ public static class CadVec
     public static int LevelIndexOf(CadEntity entity)
     {
         var kind = entity.Kind.ToLowerInvariant();
-        if (kind is "wall" or "space" or "opening" && HasWorldElevation(entity))
+        if (kind is "wall" or "space" or "opening" or "elevator" && HasWorldElevation(entity))
             return DeckFromElevation(GeometryElevation(entity));
         return entity.Deck;
     }
@@ -54,7 +54,7 @@ public static class CadVec
     /// <summary>Representative elevation (world Y) for level filtering.</summary>
     public static float ElevationOf(CadEntity entity) => entity.Kind.ToLowerInvariant() switch
     {
-        "wall" or "space" or "opening" => HasWorldElevation(entity)
+        "wall" or "space" or "opening" or "elevator" => HasWorldElevation(entity)
             ? GeometryElevation(entity)
             : entity.Deck * DeckHeightMeters,
         "line" => To(entity.A).Y,
@@ -74,7 +74,7 @@ public static class CadVec
     public static bool MatchesLevel(CadEntity entity, float elevation, float tolerance)
     {
         var kind = entity.Kind.ToLowerInvariant();
-        if (kind is "wall" or "space" or "opening")
+        if (kind is "wall" or "space" or "opening" or "elevator")
         {
             if (HasWorldElevation(entity))
                 return MathF.Abs(ElevationOf(entity) - elevation) <= System.Math.Max(0.001f, tolerance);
@@ -97,8 +97,10 @@ public static class CadVec
     private static float GeometryElevation(CadEntity entity)
     {
         var kind = entity.Kind.ToLowerInvariant();
-        if (kind == "opening")
+        if (kind is "opening" or "elevator")
         {
+            if (entity.Travel is not null)
+                return entity.Travel.Position();
             if (entity.Footprint is { Count: > 0 })
                 return To(entity.Footprint[0]).Y;
             if (entity.Points is { Count: > 0 })

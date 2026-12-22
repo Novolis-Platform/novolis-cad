@@ -62,6 +62,7 @@ public static class DxfCadExporter
                     AddWallPoche(dxf, layer, entity);
                     break;
                 case "space":
+                case "elevator":
                     AddRing(dxf, SpaceLayer(dxf), entity.Footprint ?? entity.Points);
                     break;
                 case "opening":

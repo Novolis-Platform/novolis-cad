@@ -1,6 +1,6 @@
 # Design
 
-`Novolis.Cad.Primitives` is the interchange layer for CAD documents. Openings may carry `leaves[]`: each leaf has a hinge, a latch, and a swing (axis, direction, degrees). `CadDoors.Classic`, `CadDoors.French`, and `CadDoors.BradleyRearRamp` build those assemblies.
+`Novolis.Cad.Primitives` is the interchange layer for CAD documents. Openings may carry `leaves[]`: each leaf has a hinge, a latch, and a swing (`swing` degrees or `slide` percent). `CadDoors.Classic`, `CadDoors.French`, `CadDoors.BradleyRearRamp`, `CadDoors.Sliding`, and `CadDoors.DoubleSliding` build those assemblies. An `elevator` car uses `travel.percent` between limited `min` and `max` stops.
 
 - No Avalonia, Raylib, or UI chrome
 - String `Kind` entity bag (compatible with governance `novolis.cad.schema.json`)

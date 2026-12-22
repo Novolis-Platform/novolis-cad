@@ -17,6 +17,7 @@ internal static class CadVecWorldPoints
             "wall" => WallPoints(entity),
             "space" => SpacePoints(entity),
             "opening" => OpeningPoints(entity),
+            "elevator" => ElevatorPoints(entity),
             "cylinder" or "cone" => CylinderConePoints(entity),
             "polyline" => PolylinePoints(entity),
             _ => [],
@@ -154,6 +155,24 @@ internal static class CadVecWorldPoints
         {
             yield return CadVec.To(entity.A) + lift;
             yield return CadVec.To(entity.B) + lift;
+        }
+    }
+
+    private static IEnumerable<Vector3> ElevatorPoints(CadEntity entity)
+    {
+        if (entity.Footprint is null)
+            yield break;
+        var minY = entity.Travel?.Min ?? 0f;
+        var maxY = entity.Travel?.Max ?? minY;
+        var carY = entity.Travel?.Position() ?? minY;
+        var carTop = carY + MathF.Max(0.2f, entity.Height);
+        foreach (var p in entity.Footprint)
+        {
+            var v = CadVec.To(p);
+            yield return new Vector3(v.X, minY, v.Z);
+            yield return new Vector3(v.X, maxY, v.Z);
+            yield return new Vector3(v.X, carY, v.Z);
+            yield return new Vector3(v.X, carTop, v.Z);
         }
     }
 

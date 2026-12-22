@@ -1,6 +1,6 @@
 namespace Novolis.Cad.Primitives;
 
-/// <summary>One moving panel of a door, French door, hatch, or ramp.</summary>
+/// <summary>One moving panel of a door, French door, sliding door, hatch, or ramp.</summary>
 public sealed class CadLeaf
 {
     public Guid Id { get; set; } = Guid.NewGuid();

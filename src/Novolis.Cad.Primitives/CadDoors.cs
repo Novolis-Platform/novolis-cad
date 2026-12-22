@@ -2,12 +2,12 @@ using System.Numerics;
 
 namespace Novolis.Cad.Primitives;
 
-/// <summary>Door assemblies: a clear opening plus one or more swinging leaves.</summary>
+/// <summary>Door assemblies: a clear opening plus one or more swinging or sliding leaves.</summary>
 public static class CadDoors
 {
     public static bool IsDoor(CadEntity entity) =>
         entity.Kind.Equals("opening", StringComparison.OrdinalIgnoreCase)
-        && (entity.OpeningType is "door" or "ramp" or "hatch"
+        && (entity.OpeningType is "door" or "ramp" or "hatch" or "sliding"
             || entity.Leaves is { Count: > 0 });
 
     public static CadEntity Classic(
@@ -74,6 +74,38 @@ public static class CadDoors
         return door;
     }
 
+    public static CadEntity Sliding(
+        string name,
+        Vector3 jambA,
+        Vector3 jambB,
+        float height = 2.1f,
+        float thickness = 0.04f,
+        string hand = "left")
+    {
+        var along = SillAxis(jambA, jambB);
+        var slide = hand.Equals("right", StringComparison.OrdinalIgnoreCase) ? along : -along;
+        var leaf = SlideLeaf(name + "-LEAF", jambA, jambB, height, thickness, hand, slide);
+        var door = Opening(name, "sliding", jambA, jambB, height, thickness, [leaf]);
+        door.Tags = ["opening", "sliding", "door"];
+        return door;
+    }
+
+    public static CadEntity DoubleSliding(
+        string name,
+        Vector3 leftJamb,
+        Vector3 rightJamb,
+        float height = 2.1f,
+        float thickness = 0.04f)
+    {
+        var mid = (leftJamb + rightJamb) * 0.5f;
+        var along = SillAxis(leftJamb, rightJamb);
+        var left = SlideLeaf(name + "-LEFT", leftJamb, mid, height, thickness, "left", -along);
+        var right = SlideLeaf(name + "-RIGHT", mid, rightJamb, height, thickness, "right", along);
+        var door = Opening(name, "sliding", leftJamb, rightJamb, height, thickness, [left, right]);
+        door.Tags = ["opening", "sliding", "door"];
+        return door;
+    }
+
     public static void SetDegrees(CadEntity door, float degrees, int leafIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(door);
@@ -81,6 +113,17 @@ public static class CadDoors
             throw new InvalidOperationException("Door has no leaf at that index.");
         var swing = door.Leaves[leafIndex].Swing;
         swing.Degrees = swing.Clamp(degrees);
+    }
+
+    public static void SetPercent(CadEntity door, float percent, int leafIndex = 0)
+    {
+        ArgumentNullException.ThrowIfNull(door);
+        if (door.Leaves is not { Count: > 0 } || leafIndex < 0 || leafIndex >= door.Leaves.Count)
+            throw new InvalidOperationException("Door has no leaf at that index.");
+        var swing = door.Leaves[leafIndex].Swing;
+        if (!swing.IsSlide)
+            throw new InvalidOperationException("Leaf does not slide.");
+        swing.Percent = swing.ClampPercent(percent);
     }
 
     public static void Validate(CadEntity door)
@@ -94,6 +137,15 @@ public static class CadDoors
         {
             if (leaf.Width <= 0f || leaf.Height <= 0f)
                 throw new InvalidOperationException($"Leaf '{leaf.Name}' needs a positive width and height.");
+            if (leaf.Swing.IsSlide)
+            {
+                if (leaf.Swing.TravelMeters <= 0f)
+                    throw new InvalidOperationException($"Leaf '{leaf.Name}' needs a positive slide travel.");
+                if (leaf.Swing.MaxPercent < leaf.Swing.MinPercent)
+                    throw new InvalidOperationException($"Leaf '{leaf.Name}' slide range is inverted.");
+                continue;
+            }
+
             if (leaf.Swing.MaxDegrees < leaf.Swing.MinDegrees)
                 throw new InvalidOperationException($"Leaf '{leaf.Name}' swing range is inverted.");
         }
@@ -135,6 +187,40 @@ public static class CadDoors
                 Direction = CadVec.From(outward),
                 MinDegrees = 0f,
                 MaxDegrees = maxDegrees,
+            },
+        };
+    }
+
+    private static CadLeaf SlideLeaf(
+        string name,
+        Vector3 hinge,
+        Vector3 latch,
+        float height,
+        float thickness,
+        string hand,
+        Vector3 direction)
+    {
+        var width = HorizontalDistance(hinge, latch);
+        return new CadLeaf
+        {
+            Name = name,
+            Hinge = CadVec.From(hinge),
+            Latch = CadVec.From(latch),
+            Width = width,
+            Height = height,
+            Thickness = thickness,
+            Hand = hand,
+            Face = "in",
+            Swing = new CadLeafSwing
+            {
+                Mode = "slide",
+                Axis = [0f, 1f, 0f],
+                Direction = CadVec.From(direction),
+                MinDegrees = 0f,
+                MaxDegrees = 0f,
+                TravelMeters = width,
+                MinPercent = 0f,
+                MaxPercent = 100f,
             },
         };
     }

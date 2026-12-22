@@ -383,8 +383,10 @@ public static class CadBlueprintSheetSvg
     {
         foreach (var leaf in opening.Leaves!)
         {
-            var closed = CadLeafPose.Corners(leaf, 0f);
-            var open = CadLeafPose.Corners(leaf, leaf.Swing.MaxDegrees);
+            var closed = CadLeafPose.Corners(leaf, 0f, 0f);
+            var open = leaf.Swing.IsSlide
+                ? CadLeafPose.Corners(leaf, percent: leaf.Swing.MaxPercent)
+                : CadLeafPose.Corners(leaf, leaf.Swing.MaxDegrees);
             var hinge = CadVec.To(leaf.Hinge);
             var closedFree = leaf.Hand.Equals("bottom", StringComparison.OrdinalIgnoreCase)
                 ? closed[2]
@@ -392,6 +394,18 @@ public static class CadBlueprintSheetSvg
             var openFree = leaf.Hand.Equals("bottom", StringComparison.OrdinalIgnoreCase)
                 ? open[2]
                 : open[4];
+
+            if (leaf.Swing.IsSlide)
+            {
+                var closedLatch = CadVec.To(leaf.Latch);
+                var openHinge = open[0];
+                var openLatch = open[4];
+                g.Line(P(hinge.X, hinge.Z, layout), P(closedLatch.X, closedLatch.Z, layout), l =>
+                    l.Stroke(Ink).StrokeWidth(0.7).Fill(SvgPaint.None));
+                g.Line(P(openHinge.X, openHinge.Z, layout), P(openLatch.X, openLatch.Z, layout), l =>
+                    l.Stroke(Ink).StrokeWidth(0.9).Fill(SvgPaint.None));
+                continue;
+            }
 
             if (leaf.Hand.Equals("bottom", StringComparison.OrdinalIgnoreCase))
             {

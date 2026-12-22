@@ -5,11 +5,13 @@ namespace Novolis.Cad.Primitives;
 /// <summary>Closed and swung leaf frames in document space.</summary>
 public static class CadLeafPose
 {
-    public static Vector3[] Corners(CadLeaf leaf, float? degrees = null)
+    public static Vector3[] Corners(CadLeaf leaf, float? degrees = null, float? percent = null)
     {
         ArgumentNullException.ThrowIfNull(leaf);
         var frame = Frame(leaf);
         var closed = ClosedCorners(leaf, frame);
+        if (leaf.Swing.IsSlide)
+            return Slide(closed, leaf, percent);
         var angle = leaf.Swing.Clamp(degrees ?? leaf.Swing.Degrees) * (MathF.PI / 180f);
         if (MathF.Abs(angle) < 1e-6f)
             return closed;
@@ -44,6 +46,18 @@ public static class CadLeafPose
         foreach (var v in new[] { 0f, h })
         foreach (var n in new[] { 0f, t })
             closed[i++] = frame.Hinge + frame.WidthDir * u + frame.HeightDir * v + frame.ThickDir * n;
+        return closed;
+    }
+
+    private static Vector3[] Slide(Vector3[] closed, CadLeaf leaf, float? percent)
+    {
+        var amount = leaf.Swing.ClampPercent(percent ?? leaf.Swing.Percent) / 100f;
+        var travel = CadVec.To(leaf.Swing.Direction);
+        if (travel.LengthSquared() < 1e-8f || MathF.Abs(amount) < 1e-6f)
+            return closed;
+        var delta = Vector3.Normalize(travel) * (leaf.Swing.TravelMeters * amount);
+        for (var i = 0; i < closed.Length; i++)
+            closed[i] += delta;
         return closed;
     }
 

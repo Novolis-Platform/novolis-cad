@@ -87,8 +87,11 @@ public sealed class CadEntity
 
     public CadOpeningSwing? Swing { get; set; }
 
-    /// <summary>Moving panels of a door, French door, hatch, or ramp. Each leaf carries its own swing.</summary>
+    /// <summary>Moving panels of a door, French door, sliding door, hatch, or ramp. Each leaf carries its own swing.</summary>
     public List<CadLeaf>? Leaves { get; set; }
+
+    /// <summary>Limited travel for an elevator car. Percent 0 is the lowest stop.</summary>
+    public CadTravel? Travel { get; set; }
 
     public string? Operation { get; set; }
 
@@ -202,6 +205,9 @@ public sealed class CadEntity
                 "opening" => Leaves is { Count: > 0 }
                     ? $"{name} — {OpeningType ?? "door"} leaves={Leaves.Count}"
                     : $"{name} — opening {OpeningType ?? "door"}",
+                "elevator" => Travel is null
+                    ? $"{name} — elevator"
+                    : $"{name} — elevator {Travel.Percent:0.#}%",
                 "cylinder" => $"{name} — cylinder r={Radius:0.##} h={Height:0.##}",
                 "sphere" => $"{name} — sphere r={Radius:0.##}",
                 _ => $"{name} — {Kind}",

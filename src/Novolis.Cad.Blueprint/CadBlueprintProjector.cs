@@ -88,6 +88,9 @@ public static class CadBlueprintProjector
                 case "opening":
                     bp.Openings.Add(ToOpening(e, layerName));
                     break;
+                case "elevator":
+                    bp.Spaces.Add(ToElevatorSpace(e, layerName));
+                    break;
                 case "box" when LooksLikeShell(e):
                     bp.Shells.Add(ToShellFromBox(e));
                     break;
@@ -336,6 +339,19 @@ public static class CadBlueprintProjector
         SourceEntityId = e.Id,
     };
 
+    private static CadBlueprintSpace ToElevatorSpace(CadEntity e, Dictionary<Guid, string> layerName) => new()
+    {
+        Id = e.Id,
+        Name = e.Name ?? "Elevator",
+        LevelIndex = CadVec.LevelIndexOf(e),
+        Kind = "circulation",
+        Footprint = e.Footprint ?? e.Points,
+        Height = e.Height,
+        LayerId = e.LayerId,
+        LayerName = e.LayerId is { } id && layerName.TryGetValue(id, out var n) ? n : null,
+        SourceEntityId = e.Id,
+    };
+
     private static string InferSpaceKind(CadEntity e)
     {
         var name = e.Name ?? "";
@@ -360,6 +376,7 @@ public static class CadBlueprintProjector
             "hole" or "void" => "hole",
             "window" => "window",
             "ramp" => "ramp",
+            "sliding" => "sliding",
             _ => "door",
         };
 
