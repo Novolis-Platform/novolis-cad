@@ -127,11 +127,112 @@ public sealed class BodyTests
                 () => CadModel.Workplane(CadPlane.Xz).Box(0.040f, 0.010f, 0.020f).Model);
             await Assert.That(code).IsEqualTo(0);
             await Assert.That(PngWidth(sheet)).IsGreaterThan(400);
+
+            var bodyCad = Path.Combine(dir, "body.cadjson");
+            var bodySheet = Path.Combine(dir, "body.png");
+            var bodyCode = CadScript.Run(
+                ["--out", bodyCad, "--snapshot", bodySheet],
+                () => Body.Box(0.040f, 0.020f, 0.010f, "plate"));
+            await Assert.That(bodyCode).IsEqualTo(0);
+            await Assert.That(File.Exists(bodyCad)).IsTrue();
+            await Assert.That(PngWidth(bodySheet)).IsGreaterThan(400);
         }
         finally
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Test]
+    public async Task OffCenterBoss_KeepsEndFaceAndCutsAHole()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        plate += plate.Top.Extrude(Sketch.Rect(0.020f, 0.020f), amount: 0.020f, at: plate.Top.Center.Move(dx: 0.030f));
+        var end = plate.Face("end");
+        await Assert.That(end.Origin.Y).IsEqualTo(0.025f).Within(1e-4f);
+        await Assert.That(end.Origin.X).IsEqualTo(0.030f).Within(1e-4f);
+        plate = end.Hole(0.006f);
+        var mesh = CadStlWriter.Collect(plate.Document, plate.RootId);
+        await Assert.That(HitsAlongY(mesh, 0.030f, 0f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(mesh, 0f, 0f)).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task Rotate_NinetyDegrees_SwapsBounds()
+    {
+        var box = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        var turned = box.Rotate(Vector3.UnitY, 90f);
+        await Assert.That(turned.Bounds.Size.X).IsEqualTo(0.060f).Within(1e-4f);
+        await Assert.That(turned.Bounds.Size.Z).IsEqualTo(0.100f).Within(1e-4f);
+        await Assert.That(box.Bounds.Size.X).IsEqualTo(0.100f).Within(1e-4f);
+    }
+
+    [Test]
+    public async Task ExtraPrimitivesAndSketches_EvaluateToMesh()
+    {
+        await AssertMesh(Body.Cone(0.040f, 0.030f, "cone"));
+        await AssertMesh(Body.Wedge(0.040f, 0.030f, 0.020f, "wedge"));
+        await AssertMesh(Body.Tube(0.040f, 0.020f, 0.030f, "tube"));
+        await AssertMesh(Body.Pyramid(0.040f, 0.030f, 0.025f, "pyramid"));
+
+        var plate = Body.Box(0.080f, 0.050f, 0.010f, "plate");
+        var polygon = plate.Top.Extrude(
+            Sketch.Polygon(new Vector2(-0.010f, -0.008f), new Vector2(0.010f, -0.008f), new Vector2(0f, 0.010f)),
+            amount: 0.008f);
+        var slot = plate.Top.Extrude(Sketch.Slot(0.030f, 0.010f), amount: 0.006f);
+        var ellipse = plate.Top.Extrude(Sketch.Ellipse(0.024f, 0.012f), amount: 0.006f);
+        await AssertMesh(polygon);
+        await AssertMesh(slot);
+        await AssertMesh(ellipse);
+    }
+
+    [Test]
+    public async Task Weld_JoinsTouchingBoxesAndRejectsAGap()
+    {
+        var left = Body.Box(0.020f, 0.020f, 0.020f, "left");
+        var right = Body.Box(0.020f, 0.020f, 0.020f, "right").Move(0.020f, 0f, 0f);
+        var fused = Body.Weld(left, right);
+        await Assert.That(fused.Bounds.Size.X).IsEqualTo(0.040f).Within(1e-4f);
+        await AssertMesh(fused);
+
+        var far = Body.Box(0.020f, 0.020f, 0.020f, "gap").Move(0.040f, 0f, 0f);
+        var threw = false;
+        try
+        {
+            Body.Weld(left, far);
+        }
+        catch (InvalidOperationException ex)
+        {
+            threw = ex.Message.Contains("gap", StringComparison.OrdinalIgnoreCase);
+        }
+
+        await Assert.That(threw).IsTrue();
+    }
+
+    [Test]
+    public async Task CutSphere_KeepsSurfaceWhileTheSampleHits()
+    {
+        var ball = Body.Sphere(0.040f, "ball");
+        var cut = ball - Body.Box(0.050f, 0.050f, 0.010f, "cap").Move(0f, 0.020f, 0f);
+        var threw = false;
+        try
+        {
+            _ = cut.Surface;
+        }
+        catch (InvalidOperationException)
+        {
+            threw = true;
+        }
+
+        await Assert.That(threw).IsTrue();
+        var intact = ball - Body.Box(0.010f, 0.010f, 0.010f, "chip").Move(0.020f, 0f, 0f);
+        await Assert.That(intact.Surface.Normal).IsEqualTo(Vector3.UnitY);
+    }
+
+    private static async Task AssertMesh(Body body)
+    {
+        var mesh = CadStlWriter.Collect(body.Document, body.RootId);
+        await Assert.That(mesh.TriangleCount).IsGreaterThan(0);
     }
 
     private static int PngWidth(string path)

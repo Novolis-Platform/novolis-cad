@@ -92,7 +92,7 @@ plate.ExportStl(@"D:\out\plate.stl");
 plate.Save(@"D:\out\plate.cadjson");
 ```
 
-`+`, `-`, and `&` return a new body. `FaceRef.Hole` cuts the host. `Body.Place` sits a part on the face. `Move` and `Mirror` return new bodies. A face sample that misses the mesh, such as the center of a through-hole, throws with the face name. `Snapshot` writes front, right, top, and iso tiles. `CadScript.Run` accepts `--snapshot`. `WallAt(degrees)` places a feature around a cylinder, including one that has already been cut.
+`+`, `-`, and `&` return a new body. `FaceRef.Hole` cuts the host. `Body.Place` sits a part on the face. `Move`, `Rotate`, and `Mirror` return new bodies. Named faces stay on the body through those operations and through a boolean when the sample still hits. `Body.Face("end")` is the outward cap of an extrude. `Cone`, `Wedge`, `Tube`, and `Pyramid` add primitives. `Sketch.Polygon`, `Slot`, and `Ellipse` add profiles. `Body.Weld` unions a contacting selection and rejects a gap. A face sample that misses the mesh, such as the center of a through-hole, throws with the face name. `Snapshot` writes front, right, top, and iso tiles. `CadScript.Run` accepts a `Body` builder and `--snapshot`. `WallAt(degrees)` places a feature around a cylinder, including one that has already been cut. Full notes: [named-faces.md](../../docs/named-faces.md).
 
 ## API
 

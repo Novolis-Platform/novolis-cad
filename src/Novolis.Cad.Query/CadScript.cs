@@ -1,4 +1,7 @@
+using Novolis.Cad.Evaluation;
 using Novolis.Cad.Primitives;
+using Novolis.Cad.Query.Bodies;
+using Novolis.Cad.SceneBridge;
 
 namespace Novolis.Cad.Query;
 
@@ -7,8 +10,69 @@ public static class CadScript
 {
     public static int Run(string[] args, Func<CadModel> build)
     {
-        ArgumentNullException.ThrowIfNull(args);
         ArgumentNullException.ThrowIfNull(build);
+        if (!TryParse(args, out var flags))
+            return 2;
+
+        var model = build();
+        model.Save(flags.Output!);
+        if (flags.Stl is { } stl)
+            model.ExportStl(stl);
+        if (flags.Scene is { } scene)
+            model.ExportScene(scene);
+        if (flags.Phys is { } phys)
+            model.ExportPhys(phys);
+        WritePreviews(model.Document, model.CurrentSolidId, flags);
+        Console.WriteLine(CadQuery.Describe(model.Document));
+        return 0;
+    }
+
+    /// <summary>Run a named-face <see cref="Body"/> script with the same export flags as a workplane script.</summary>
+    public static int Run(string[] args, Func<Body> build)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        if (!TryParse(args, out var flags))
+            return 2;
+
+        var body = build();
+        body.Save(flags.Output!);
+        if (flags.Stl is { } stl)
+            body.ExportStl(stl);
+        if (flags.Scene is { } scene)
+            CadSceneBridge.SaveNov3dJson(body.Document, scene);
+        if (flags.Phys is { } phys)
+        {
+            var exporter = new CadPhysExporter();
+            exporter.Write(exporter.Build(body.Document), phys);
+        }
+
+        WritePreviews(body.Document, body.RootId, flags);
+        Console.WriteLine(CadQuery.Describe(body.Document));
+        return 0;
+    }
+
+    public static int DescribeFile(string path)
+    {
+        var doc = CadQuery.Load(path);
+        Console.WriteLine(CadQuery.Describe(doc));
+        return 0;
+    }
+
+    public static CadDocument Load(string path) => CadQuery.Load(path);
+
+    private static void WritePreviews(CadDocument document, Guid? solidId, ScriptFlags flags)
+    {
+        if (flags.Png is { } png)
+            CadPreview.WritePng(document, png, solidId: solidId);
+        if (flags.Svg is { } svg)
+            CadPreview.WriteSvg(document, svg, solidId: solidId);
+        if (flags.Snapshot is { } snapshot)
+            CadPreview.WriteContactSheet(document, snapshot, solidId);
+    }
+
+    private static bool TryParse(string[] args, out ScriptFlags flags)
+    {
+        ArgumentNullException.ThrowIfNull(args);
         string? output = null;
         string? stl = null;
         string? scene = null;
@@ -46,36 +110,19 @@ public static class CadScript
             }
         }
 
-        if (string.IsNullOrWhiteSpace(output))
-        {
-            Console.Error.WriteLine("CadScript requires --out <file.cadjson>.");
-            return 2;
-        }
-
-        var model = build();
-        model.Save(output);
-        if (!string.IsNullOrWhiteSpace(stl))
-            model.ExportStl(stl);
-        if (!string.IsNullOrWhiteSpace(scene))
-            model.ExportScene(scene);
-        if (!string.IsNullOrWhiteSpace(phys))
-            model.ExportPhys(phys);
-        if (!string.IsNullOrWhiteSpace(png))
-            model.ExportPng(png);
-        if (!string.IsNullOrWhiteSpace(svg))
-            model.ExportSvg(svg);
-        if (!string.IsNullOrWhiteSpace(snapshot))
-            CadPreview.WriteContactSheet(model.Document, snapshot, model.CurrentSolidId);
-        Console.WriteLine(CadQuery.Describe(model.Document));
-        return 0;
+        flags = new ScriptFlags(output, stl, scene, phys, png, svg, snapshot);
+        if (!string.IsNullOrWhiteSpace(output))
+            return true;
+        Console.Error.WriteLine("CadScript requires --out <file.cadjson>.");
+        return false;
     }
 
-    public static int DescribeFile(string path)
-    {
-        var doc = CadQuery.Load(path);
-        Console.WriteLine(CadQuery.Describe(doc));
-        return 0;
-    }
-
-    public static CadDocument Load(string path) => CadQuery.Load(path);
+    private readonly record struct ScriptFlags(
+        string? Output,
+        string? Stl,
+        string? Scene,
+        string? Phys,
+        string? Png,
+        string? Svg,
+        string? Snapshot);
 }

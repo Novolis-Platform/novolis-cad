@@ -9,10 +9,13 @@ namespace Novolis.Cad.Query.Bodies;
 /// </summary>
 public sealed class Body
 {
-    internal Body(CadDocument document, Guid rootId)
+    private readonly List<FaceSeed> _faces;
+
+    internal Body(CadDocument document, Guid rootId, IReadOnlyList<FaceSeed>? faces = null)
     {
         Document = document;
         RootId = rootId;
+        _faces = faces is null ? BodyFaces.Seed(this) : [.. faces];
     }
 
     public CadDocument Document { get; }
@@ -21,17 +24,28 @@ public sealed class Body
 
     public string? Name => Root.Name;
 
-    public FaceRef Top => AxisFace("top", Vector3.UnitY, Vector3.UnitX, -Vector3.UnitZ);
+    internal IReadOnlyList<FaceSeed> FaceTable => _faces;
 
-    public FaceRef Bottom => AxisFace("bottom", -Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ);
+    public FaceRef Top => NamedOrBounds("top", Vector3.UnitY, Vector3.UnitX, -Vector3.UnitZ);
 
-    public FaceRef Right => AxisFace("right", Vector3.UnitX, -Vector3.UnitZ, Vector3.UnitY);
+    public FaceRef Bottom => NamedOrBounds("bottom", -Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ);
 
-    public FaceRef Left => AxisFace("left", -Vector3.UnitX, Vector3.UnitZ, Vector3.UnitY);
+    public FaceRef Right => NamedOrBounds("right", Vector3.UnitX, -Vector3.UnitZ, Vector3.UnitY);
 
-    public FaceRef Back => AxisFace("back", Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY);
+    public FaceRef Left => NamedOrBounds("left", -Vector3.UnitX, Vector3.UnitZ, Vector3.UnitY);
 
-    public FaceRef Front => AxisFace("front", -Vector3.UnitZ, -Vector3.UnitX, Vector3.UnitY);
+    public FaceRef Back => NamedOrBounds("back", Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY);
+
+    public FaceRef Front => NamedOrBounds("front", -Vector3.UnitZ, -Vector3.UnitX, Vector3.UnitY);
+
+    /// <summary>A stored named face. Throws when the name is missing.</summary>
+    public FaceRef Face(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var stored = BodyFaces.Find(this, name)
+            ?? throw new InvalidOperationException($"Face '{name}' is not on this body.");
+        return stored.Bind(this);
+    }
 
     /// <summary>Tangent face at +X on a cylinder, including a cylinder that has been cut or joined.</summary>
     public FaceRef Wall => WallAt(0f);
@@ -60,26 +74,33 @@ public sealed class Body
             rectangular: false);
     }
 
-    /// <summary>Tangent face at +Y on a sphere.</summary>
+    /// <summary>Tangent face at +Y on a sphere, including a sphere that has been cut or joined.</summary>
     public FaceRef Surface
     {
         get
         {
-            var root = Root;
-            if (!CadKinds.Is(root, CadEntityKind.Sphere) || root.Center is null)
-                throw new InvalidOperationException("Face 'surface' exists on a sphere.");
-            var center = CadVec.To(root.Center);
-            var origin = center + new Vector3(0f, root.Radius, 0f);
-            return new FaceRef(
-                this,
-                "surface",
-                origin,
-                Vector3.UnitX,
-                -Vector3.UnitZ,
-                Vector3.UnitY,
-                0f,
-                0f,
-                rectangular: false);
+            var sphere = FindSphere();
+            if (sphere is not null)
+            {
+                var center = CadVec.To(sphere.Center);
+                var origin = center + new Vector3(0f, sphere.Radius, 0f);
+                BodySurface.RequireHit(this, "surface", origin, Vector3.UnitY);
+                return new FaceRef(
+                    this,
+                    "surface",
+                    origin,
+                    Vector3.UnitX,
+                    -Vector3.UnitZ,
+                    Vector3.UnitY,
+                    0f,
+                    0f,
+                    rectangular: false);
+            }
+
+            var stored = BodyFaces.Find(this, "surface")
+                ?? throw new InvalidOperationException("Face 'surface' exists on a sphere or cone.");
+            BodySurface.RequireHit(this, "surface", stored.Origin, stored.Normal);
+            return stored.Bind(this);
         }
     }
 
@@ -163,6 +184,57 @@ public sealed class Body
         });
     }
 
+    /// <summary>Cone centered at the origin, apex toward +Y. <paramref name="diameter"/> is the base diameter.</summary>
+    public static Body Cone(float diameter, float height, string? name = null, float[]? color = null)
+    {
+        if (diameter <= 0f || height <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(diameter), "Cone diameter and height must be positive.");
+        return BodyCompiler.Single(new CadEntity
+        {
+            Name = name ?? "Cone",
+            Kind = CadKinds.ToSchema(CadEntityKind.Cone),
+            Center = CadVec.From(Vector3.Zero),
+            Radius = diameter * 0.5f,
+            Height = height,
+            Color = color,
+        });
+    }
+
+    /// <summary>Wedge centered at the origin. The ridge runs along X at −Z. <paramref name="width"/> is X, <paramref name="depth"/> is Z, <paramref name="height"/> is Y.</summary>
+    public static Body Wedge(float width, float depth, float height, string? name = null, float[]? color = null)
+    {
+        if (width <= 0f || depth <= 0f || height <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(width), "Wedge extents must be positive.");
+        return BodyCompiler.Single(new CadEntity
+        {
+            Name = name ?? "Wedge",
+            Kind = CadKinds.ToSchema(CadEntityKind.Wedge),
+            Center = CadVec.From(Vector3.Zero),
+            HalfExtents = [width * 0.5f, height * 0.5f, depth * 0.5f],
+            Color = color,
+        });
+    }
+
+    /// <summary>Tube centered at the origin, axis along +Y. A coaxial cylinder is subtracted from the outer cylinder.</summary>
+    public static Body Tube(float outerDiameter, float innerDiameter, float height, string? name = null, float[]? color = null)
+    {
+        if (outerDiameter <= 0f || innerDiameter <= 0f || height <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(outerDiameter), "Tube diameters and height must be positive.");
+        if (innerDiameter >= outerDiameter)
+            throw new ArgumentOutOfRangeException(nameof(innerDiameter), "Tube inner diameter must be smaller than the outer diameter.");
+        var outer = Cylinder(outerDiameter, height, name ?? "Tube", color);
+        var inner = Cylinder(innerDiameter, height + 4e-4f, (name ?? "Tube") + "Hole");
+        return outer - inner;
+    }
+
+    /// <summary>Rectangular pyramid centered at the origin, apex toward +Y.</summary>
+    public static Body Pyramid(float width, float depth, float height, string? name = null, float[]? color = null)
+    {
+        if (width <= 0f || depth <= 0f || height <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(width), "Pyramid extents must be positive.");
+        return BodyCompiler.Pyramid(width, depth, height, name ?? "Pyramid", color);
+    }
+
     /// <summary>Sit <paramref name="part"/> on the face so its near side touches <paramref name="at"/>, or the face center.</summary>
     public static Body Place(Body part, FaceRef on, FacePoint? at = null)
     {
@@ -173,7 +245,29 @@ public sealed class Body
         return BodyCompiler.Sit(part, point.World, on.Normal);
     }
 
+    /// <summary>
+    /// Union bodies that touch or intersect. A gap larger than 0.2 mm throws.
+    /// <c>+</c> stays a plain union and does not require contact.
+    /// </summary>
+    public static Body Weld(params Body[] parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        if (parts.Length == 0)
+            throw new ArgumentException("Weld needs at least one body.", nameof(parts));
+        if (parts.Length == 1)
+            return parts[0];
+
+        RequireConnected(parts);
+        var fused = parts[0];
+        for (var i = 1; i < parts.Length; i++)
+            fused += parts[i];
+        return fused;
+    }
+
     public Body Move(float x, float y, float z) => BodyCompiler.TranslateCopy(this, new Vector3(x, y, z));
+
+    /// <summary>Turn the solid around its bounds center. A turn that leaves an analytic solid off axis bakes a mesh.</summary>
+    public Body Rotate(Vector3 axis, float degrees) => BodyCompiler.Rotate(this, axis, degrees);
 
     /// <summary>Mirror across a coordinate plane. The default is YZ, which flips X.</summary>
     public Body Mirror(CadPlane plane = CadPlane.Yz)
@@ -206,6 +300,8 @@ public sealed class Body
 
     public void Snapshot(string path) => CadPreview.WriteContactSheet(Document, path, RootId);
 
+    internal Body ReplaceFaces(IReadOnlyList<FaceSeed> faces) => new(Document, RootId, faces);
+
     private CadEntity? FindCylinder()
     {
         foreach (var node in CadSolidGraph.RequireOrder(Document, RootId))
@@ -215,6 +311,25 @@ public sealed class Body
         }
 
         return null;
+    }
+
+    private CadEntity? FindSphere()
+    {
+        foreach (var node in CadSolidGraph.RequireOrder(Document, RootId))
+        {
+            if (CadKinds.Is(node.Entity, CadEntityKind.Sphere) && node.Entity.Center is not null)
+                return node.Entity;
+        }
+
+        return null;
+    }
+
+    private FaceRef NamedOrBounds(string name, Vector3 normal, Vector3 right, Vector3 up)
+    {
+        var stored = BodyFaces.Find(this, name);
+        if (stored is not null && BodySurface.HitsPlane(this, stored.Origin, stored.Normal))
+            return stored.Bind(this);
+        return AxisFace(name, normal, right, up);
     }
 
     private FaceRef AxisFace(string name, Vector3 normal, Vector3 right, Vector3 up)
@@ -227,5 +342,55 @@ public sealed class Body
         var width = Vector3.Dot(size, Vector3.Abs(right));
         var height = Vector3.Dot(size, Vector3.Abs(up));
         return new FaceRef(this, name, origin, right, up, normal, width, height, rectangular: true);
+    }
+
+    private static void RequireConnected(Body[] parts)
+    {
+        const float gap = 0.0002f;
+        var n = parts.Length;
+        var seen = new bool[n];
+        var queue = new Queue<int>();
+        seen[0] = true;
+        queue.Enqueue(0);
+        while (queue.Count > 0)
+        {
+            var i = queue.Dequeue();
+            for (var j = 0; j < n; j++)
+            {
+                if (seen[j] || !Touches(parts[i], parts[j], gap))
+                    continue;
+                seen[j] = true;
+                queue.Enqueue(j);
+            }
+        }
+
+        for (var i = 0; i < n; i++)
+        {
+            if (seen[i])
+                continue;
+            var isolated = true;
+            for (var j = 0; j < n; j++)
+            {
+                if (i != j && Touches(parts[i], parts[j], gap))
+                {
+                    isolated = false;
+                    break;
+                }
+            }
+
+            var name = parts[i].Name ?? $"part{i}";
+            throw new InvalidOperationException(isolated
+                ? $"Weld body '{name}' touches none of the others."
+                : $"Weld selection is not one connected group; '{name}' is separate.");
+        }
+    }
+
+    private static bool Touches(Body left, Body right, float gap)
+    {
+        var a = left.Bounds;
+        var b = right.Bounds;
+        return a.Min.X <= b.Max.X + gap && b.Min.X <= a.Max.X + gap
+            && a.Min.Y <= b.Max.Y + gap && b.Min.Y <= a.Max.Y + gap
+            && a.Min.Z <= b.Max.Z + gap && b.Min.Z <= a.Max.Z + gap;
     }
 }

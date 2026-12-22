@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Text.Json;
 using Novolis.Cad.Primitives;
+using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.Query.Bodies;
 
@@ -37,7 +38,8 @@ internal static class BodyCompiler
         };
         entity.Color = left.Root.Color;
         document.Entities.Add(entity);
-        return new Body(document, entity.Id);
+        var result = new Body(document, entity.Id, []);
+        return result.ReplaceFaces(BodyFaces.Merge(result, left, right));
     }
 
     public static Body Sit(Body part, Vector3 target, Vector3 normal)
@@ -59,22 +61,111 @@ internal static class BodyCompiler
         var rootId = Import(document, body);
         foreach (var entity in document.Entities)
             Translate(entity, delta.X, delta.Y, delta.Z);
-        return new Body(document, rootId);
+        return new Body(document, rootId, body.FaceTable.Select(face => face.Moved(delta)).ToList());
     }
 
     public static Body Mirror(Body body, Plane plane)
     {
         ArgumentNullException.ThrowIfNull(body);
         var mesh = CadStlWriter.Collect(body.Document, body.RootId).Mirror(plane);
-        var entity = new CadEntity
+        var baked = Single(MeshEntity(body.Name ?? "Mirror", mesh, body.Root.Color));
+        return baked.ReplaceFaces(body.FaceTable.Select(face => face.Mirrored(plane)).ToList());
+    }
+
+    public static Body Rotate(Body body, Vector3 axis, float degrees)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        if (axis.LengthSquared() < 1e-12f)
+            throw new ArgumentOutOfRangeException(nameof(axis), "Rotate axis must be non-zero.");
+        var pivot = body.Bounds.Center;
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), degrees * (MathF.PI / 180f));
+        var mesh = CadStlWriter.Collect(body.Document, body.RootId).Clone();
+        var matrix = Matrix4x4.CreateTranslation(-pivot)
+                     * Matrix4x4.CreateFromQuaternion(rotation)
+                     * Matrix4x4.CreateTranslation(pivot);
+        mesh.Transform(matrix);
+        var baked = Single(MeshEntity(body.Name ?? "Rotate", mesh, body.Root.Color));
+        return baked.ReplaceFaces(body.FaceTable.Select(face => face.Rotated(pivot, rotation)).ToList());
+    }
+
+    public static Body Pyramid(float width, float depth, float height, string name, float[]? color)
+    {
+        var hw = width * 0.5f;
+        var hd = depth * 0.5f;
+        var hy = height * 0.5f;
+        Vector3[] verts =
+        [
+            new(-hw, -hy, -hd),
+            new(hw, -hy, -hd),
+            new(hw, -hy, hd),
+            new(-hw, -hy, hd),
+            new(0f, hy, 0f),
+        ];
+        int[] inds =
+        [
+            0, 2, 1, 0, 3, 2,
+            0, 1, 4,
+            1, 2, 4,
+            2, 3, 4,
+            3, 0, 4,
+        ];
+        var body = Single(MeshEntity(name, new EditableMesh(verts, inds), color));
+        return body.ReplaceFaces(PyramidFaces(verts));
+    }
+
+    public static Body Prism(
+        string name,
+        FacePoint at,
+        IReadOnlyList<Vector2> profile,
+        float length,
+        bool through,
+        float[]? color = null)
+    {
+        var axis = Vector3.Normalize(at.Normal);
+        var start = through ? at.World + axis * 2e-4f : at.World - axis * Embed;
+        var end = through ? start - axis * length : at.World + axis * length;
+        var ring = profile.Count;
+        var verts = new List<Vector3>(ring * 2);
+        foreach (var p in profile)
+            verts.Add(start + at.Right * p.X + at.Up * p.Y);
+        foreach (var p in profile)
+            verts.Add(end + at.Right * p.X + at.Up * p.Y);
+
+        var inds = new List<int>();
+        for (var i = 1; i < ring - 1; i++)
         {
-            Name = body.Name ?? "Mirror",
-            Kind = CadKinds.ToSchema(CadEntityKind.Mesh),
-            Color = body.Root.Color,
-            MeshVertices = mesh.Vertices.Select(v => CadVec.From(v)).ToList(),
-            MeshIndices = mesh.Indices.ToList(),
-        };
-        return Single(entity);
+            inds.Add(0);
+            inds.Add(i + 1);
+            inds.Add(i);
+            inds.Add(ring);
+            inds.Add(ring + i);
+            inds.Add(ring + i + 1);
+        }
+
+        for (var i = 0; i < ring; i++)
+        {
+            var j = (i + 1) % ring;
+            inds.Add(i);
+            inds.Add(j);
+            inds.Add(ring + j);
+            inds.Add(i);
+            inds.Add(ring + j);
+            inds.Add(ring + i);
+        }
+
+        var body = Single(MeshEntity(name, new EditableMesh(verts, inds), color));
+        var width = profile.Max(p => p.X) - profile.Min(p => p.X);
+        var height = profile.Max(p => p.Y) - profile.Min(p => p.Y);
+        var faces = body.FaceTable.ToList();
+        faces.AddRange(BodyFaces.ExtrudeCaps(at, through ? length : length, width, height, rectangular: false));
+        return body.ReplaceFaces(faces);
+    }
+
+    public static Body WithExtrudeCaps(Body body, FacePoint at, float amount, float width, float height, bool rectangular)
+    {
+        var faces = body.FaceTable.ToList();
+        faces.AddRange(BodyFaces.ExtrudeCaps(at, amount, width, height, rectangular));
+        return body.ReplaceFaces(faces);
     }
 
     public static Body InwardCylinder(string name, Vector3 origin, Vector3 normal, float radius, float depth)
@@ -221,5 +312,37 @@ internal static class BodyCompiler
     {
         var a = Vector3.Abs(axis);
         return a.X > 0.99f || a.Y > 0.99f || a.Z > 0.99f;
+    }
+
+    private static CadEntity MeshEntity(string name, EditableMesh mesh, float[]? color) => new()
+    {
+        Name = name,
+        Kind = CadKinds.ToSchema(CadEntityKind.Mesh),
+        Color = color,
+        MeshVertices = mesh.Vertices.Select(v => CadVec.From(v)).ToList(),
+        MeshIndices = mesh.Indices.ToList(),
+    };
+
+    private static List<FaceSeed> PyramidFaces(Vector3[] verts)
+    {
+        var bottom = (verts[0] + verts[1] + verts[2] + verts[3]) * 0.25f;
+        var faces = new List<FaceSeed>
+        {
+            new("bottom", bottom, Vector3.UnitX, Vector3.UnitZ, -Vector3.UnitY, verts[1].X - verts[0].X, verts[3].Z - verts[0].Z, true),
+        };
+        AddSide(faces, "front", verts[0], verts[1], verts[4]);
+        AddSide(faces, "right", verts[1], verts[2], verts[4]);
+        AddSide(faces, "back", verts[2], verts[3], verts[4]);
+        AddSide(faces, "left", verts[3], verts[0], verts[4]);
+        return faces;
+    }
+
+    private static void AddSide(List<FaceSeed> faces, string name, Vector3 a, Vector3 b, Vector3 apex)
+    {
+        var origin = (a + b + apex) / 3f;
+        var normal = Vector3.Normalize(Vector3.Cross(b - a, apex - a));
+        var right = Vector3.Normalize(b - a);
+        var up = Vector3.Normalize(Vector3.Cross(normal, right));
+        faces.Add(new FaceSeed(name, origin, right, up, normal, Vector3.Distance(a, b), Vector3.Distance((a + b) * 0.5f, apex), false));
     }
 }

@@ -9,6 +9,7 @@ Published docs: [https://novolis-platform.github.io/.github/novolis-cad/](https:
 | Doc | What it covers |
 | --- | --- |
 | [getting-started.md](getting-started.md) | Install, restore from GitHub Packages, first use |
+| [named-faces.md](named-faces.md) | Named-face bodies, sketches, weld, and scripts |
 | [design.md](design.md) | Goals, layer placement, non-goals |
 | [release.md](release.md) | CalVer publish and package list |
 
