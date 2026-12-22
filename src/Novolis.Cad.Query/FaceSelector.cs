@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Novolis.Cad.Query;
 
-/// <summary>Selected analytic face on the current solid.</summary>
+/// <summary>Selected bounding plane of the current solid.</summary>
 public sealed class FaceSelector
 {
     private readonly Workplane _workplane;
@@ -21,6 +21,6 @@ public sealed class FaceSelector
 
     public Vector3 Normal { get; }
 
-    /// <summary>Start a new workplane on this face.</summary>
+    /// <summary>Move the workplane to the center of this bounding plane.</summary>
     public Workplane Workplane() => _workplane.WithFace(Origin, Normal);
 }

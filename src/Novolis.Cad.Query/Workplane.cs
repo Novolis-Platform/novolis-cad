@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using Novolis.Cad.Primitives;
 
 namespace Novolis.Cad.Query;
@@ -198,11 +199,18 @@ public sealed class Workplane
 
     public Workplane Translate(float x, float y, float z)
     {
-        TranslateSolid(_model.RequireSolid(), x, y, z);
+        var order = CadSolidGraph.RequireOrder(Document, _model.RequireSolid().Id);
+        foreach (var node in order)
+            TranslateSolid(node.Entity, x, y, z);
+        // CadModelEvaluator's document stamp includes ModifiedAt, not vertex coordinates.
+        var now = DateTime.UtcNow;
+        var stamp = now.ToString("O");
+        Document.ModifiedAt = Document.ModifiedAt == stamp ? now.AddTicks(1).ToString("O") : stamp;
         _frame = _frame.WithOrigin(_frame.Origin + new Vector3(x, y, z));
         return this;
     }
 
+    /// <summary>Choose an axis-aligned bounding plane. Its center may be outside the solid.</summary>
     public FaceSelector Faces(CadFace face)
     {
         var solid = _model.RequireSolid();
@@ -261,41 +269,55 @@ public sealed class Workplane
     private Guid ImportSolid(Workplane other)
     {
         var solid = other._model.RequireSolid();
+        var order = CadSolidGraph.RequireOrder(other.Document, solid.Id);
         if (ReferenceEquals(other._model, _model))
             return solid.Id;
 
-        var clone = new CadEntity
+        var ids = order.ToDictionary(node => node.Entity.Id, _ => Guid.NewGuid());
+        var staged = new List<CadEntity>(order.Count);
+        foreach (var (source, left, right) in order)
         {
-            Name = solid.Name,
-            Kind = solid.Kind,
-            Center = solid.Center is null ? null : (float[])solid.Center.Clone(),
-            HalfExtents = solid.HalfExtents is null ? null : (float[])solid.HalfExtents.Clone(),
-            Radius = solid.Radius,
-            Height = solid.Height,
-            MeshVertices = solid.MeshVertices?.Select(v => (float[])v.Clone()).ToList(),
-            MeshIndices = solid.MeshIndices is null ? null : [.. solid.MeshIndices],
-            Operation = solid.Operation,
-            LeftId = solid.LeftId,
-            RightId = solid.RightId,
-            TargetId = solid.TargetId,
-            CutterId = solid.CutterId,
-        };
-        return _model.Add(clone).Id;
+            // This imports workplane solids only. Reject links to unsupported document structures.
+            if (source is { SourceId: not null } or { InputId: not null } or { PrototypeId: not null }
+                or { ShapeId: not null } or { MemberIds.Count: > 0 } or { Hooks.Count: > 0 }
+                or { FloorShapeId: not null } or { CeilingShapeId: not null } or { HostWallId: not null }
+                || (source.ParentId is { } parent && !ids.ContainsKey(parent)))
+                throw new InvalidOperationException($"Solid {source.Id} has external dependencies.");
+
+            // Follow Save/Load for Mode, inline meshes and metadata.
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(source, CadJson.Options);
+            var clone = JsonSerializer.Deserialize<CadEntity>(bytes, CadJson.Options)
+                        ?? throw new InvalidOperationException($"Failed to clone solid {source.Id}.");
+            clone.Id = ids[source.Id];
+            clone.LayerId = null; // CadModel.Add assigns the destination layer.
+            clone.ParentId = source.ParentId is { } parentId ? ids[parentId] : null;
+            clone.LeftId = clone.TargetId = left is { } a ? ids[a] : null;
+            clone.RightId = clone.CutterId = right is { } b ? ids[b] : null;
+            staged.Add(clone);
+        }
+
+        foreach (var clone in staged)
+            _model.Add(clone);
+        return ids[solid.Id];
     }
 
-    private void TranslateSolid(CadEntity entity, float x, float y, float z)
+    private static void TranslateSolid(CadEntity entity, float x, float y, float z)
     {
-        CadVec.TranslateEntity(entity, x, y, z);
-        if (!CadKinds.Is(entity, CadEntityKind.Boolean))
-            return;
-        foreach (var id in new[] { entity.TargetId ?? entity.LeftId, entity.CutterId ?? entity.RightId })
+        if ((CadKinds.Is(entity, CadEntityKind.Box) || CadKinds.Is(entity, CadEntityKind.Wedge))
+            && entity.Points is { Count: >= 2 } points)
         {
-            if (id is not { } operand)
-                continue;
-            var child = _model.Document.Entities.FirstOrDefault(e => e.Id == operand);
-            if (child is not null)
-                TranslateSolid(child, x, y, z);
+            // Ship boxes store center and half-extents, not two positions.
+            CadVec.Translate(points[0], x, y, z);
+            if (!ReferenceEquals(entity.Center, points[0]))
+                CadVec.Translate(entity.Center, x, y, z);
+            CadVec.Translate(entity.Min, x, y, z);
+            CadVec.Translate(entity.Max, x, y, z);
+            return;
         }
+
+        CadVec.TranslateEntity(entity, x, y, z);
+        if (CadKinds.Is(entity, CadEntityKind.Mesh))
+            CadVec.TranslateAll(entity.MeshVertices, x, y, z);
     }
 
     private bool IsYNormal() => MathF.Abs(_frame.Normal.Y) >= 0.99f;

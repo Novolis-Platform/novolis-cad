@@ -46,6 +46,25 @@ var hits = CadQuery.Find(doc, CadEntityKind.Boolean);
 var bounds = CadQuery.Bounds(doc);
 ```
 
+### Geometry and scope
+
+`Bounds(doc)` measures the document, including profiles and cutting tools. Use
+`Bounds(doc, name)` for a particular solid. `Faces` selects the center and normal of an
+axis-aligned bounding plane. A gap, hole or curved surface can leave that point off the material.
+`Hole` uses the projected envelope span for its default depth and starts at the current workplane.
+Check the starting plane and axis before using a through cut.
+
+For world-space workplane geometry, union encloses both operand boxes and is tight when
+both are tight. Subtraction keeps the target envelope. Schema intersections use the overlapping
+box or report no bounds for separated boxes. Overlap alone cannot establish contact or volume.
+Stored meshes use their vertex extents. Mesh evaluation and preview are approximate.
+
+Cross-model `Cut` and `Union` copy reachable solid operands onto the destination default
+layer, preserving shared IDs within the copy and disambiguating names. Use matching
+units and axes. External linked structures and sidecar merges are outside this API.
+`Translate` mutates each reachable entity once per call. Another root referencing
+that same entity will see the move.
+
 ## API
 
 | API | Purpose |

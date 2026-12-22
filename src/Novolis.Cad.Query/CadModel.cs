@@ -7,6 +7,8 @@ namespace Novolis.Cad.Query;
 /// <summary>Fluent CAD model that records operations onto a <see cref="CadDocument"/>.</summary>
 public sealed class CadModel
 {
+    private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
+
     internal CadModel(CadDocument document, bool restoring = false)
     {
         Document = document;
@@ -16,7 +18,12 @@ public sealed class CadModel
         if (!restoring)
             document.Generator = new CadGenerator { Name = "Novolis.Cad.Query", Version = "2027.0.0" };
         if (restoring)
+        {
+            foreach (var entity in document.Entities)
+                if (entity.Name is { } name)
+                    _names.Add(name);
             RestoreCurrentSolid();
+        }
     }
 
     public CadDocument Document { get; }
@@ -55,6 +62,13 @@ public sealed class CadModel
     internal CadEntity Add(CadEntity entity)
     {
         entity.LayerId ??= CadVec.EnsureDefaultLayer(Document);
+        if (entity.Name is { } name && !_names.Add(name))
+        {
+            var suffix = 2;
+            while (!_names.Add($"{name}_{suffix}"))
+                suffix++;
+            entity.Name = $"{name}_{suffix}";
+        }
         Document.Entities.Add(entity);
         return entity;
     }
@@ -66,7 +80,16 @@ public sealed class CadModel
         return Document.Entities.First(e => e.Id == id);
     }
 
-    internal string NextName(string prefix) => $"{prefix}{++NameSeq}";
+    internal string NextName(string prefix)
+    {
+        // An imported subgraph can already contain the next generated name.
+        string name;
+        do
+        {
+            name = $"{prefix}{++NameSeq}";
+        } while (_names.Contains(name));
+        return name;
+    }
 
     private void RestoreCurrentSolid()
     {
