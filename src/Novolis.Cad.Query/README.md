@@ -92,7 +92,7 @@ plate.ExportStl(@"D:\out\plate.stl");
 plate.Save(@"D:\out\plate.cadjson");
 ```
 
-`+`, `-`, and `&` return a new body. A face sample that misses the mesh, such as the center of a through-hole, throws with the face name. `Snapshot` writes front, right, top, and iso tiles. `CadScript.Run` accepts `--snapshot`.
+`+`, `-`, and `&` return a new body. `FaceRef.Hole` cuts the host. `Body.Place` sits a part on the face. `Move` and `Mirror` return new bodies. A face sample that misses the mesh, such as the center of a through-hole, throws with the face name. `Snapshot` writes front, right, top, and iso tiles. `CadScript.Run` accepts `--snapshot`. `WallAt(degrees)` places a feature around a cylinder, including one that has already been cut.
 
 ## API
 

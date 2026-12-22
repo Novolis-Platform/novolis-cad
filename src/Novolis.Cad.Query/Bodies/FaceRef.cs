@@ -87,6 +87,25 @@ public sealed class FaceRef
         return sketch.Compile(this, point, amount, through, name);
     }
 
+    /// <summary>
+    /// Cut a circular hole in the host. A null <paramref name="depth"/> cuts through the solid.
+    /// A depth cuts inward from this face.
+    /// </summary>
+    public Body Hole(float diameter, float? depth = null, FacePoint? at = null, string? name = null)
+    {
+        if (diameter <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(diameter), "Hole diameter must be positive.");
+        if (depth is <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(depth), "Hole depth must be positive.");
+
+        var point = at ?? Center;
+        BodySurface.RequireHit(Owner, Name, point.World, Normal);
+        var cutter = depth is { } cut
+            ? BodyCompiler.InwardCylinder(name ?? "Hole", point.World, Normal, diameter * 0.5f, cut)
+            : Sketch.Circle(diameter).Compile(this, point, 0f, through: true, name ?? "Hole");
+        return Owner - cutter;
+    }
+
     private FacePoint Corner(float localX, float localY, float towardRight, float towardUp) =>
         new(Origin + Right * localX + Up * localY, Right, Up, Normal, towardRight, towardUp);
 

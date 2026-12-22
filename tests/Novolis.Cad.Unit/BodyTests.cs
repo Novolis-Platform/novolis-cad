@@ -80,6 +80,34 @@ public sealed class BodyTests
     }
 
     [Test]
+    public async Task HoleMovePlaceAndMirror_StayOnTheSolid()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate", color: [0.55f, 0.58f, 0.62f]);
+        plate = plate.Top.Hole(0.012f);
+        var mesh = CadStlWriter.Collect(plate.Document, plate.RootId);
+        await Assert.That(HitsAlongY(mesh, 0f, 0f)).IsEqualTo(0);
+        var root = plate.Document.Entities.Single(entity => entity.Id == plate.RootId);
+        await Assert.That(root.Color![0]).IsEqualTo(0.55f);
+
+        var moved = plate.Move(0.010f, 0f, 0f);
+        await Assert.That(moved.Bounds.Center.X).IsEqualTo(0.010f).Within(1e-4f);
+        await Assert.That(plate.Bounds.Center.X).IsEqualTo(0f).Within(1e-4f);
+
+        var peg = Body.Box(0.010f, 0.010f, 0.020f, "peg");
+        var placed = Body.Place(peg, plate.Top, plate.Top.Center.Move(dx: 0.030f));
+        await Assert.That(placed.Bounds.Min.Y).IsEqualTo(plate.Bounds.Max.Y).Within(2e-4f);
+        await Assert.That(placed.Bounds.Center.X).IsEqualTo(0.030f).Within(1e-4f);
+
+        var mirrored = placed.Mirror();
+        await Assert.That(mirrored.Bounds.Center.X).IsEqualTo(-0.030f).Within(1e-4f);
+
+        var tube = Body.Cylinder(0.020f, 0.030f, "tube");
+        tube = tube.Top.Hole(0.008f);
+        var boss = tube.WallAt(90f).Extrude(Sketch.Circle(0.006f), amount: 0.008f);
+        await Assert.That(boss.Bounds.Max.Z).IsGreaterThan(0.010f);
+    }
+
+    [Test]
     public async Task Snapshot_IsWiderThanOneTile()
     {
         var dir = Path.Combine(Path.GetTempPath(), "novolis-body-" + Guid.NewGuid().ToString("N"));

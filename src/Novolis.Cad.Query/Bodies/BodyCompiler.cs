@@ -35,22 +35,56 @@ internal static class BodyCompiler
             CutterId = rightId,
             LayerId = CadVec.EnsureDefaultLayer(document),
         };
+        entity.Color = left.Root.Color;
         document.Entities.Add(entity);
         return new Body(document, entity.Id);
     }
 
-    public static Body Place(Body part, Vector3 target)
+    public static Body Sit(Body part, Vector3 target, Vector3 normal)
     {
         ArgumentNullException.ThrowIfNull(part);
         if (!CadSolidBounds.TryGet(part.Document, part.Root, out var min, out var max))
             throw new InvalidOperationException($"Solid '{part.Name}' has no bounds for Place.");
+        var axis = Vector3.Normalize(normal);
         var center = (min + max) * 0.5f;
-        var delta = target - center;
-        var document = NewDocument(part.Name ?? "Body");
-        var rootId = Import(document, part);
+        var half = Vector3.Dot(max - min, Vector3.Abs(axis)) * 0.5f;
+        var contact = center - axis * half;
+        return TranslateCopy(part, target - contact);
+    }
+
+    public static Body TranslateCopy(Body body, Vector3 delta)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var document = NewDocument(body.Name ?? "Body");
+        var rootId = Import(document, body);
         foreach (var entity in document.Entities)
             Translate(entity, delta.X, delta.Y, delta.Z);
         return new Body(document, rootId);
+    }
+
+    public static Body Mirror(Body body, Plane plane)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var mesh = CadStlWriter.Collect(body.Document, body.RootId).Mirror(plane);
+        var entity = new CadEntity
+        {
+            Name = body.Name ?? "Mirror",
+            Kind = CadKinds.ToSchema(CadEntityKind.Mesh),
+            Color = body.Root.Color,
+            MeshVertices = mesh.Vertices.Select(v => CadVec.From(v)).ToList(),
+            MeshIndices = mesh.Indices.ToList(),
+        };
+        return Single(entity);
+    }
+
+    public static Body InwardCylinder(string name, Vector3 origin, Vector3 normal, float radius, float depth)
+    {
+        var length = depth + 2e-4f;
+        var center = ThroughCenter(origin, normal, length);
+        // ThroughCenter starts 2e-4 outside. Shift inward so the cut ends at the requested depth.
+        var axis = Vector3.Normalize(normal);
+        center -= axis * 1e-4f;
+        return Single(AxisCylinder(name, center, axis, radius, length));
     }
 
     public static float ThroughLength(Body body, Vector3 normal)

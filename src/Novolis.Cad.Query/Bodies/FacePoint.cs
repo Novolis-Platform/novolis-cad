@@ -15,6 +15,11 @@ public readonly record struct FacePoint(
     public FacePoint Offset(float dx = 0f, float dy = 0f) =>
         this with { World = World + Right * dx + Up * dy };
 
+    /// <summary>Same as <see cref="Offset"/>.</summary>
+    public FacePoint Move(float dx = 0f, float dy = 0f) => Offset(dx, dy);
+
+    public float DistanceTo(FacePoint other) => Vector3.Distance(World, other.World);
+
     /// <summary>Move a corner toward the face center by the given face-local distances.</summary>
     public FacePoint Inset(float dx, float dy) =>
         Offset(TowardRight * MathF.Abs(dx), TowardUp * MathF.Abs(dy));
