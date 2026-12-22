@@ -6,7 +6,7 @@ namespace Novolis.Cad.Drawing;
 
 /// <summary>
 /// Hierarchy-driven drawing engine: subject → geometry → project/section → measurements.
-/// HTML/SVG composition is left to hosts (Calypso package chrome, CadStudio, …).
+/// HTML/SVG composition is left to hosts (CadStudio, …).
 /// </summary>
 public static class UniversalDrawingEngine
 {

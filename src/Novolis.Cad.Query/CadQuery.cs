@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using Novolis.Cad.Primitives;
 
 namespace Novolis.Cad.Query;
@@ -11,20 +10,14 @@ public static class CadQuery
     public static CadDocument Load(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var json = File.ReadAllText(path);
-        return JsonSerializer.Deserialize<CadDocument>(json, CadJson.Options)
-               ?? throw new InvalidOperationException($"Failed to deserialize {path}");
+        return CadDocumentFile.Open(path);
     }
 
     public static void Save(CadDocument document, string path)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        document.ModifiedAt = DateTime.UtcNow.ToString("O");
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
-        File.WriteAllText(path, JsonSerializer.Serialize(document, CadJson.Options));
+        CadDocumentFile.Save(document, path);
     }
 
     public static string Describe(CadDocument document)
