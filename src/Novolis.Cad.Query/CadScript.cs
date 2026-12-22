@@ -15,6 +15,7 @@ public static class CadScript
         string? phys = null;
         string? png = null;
         string? svg = null;
+        string? snapshot = null;
         for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
@@ -39,6 +40,9 @@ public static class CadScript
                 case "--svg":
                     svg = Next();
                     break;
+                case "--snapshot":
+                    snapshot = Next();
+                    break;
             }
         }
 
@@ -60,6 +64,8 @@ public static class CadScript
             model.ExportPng(png);
         if (!string.IsNullOrWhiteSpace(svg))
             model.ExportSvg(svg);
+        if (!string.IsNullOrWhiteSpace(snapshot))
+            CadPreview.WriteContactSheet(model.Document, snapshot, model.CurrentSolidId);
         Console.WriteLine(CadQuery.Describe(model.Document));
         return 0;
     }

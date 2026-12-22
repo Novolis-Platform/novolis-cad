@@ -65,6 +65,35 @@ units and axes. External linked structures and sidecar merges are outside this A
 `Translate` mutates each reachable entity once per call. Another root referencing
 that same entity will see the move.
 
+## Named faces
+
+Immutable bodies use meters and +Y up. A face frame is right-handed: right × up is the outward normal. `dx` is right and `dy` is up on that face.
+
+| Face | Normal | Right | Up |
+|------|--------|-------|----|
+| `Top` / `Bottom` | +Y / −Y | +X / +X | −Z / +Z |
+| `Right` / `Left` | +X / −X | −Z / +Z | +Y / +Y |
+| `Back` / `Front` | +Z / −Z | +X / −X | +Y / +Y |
+
+```csharp
+using Novolis.Cad.Query.Bodies;
+
+var plate = Body.Box(width: 0.100f, depth: 0.060f, height: 0.010f, name: "plate");
+plate += plate.Top.Extrude(Sketch.Rect(0.030f, 0.030f), amount: 0.020f);
+plate -= plate.Top.Extrude(Sketch.Circle(diameter: 0.012f), through: true);
+foreach (var corner in plate.Bottom.Corners)
+{
+    var at = corner.Inset(dx: 0.008f, dy: 0.008f);
+    plate -= plate.Bottom.Extrude(Sketch.Circle(0.005f), through: true, at: at);
+}
+
+plate.Snapshot(@"D:\out\plate.png");
+plate.ExportStl(@"D:\out\plate.stl");
+plate.Save(@"D:\out\plate.cadjson");
+```
+
+`+`, `-`, and `&` return a new body. A face sample that misses the mesh, such as the center of a through-hole, throws with the face name. `Snapshot` writes front, right, top, and iso tiles. `CadScript.Run` accepts `--snapshot`.
+
 ## API
 
 | API | Purpose |
@@ -76,6 +105,7 @@ that same entity will see the move.
 | `CadQuery.Describe` / `Find` / `Bounds` | Compact document summaries |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
+| `Body` / `FaceRef` / `Sketch` | Named faces, face-local extrude, immutable booleans |
 
 ## Related / dogfood
 

@@ -13,36 +13,46 @@ public static class CadPreview
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var frame = BuildFrame(document, view, solidId);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
-        using var bitmap = new SKBitmap(frame.View.PixelWidth, frame.View.PixelHeight);
-        using var canvas = new SKCanvas(bitmap);
+        using var bitmap = Render(document, view, solidId);
+        SavePng(bitmap, path);
+    }
+
+    /// <summary>Front, right, top, and iso tiles in one PNG, aimed at the solid bounds center.</summary>
+    public static void WriteContactSheet(CadDocument document, string path, Guid? solidId = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        const int tileWidth = 400;
+        const int tileHeight = 300;
+        var aim = AimOf(document, solidId);
+        (string Label, float Orbit, float Elevation)[] views =
+        [
+            ("front", 180f, 0f),
+            ("right", 90f, 0f),
+            ("top", 0f, 89f),
+            ("iso", 45f, 45f),
+        ];
+
+        using var sheet = new SKBitmap(tileWidth * 2, tileHeight * 2);
+        using var canvas = new SKCanvas(sheet);
         canvas.Clear(new SKColor(236, 238, 242));
-        using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
-        using var stroke = new SKPaint
+        using var font = new SKFont(SKTypeface.Default, 18f);
+        using var label = new SKPaint { Color = new SKColor(40, 44, 52), IsAntialias = true };
+        for (var i = 0; i < views.Length; i++)
         {
-            IsAntialias = true,
-            Style = SKPaintStyle.Stroke,
-            Color = new SKColor(40, 44, 52),
-            StrokeWidth = 1f,
-        };
-        foreach (var tri in frame.Triangles)
-        {
-            using var builder = new SKPathBuilder();
-            builder.MoveTo(tri.A.X, tri.A.Y);
-            builder.LineTo(tri.B.X, tri.B.Y);
-            builder.LineTo(tri.C.X, tri.C.Y);
-            builder.Close();
-            using var path2d = builder.Detach();
-            fill.Color = tri.Color;
-            canvas.DrawPath(path2d, fill);
-            canvas.DrawPath(path2d, stroke);
+            var view = new CadView()
+                .Orbit(views[i].Orbit)
+                .Elevation(views[i].Elevation)
+                .AimAt(aim)
+                .Size(tileWidth, tileHeight);
+            using var tile = Render(document, view, solidId);
+            var x = (i % 2) * tileWidth;
+            var y = (i / 2) * tileHeight;
+            canvas.DrawBitmap(tile, x, y, new SKSamplingOptions(SKFilterMode.Linear));
+            canvas.DrawText(views[i].Label, x + 12f, y + 24f, SKTextAlign.Left, font, label);
         }
 
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 90);
-        using var stream = File.Create(path);
-        data.SaveTo(stream);
+        SavePng(sheet, path);
     }
 
     public static void WriteSvg(CadDocument document, string path, CadView? view = null, Guid? solidId = null)
@@ -76,6 +86,59 @@ public static class CadPreview
     {
         var view = new CadView();
         return camera is null ? view : camera(view) ?? view;
+    }
+
+    private static SKBitmap Render(CadDocument document, CadView? view, Guid? solidId)
+    {
+        var frame = BuildFrame(document, view, solidId);
+        var bitmap = new SKBitmap(frame.View.PixelWidth, frame.View.PixelHeight);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(new SKColor(236, 238, 242));
+        using var fill = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
+        using var stroke = new SKPaint
+        {
+            IsAntialias = true,
+            Style = SKPaintStyle.Stroke,
+            Color = new SKColor(40, 44, 52),
+            StrokeWidth = 1f,
+        };
+        foreach (var tri in frame.Triangles)
+        {
+            using var builder = new SKPathBuilder();
+            builder.MoveTo(tri.A.X, tri.A.Y);
+            builder.LineTo(tri.B.X, tri.B.Y);
+            builder.LineTo(tri.C.X, tri.C.Y);
+            builder.Close();
+            using var path2d = builder.Detach();
+            fill.Color = tri.Color;
+            canvas.DrawPath(path2d, fill);
+            canvas.DrawPath(path2d, stroke);
+        }
+
+        return bitmap;
+    }
+
+    private static void SavePng(SKBitmap bitmap, string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 90);
+        using var stream = File.Create(path);
+        data.SaveTo(stream);
+    }
+
+    private static Vector3 AimOf(CadDocument document, Guid? solidId)
+    {
+        if (solidId is { } id)
+        {
+            var entity = document.Entities.FirstOrDefault(e => e.Id == id);
+            if (entity is not null && CadSolidBounds.TryGet(document, entity, out var min, out var max))
+                return (min + max) * 0.5f;
+        }
+
+        if (!CadQuery.TryBounds(document, out var bounds))
+            throw new InvalidOperationException("Document has no bounds for preview.");
+        return bounds.Center;
     }
 
     private static PreviewFrame BuildFrame(CadDocument document, CadView? view, Guid? solidId)

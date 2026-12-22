@@ -22,6 +22,7 @@ internal static class CadKinds
     {
         CadBooleanOp.Union => "union",
         CadBooleanOp.Subtract => "subtract",
+        CadBooleanOp.Intersect => "intersect",
         _ => throw new ArgumentOutOfRangeException(nameof(op), op, null),
     };
 

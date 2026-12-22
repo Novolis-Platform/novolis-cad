@@ -1,0 +1,150 @@
+using System.Numerics;
+using Novolis.Cad.Query;
+using Novolis.Cad.Query.Bodies;
+using Novolis.Math.Geometry;
+
+namespace Novolis.Cad.Unit;
+
+public sealed class BodyTests
+{
+    [Test]
+    public async Task BoxFaces_UseNamedFrames()
+    {
+        var box = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        await Assert.That(box.Top.Normal).IsEqualTo(Vector3.UnitY);
+        await Assert.That(box.Top.Right).IsEqualTo(Vector3.UnitX);
+        await Assert.That(box.Top.Up).IsEqualTo(-Vector3.UnitZ);
+        await Assert.That(box.Top.Center.World.Y).IsEqualTo(0.005f).Within(1e-5f);
+        await Assert.That(box.Front.Normal).IsEqualTo(-Vector3.UnitZ);
+        await Assert.That(box.Front.Right).IsEqualTo(-Vector3.UnitX);
+        await Assert.That(box.Front.Up).IsEqualTo(Vector3.UnitY);
+        await Assert.That(box.Bottom.Corners.TL.World.X).IsEqualTo(-0.050f).Within(1e-5f);
+    }
+
+    [Test]
+    public async Task MountingPlate_BossHoleAndCornerHoles()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        var operandCount = plate.Document.Entities.Count;
+        plate += plate.Top.Extrude(Sketch.Rect(0.030f, 0.030f), amount: 0.020f);
+        plate -= plate.Top.Extrude(Sketch.Circle(diameter: 0.012f), through: true);
+
+        foreach (var corner in plate.Bottom.Corners)
+        {
+            var at = corner.Inset(dx: 0.008f, dy: 0.008f);
+            plate -= plate.Bottom.Extrude(Sketch.Circle(0.005f), through: true, at: at);
+        }
+
+        await Assert.That(operandCount).IsEqualTo(1);
+        var bounds = CadQuery.Bounds(plate.Document, plate.Name!);
+        await Assert.That(bounds.Max.Y).IsEqualTo(0.025f).Within(1e-4f);
+        await Assert.That(bounds.Min.Y).IsEqualTo(-0.005f).Within(1e-4f);
+
+        var mesh = CadStlWriter.Collect(plate.Document, plate.RootId);
+        await Assert.That(HitsAlongY(mesh, 0f, 0f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(mesh, 0.020f, 0f)).IsGreaterThan(0);
+        await Assert.That(HitsAlongY(mesh, 0.042f, 0.022f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(mesh, -0.042f, 0.022f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(mesh, 0.042f, -0.022f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(mesh, -0.042f, -0.022f)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task FaceCenter_MissesSolid_Throws()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        plate -= plate.Top.Extrude(Sketch.Circle(0.020f), through: true);
+        var threw = false;
+        try
+        {
+            plate.Top.Extrude(Sketch.Circle(0.004f), amount: 0.005f);
+        }
+        catch (InvalidOperationException ex)
+        {
+            threw = ex.Message.Contains("top", StringComparison.OrdinalIgnoreCase);
+        }
+
+        await Assert.That(threw).IsTrue();
+    }
+
+    [Test]
+    public async Task Union_LeavesOperandDocumentsUnchanged()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        var boss = plate.Top.Extrude(Sketch.Rect(0.030f, 0.030f), amount: 0.020f);
+        var before = plate.Document.Entities.Count;
+        var fused = plate + boss;
+        await Assert.That(plate.Document.Entities.Count).IsEqualTo(before);
+        await Assert.That(boss.Document.Entities.Count).IsEqualTo(1);
+        await Assert.That(fused.Document.Entities.Count).IsGreaterThan(before);
+    }
+
+    [Test]
+    public async Task Snapshot_IsWiderThanOneTile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "novolis-body-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var plate = Body.Box(0.040f, 0.020f, 0.010f, "plate");
+            var png = Path.Combine(dir, "plate.png");
+            plate.Snapshot(png);
+            await Assert.That(File.Exists(png)).IsTrue();
+            await Assert.That(PngWidth(png)).IsGreaterThan(400);
+
+            var cad = Path.Combine(dir, "plate.cadjson");
+            var sheet = Path.Combine(dir, "script.png");
+            var code = CadScript.Run(
+                ["--out", cad, "--snapshot", sheet],
+                () => CadModel.Workplane(CadPlane.Xz).Box(0.040f, 0.010f, 0.020f).Model);
+            await Assert.That(code).IsEqualTo(0);
+            await Assert.That(PngWidth(sheet)).IsGreaterThan(400);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static int PngWidth(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        return (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+    }
+
+    private static int HitsAlongY(EditableMesh mesh, float x, float z)
+    {
+        var hits = 0;
+        var origin = new Vector3(x, 1f, z);
+        var dir = -Vector3.UnitY;
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            if (RayHits(origin, dir, mesh.Vertices[mesh.Indices[i]], mesh.Vertices[mesh.Indices[i + 1]], mesh.Vertices[mesh.Indices[i + 2]]))
+                hits++;
+        }
+
+        return hits;
+    }
+
+    private static bool RayHits(Vector3 origin, Vector3 dir, Vector3 a, Vector3 b, Vector3 c)
+    {
+        const float eps = 1e-7f;
+        var e1 = b - a;
+        var e2 = c - a;
+        var p = Vector3.Cross(dir, e2);
+        var det = Vector3.Dot(e1, p);
+        if (MathF.Abs(det) < eps)
+            return false;
+        var inv = 1f / det;
+        var tvec = origin - a;
+        var u = Vector3.Dot(tvec, p) * inv;
+        if (u < 0f || u > 1f)
+            return false;
+        var q = Vector3.Cross(tvec, e1);
+        var v = Vector3.Dot(dir, q) * inv;
+        if (v < 0f || u + v > 1f)
+            return false;
+        var t = Vector3.Dot(e2, q) * inv;
+        return t > eps;
+    }
+}
