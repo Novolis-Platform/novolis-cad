@@ -15,19 +15,24 @@ public static class CadMeshCsg
     {
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
+        EditableMesh result;
         if (TryGetConvexPlanes(left, out var leftPlanes) && TryGetConvexPlanes(right, out var rightPlanes))
-            return ApplyConvex(left, leftPlanes, right, rightPlanes, kind);
-
-        var edge = TargetEdge(left, right);
-        var a = SubdivideNear(left, Bounds(right), edge);
-        var b = kind == MeshBooleanKind.Difference ? right : SubdivideNear(right, Bounds(left), edge);
-        return kind switch
+            result = ApplyConvex(left, leftPlanes, right, rightPlanes, kind);
+        else
         {
-            MeshBooleanKind.Union => Union(a, b),
-            MeshBooleanKind.Difference => Difference(a, b),
-            MeshBooleanKind.Intersection => Intersection(a, b),
-            _ => a.Clone(),
-        };
+            var edge = TargetEdge(left, right);
+            var a = SubdivideNear(left, Bounds(right), edge);
+            var b = kind == MeshBooleanKind.Difference ? right : SubdivideNear(right, Bounds(left), edge);
+            result = kind switch
+            {
+                MeshBooleanKind.Union => Union(a, b),
+                MeshBooleanKind.Difference => Difference(a, b),
+                MeshBooleanKind.Intersection => Intersection(a, b),
+                _ => a.Clone(),
+            };
+        }
+
+        return MeshWeld.Apply(result, new WeldOptions(1e-5f));
     }
 
     private static EditableMesh ApplyConvex(
@@ -385,201 +390,123 @@ public static class CadMeshCsg
         if (outer.Length < 3)
             return false;
         outer = Orient(outer, outward);
-        if (IsRound(outer) && IsRound(inner))
-            return EmitFrame(dest, outer, inner, outward);
-        return TryCollar(dest, outer, inner, outward) || EmitSpokes(dest, outer, inner, outward);
+        inner = Orient(inner, -outward);
+        return BridgeHole(dest, outer, inner, outward);
     }
 
-    private static bool TryCollar(EditableMesh dest, Vector3[] outer, Vector3[] inner, Vector3 outward)
+    private static bool BridgeHole(EditableMesh dest, Vector3[] outer, Vector3[] inner, Vector3 outward)
     {
-        if (inner.Length < 16 || inner.Length % 8 != 0)
-            return false;
-        var origin = Vector3.Zero;
-        foreach (var point in inner)
-            origin += point;
-        origin /= inner.Length;
-        var hole = 0f;
-        foreach (var point in inner)
-            hole = MathF.Max(hole, (point - origin).Length());
-        var room = Clearance(origin, outer);
-        var radius = MathF.Min(hole * 2.5f, room * 0.55f);
-        if (radius < hole * 1.35f)
+        if (outer.Length < 3 || inner.Length < 3)
             return false;
 
-        const int sectors = 8;
-        var step = inner.Length / sectors;
-        var collar = new Vector3[sectors];
-        for (var sector = 0; sector < sectors; sector++)
-        {
-            var dir = inner[sector * step] - origin;
-            if (dir.LengthSquared() < 1e-12f)
-                return false;
-            collar[sector] = origin + Vector3.Normalize(dir) * radius;
-        }
-
-        for (var sector = 0; sector < sectors; sector++)
-        {
-            if (!TryRayExit(origin, collar[sector], outer, outward, out _, out _))
-                return false;
-        }
-
-        for (var sector = 0; sector < sectors; sector++)
-        {
-            var start = sector * step;
-            for (var j = 0; j < step; j++)
-            {
-                var a = inner[(start + j) % inner.Length];
-                var b = inner[(start + j + 1) % inner.Length];
-                AddOriented(dest, a, b, collar[sector], outward);
-            }
-
-            var end = ((sector + 1) % sectors) * step;
-            AddOriented(dest, inner[end], collar[(sector + 1) % sectors], collar[sector], outward);
-        }
-
-        return EmitFrame(dest, outer, collar, outward);
-    }
-
-    private static bool EmitFrame(EditableMesh dest, Vector3[] outer, Vector3[] inner, Vector3 outward)
-    {
-        var origin = Vector3.Zero;
-        foreach (var point in inner)
-            origin += point;
-        origin /= inner.Length;
-        var buckets = new List<int>[outer.Length];
-        for (var edge = 0; edge < outer.Length; edge++)
-            buckets[edge] = [];
-        for (var i = 0; i < inner.Length; i++)
-        {
-            if (!TryRayExit(origin, inner[i], outer, outward, out _, out var edge))
-                return false;
-            buckets[edge].Add(i);
-        }
-
-        for (var edge = 0; edge < outer.Length; edge++)
-        {
-            var chain = new List<Vector3> { outer[edge] };
-            foreach (var index in buckets[edge])
-                chain.Add(inner[index]);
-            chain.Add(outer[(edge + 1) % outer.Length]);
-            var poly = Dedupe(chain);
-            for (var k = 1; k < poly.Length - 1; k++)
-                AddOriented(dest, poly[0], poly[k], poly[k + 1], outward);
-            var next = (edge + 1) % outer.Length;
-            if (buckets[edge].Count == 0)
-            {
-                var nearest = Nearest(inner, (outer[edge] + outer[next]) * 0.5f);
-                AddOriented(dest, outer[edge], outer[next], inner[nearest], outward);
-            }
-            else if (buckets[next].Count > 0)
-            {
-                AddOriented(
-                    dest,
-                    inner[buckets[edge][^1]],
-                    outer[next],
-                    inner[buckets[next][0]],
-                    outward);
-            }
-        }
-
-        return true;
-    }
-
-    private static float Clearance(Vector3 origin, Vector3[] loop)
-    {
+        var outerIndex = 0;
+        var innerIndex = 0;
         var best = float.MaxValue;
-        for (var i = 0; i < loop.Length; i++)
+        for (var i = 0; i < outer.Length; i++)
         {
-            var a = loop[i];
-            var edge = loop[(i + 1) % loop.Length] - a;
-            var length = edge.LengthSquared();
-            if (length < 1e-12f)
-                continue;
-            var t = Vector3.Dot(origin - a, edge) / length;
-            if (t < 0f)
-                t = 0f;
-            else if (t > 1f)
-                t = 1f;
-            var distance = (origin - (a + edge * t)).Length();
-            if (distance < best)
-                best = distance;
+            for (var j = 0; j < inner.Length; j++)
+            {
+                var distance = (outer[i] - inner[j]).LengthSquared();
+                if (distance < best)
+                {
+                    best = distance;
+                    outerIndex = i;
+                    innerIndex = j;
+                }
+            }
         }
 
-        return best;
+        var loop = new List<Vector3>(outer.Length + inner.Length + 2);
+        for (var k = 0; k <= outer.Length; k++)
+            loop.Add(outer[(outerIndex + k) % outer.Length]);
+        for (var k = 0; k <= inner.Length; k++)
+            loop.Add(inner[(innerIndex + k) % inner.Length]);
+
+        return EarClip(dest, loop, outward);
     }
 
-    private static bool EmitSpokes(EditableMesh dest, Vector3[] outer, Vector3[] inner, Vector3 outward)
+    private static bool EarClip(EditableMesh dest, List<Vector3> loop, Vector3 outward)
     {
-        var origin = Vector3.Zero;
-        foreach (var point in inner)
-            origin += point;
-        origin /= inner.Length;
-        var hits = new Vector3[inner.Length];
-        var edges = new int[inner.Length];
-        for (var i = 0; i < inner.Length; i++)
+        var remaining = new List<int>(loop.Count);
+        for (var i = 0; i < loop.Count; i++)
+            remaining.Add(i);
+
+        var guard = 0;
+        while (remaining.Count > 3 && guard++ < loop.Count * loop.Count)
         {
-            if (!TryRayExit(origin, inner[i], outer, outward, out hits[i], out edges[i]))
+            var clipped = false;
+            for (var i = 0; i < remaining.Count; i++)
+            {
+                var prev = remaining[(i - 1 + remaining.Count) % remaining.Count];
+                var curr = remaining[i];
+                var next = remaining[(i + 1) % remaining.Count];
+                if (!IsEar(loop, remaining, prev, curr, next, outward))
+                    continue;
+                AddOriented(dest, loop[prev], loop[curr], loop[next], outward);
+                remaining.RemoveAt(i);
+                clipped = true;
+                break;
+            }
+
+            if (!clipped)
                 return false;
         }
 
-        for (var i = 0; i < inner.Length; i++)
-        {
-            var next = (i + 1) % inner.Length;
-            var chain = new List<Vector3> { hits[i] };
-            var corner = (edges[i] + 1) % outer.Length;
-            var stop = (edges[next] + 1) % outer.Length;
-            var guard = 0;
-            while (corner != stop && guard++ <= outer.Length)
-            {
-                chain.Add(outer[corner]);
-                corner = (corner + 1) % outer.Length;
-            }
+        if (remaining.Count != 3)
+            return false;
+        AddOriented(dest, loop[remaining[0]], loop[remaining[1]], loop[remaining[2]], outward);
+        return true;
+    }
 
-            chain.Add(hits[next]);
-            var ring = Dedupe(chain);
-            for (var k = 0; k < ring.Length - 1; k++)
-                AddOriented(dest, inner[i], ring[k], ring[k + 1], outward);
-            AddOriented(dest, inner[i], ring[^1], inner[next], outward);
+    private static bool IsEar(
+        List<Vector3> loop,
+        List<int> remaining,
+        int prev,
+        int curr,
+        int next,
+        Vector3 outward)
+    {
+        var a = loop[prev];
+        var b = loop[curr];
+        var c = loop[next];
+        if (Vector3.Dot(Vector3.Cross(b - a, c - a), outward) <= 1e-12f)
+            return false;
+
+        foreach (var index in remaining)
+        {
+            if (index == prev || index == curr || index == next)
+                continue;
+            if (PointInTriangle(loop[index], a, b, c, outward))
+                return false;
         }
 
         return true;
     }
 
-    private static bool IsRound(Vector3[] loop)
+    private static bool PointInTriangle(Vector3 point, Vector3 a, Vector3 b, Vector3 c, Vector3 outward)
     {
-        if (loop.Length < 8)
+        var u = Perp(outward);
+        var v = Vector3.Cross(outward, u);
+        Vector2 Flat(Vector3 p) => new(Vector3.Dot(p, u), Vector3.Dot(p, v));
+        var p = Flat(point);
+        var pa = Flat(a);
+        var pb = Flat(b);
+        var pc = Flat(c);
+        var v0 = pc - pa;
+        var v1 = pb - pa;
+        var v2 = p - pa;
+        var dot00 = Vector2.Dot(v0, v0);
+        var dot01 = Vector2.Dot(v0, v1);
+        var dot02 = Vector2.Dot(v0, v2);
+        var dot11 = Vector2.Dot(v1, v1);
+        var dot12 = Vector2.Dot(v1, v2);
+        var denom = dot00 * dot11 - dot01 * dot01;
+        if (MathF.Abs(denom) < 1e-20f)
             return false;
-        var origin = Vector3.Zero;
-        foreach (var point in loop)
-            origin += point;
-        origin /= loop.Length;
-        var min = float.MaxValue;
-        var max = 0f;
-        foreach (var point in loop)
-        {
-            var distance = (point - origin).Length();
-            min = MathF.Min(min, distance);
-            max = MathF.Max(max, distance);
-        }
-
-        return min > 1e-6f && max / min < 1.2f;
-    }
-
-    private static int Nearest(Vector3[] loop, Vector3 point)
-    {
-        var best = 0;
-        var bestDistance = float.MaxValue;
-        for (var i = 0; i < loop.Length; i++)
-        {
-            var distance = (loop[i] - point).LengthSquared();
-            if (distance < bestDistance)
-            {
-                best = i;
-                bestDistance = distance;
-            }
-        }
-
-        return best;
+        var inv = 1f / denom;
+        var uu = (dot11 * dot02 - dot01 * dot12) * inv;
+        var vv = (dot00 * dot12 - dot01 * dot02) * inv;
+        return uu > 1e-5f && vv > 1e-5f && uu + vv < 1f - 1e-5f;
     }
 
     private static Vector3[] Orient(Vector3[] loop, Vector3 outward)
@@ -592,45 +519,6 @@ public static class CadMeshCsg
         var reversed = (Vector3[])loop.Clone();
         Array.Reverse(reversed);
         return reversed;
-    }
-
-    private static bool TryRayExit(Vector3 origin, Vector3 through, Vector3[] outer, Vector3 normal, out Vector3 hit, out int edge)
-    {
-        var u = Perp(normal);
-        var v = Vector3.Cross(normal, u);
-        Vector2 Flat(Vector3 point) => new(Vector3.Dot(point - origin, u), Vector3.Dot(point - origin, v));
-        var direction = Flat(through);
-        hit = default;
-        edge = -1;
-        if (direction.LengthSquared() < 1e-12f)
-            return false;
-        var best = float.MaxValue;
-        for (var i = 0; i < outer.Length; i++)
-        {
-            if (!RayHits(direction, Flat(outer[i]), Flat(outer[(i + 1) % outer.Length]), out var t, out var along))
-                continue;
-            if (t <= 1e-3f || along < -1e-4f || along >= 1f - 1e-4f || t >= best)
-                continue;
-            best = t;
-            edge = i;
-            var weight = along < 0f ? 0f : along > 1f ? 1f : along;
-            hit = Vector3.Lerp(outer[i], outer[(i + 1) % outer.Length], weight);
-        }
-
-        return edge >= 0;
-    }
-
-    private static bool RayHits(Vector2 direction, Vector2 a, Vector2 b, out float t, out float along)
-    {
-        var edge = b - a;
-        var den = direction.X * edge.Y - direction.Y * edge.X;
-        t = 0f;
-        along = 0f;
-        if (MathF.Abs(den) < 1e-12f)
-            return false;
-        t = (a.X * edge.Y - a.Y * edge.X) / den;
-        along = (a.X * direction.Y - a.Y * direction.X) / den;
-        return true;
     }
 
     private static Vector3 Perp(Vector3 normal)

@@ -70,5 +70,6 @@ public sealed class GeometryValidationTests
         await Assert.That(report.Issues.Any(issue => issue.Code == "intersection")).IsFalse();
         await Assert.That(report.Issues.Any(issue => issue.Code == "missingCollider")).IsFalse();
         await Assert.That(report.Issues.Any(issue => issue.Code == "emptyVolume")).IsFalse();
+        await Assert.That(report.Issues.Any(issue => issue.Code == "openMesh")).IsFalse();
     }
 }

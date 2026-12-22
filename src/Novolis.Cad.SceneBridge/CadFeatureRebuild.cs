@@ -216,7 +216,17 @@ public static class CadFeatureRebuild
             meshes.TryGetValue(tid, out target);
         if (CadFeatureKinds.Normalize(end) is "throughall" && target is not null)
             height = Span(target, frame.Normal) + 4e-4f;
-        var prism = CadFeatureTessellator.Extrude(ring, CadFeatureKinds.IsCut(entity) ? -frame.Normal : frame.Normal, height, end);
+        IReadOnlyList<Vector3> profile = ring;
+        var direction = frame.Normal;
+        if (CadFeatureKinds.IsCut(entity))
+        {
+            const float overshoot = 2e-4f;
+            profile = ring.Select(p => p + frame.Normal * overshoot).ToList();
+            direction = -frame.Normal;
+            height += overshoot * 2f;
+        }
+
+        var prism = CadFeatureTessellator.Extrude(profile, direction, height, end);
         if (!CadFeatureKinds.IsCut(entity))
         {
             meshes[entity.Id] = prism;
