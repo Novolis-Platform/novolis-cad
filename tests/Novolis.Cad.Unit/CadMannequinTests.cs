@@ -68,7 +68,9 @@ public sealed class CadMannequinTests
         await Assert.That(joints.ContainsKey("rightKnee")).IsFalse();
         await Assert.That(joints["leftElbow"]).IsEqualTo(145f);
 
-        rig.Express("sit; leftHipPitch=200; neckYaw=-90");
+        rig.Sit()
+            .Joint(CadMannequinJoint.LeftHipPitch, 200f)
+            .NeckYaw(-90f);
         joints = rig.Entity.Joints!;
         await Assert.That(joints["leftHipPitch"]).IsEqualTo(120f);
         await Assert.That(joints["neckYaw"]).IsEqualTo(-70f);

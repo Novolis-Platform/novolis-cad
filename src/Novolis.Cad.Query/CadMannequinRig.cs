@@ -1,9 +1,8 @@
-using System.Globalization;
 using Novolis.Cad.Primitives;
 
 namespace Novolis.Cad.Query;
 
-/// <summary>Fluent rigging expression over one named CAD mannequin.</summary>
+/// <summary>Typed rig over one named CAD mannequin.</summary>
 public sealed class CadMannequinRig
 {
     private readonly CadSession _session;
@@ -54,6 +53,9 @@ public sealed class CadMannequinRig
         return Joint(CadMannequinJointNames.HipRoll(side), rollDegrees);
     }
 
+    public CadMannequinRig HipPitch(CadMannequinSide side, float degrees) =>
+        Joint(CadMannequinJointNames.HipPitch(side), degrees);
+
     public CadMannequinRig Shoulder(
         CadMannequinSide side,
         float pitchDegrees,
@@ -72,6 +74,12 @@ public sealed class CadMannequinRig
         return Joint(CadMannequinJoint.NeckYaw, yawDegrees);
     }
 
+    public CadMannequinRig NeckPitch(float degrees) =>
+        Joint(CadMannequinJoint.NeckPitch, degrees);
+
+    public CadMannequinRig NeckYaw(float degrees) =>
+        Joint(CadMannequinJoint.NeckYaw, degrees);
+
     public CadMannequinRig Part(CadMannequinPart part, float degrees) => part switch
     {
         CadMannequinPart.LeftShin => Knee(CadMannequinSide.Left, degrees),
@@ -80,13 +88,13 @@ public sealed class CadMannequinRig
         CadMannequinPart.RightForearm => Elbow(CadMannequinSide.Right, degrees),
         CadMannequinPart.LeftFoot => Ankle(CadMannequinSide.Left, degrees),
         CadMannequinPart.RightFoot => Ankle(CadMannequinSide.Right, degrees),
-        CadMannequinPart.LeftThigh => Hip(CadMannequinSide.Left, degrees),
-        CadMannequinPart.RightThigh => Hip(CadMannequinSide.Right, degrees),
+        CadMannequinPart.LeftThigh => HipPitch(CadMannequinSide.Left, degrees),
+        CadMannequinPart.RightThigh => HipPitch(CadMannequinSide.Right, degrees),
         CadMannequinPart.LeftUpperArm => Shoulder(CadMannequinSide.Left, degrees),
         CadMannequinPart.RightUpperArm => Shoulder(CadMannequinSide.Right, degrees),
         CadMannequinPart.Spine => Spine(degrees),
-        CadMannequinPart.Neck or CadMannequinPart.Head => Neck(degrees),
-        _ => this,
+        CadMannequinPart.Neck or CadMannequinPart.Head => NeckPitch(degrees),
+        _ => throw new ArgumentOutOfRangeException(nameof(part), part, "That body part has no single pose angle."),
     };
 
     public CadMannequinRig Joint(CadMannequinJoint joint, float degrees)
@@ -107,37 +115,6 @@ public sealed class CadMannequinRig
     {
         CadMannequinAuthoring.SetHeight(Entity, meters);
         Touch();
-        return this;
-    }
-
-    /// <summary>
-    /// Apply a compact rigging expression such as <c>sit; leftKnee=95; rightElbow=40</c>.
-    /// Pose names reset to the preset, then joint assignments clamp to human limits.
-    /// </summary>
-    public CadMannequinRig Express(string expression)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(expression);
-        foreach (var raw in expression.Split([';', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-        {
-            var token = raw.Trim();
-            if (CadMannequinPoseNames.TryParse(token, out var pose))
-            {
-                Pose(pose);
-                continue;
-            }
-
-            var eq = token.IndexOf('=');
-            if (eq <= 0)
-                throw new ArgumentException($"Unknown mannequin expression '{token}'.");
-            var key = token[..eq].Trim();
-            var valueText = token[(eq + 1)..].Trim();
-            if (!float.TryParse(valueText, NumberStyles.Float, CultureInfo.InvariantCulture, out var degrees))
-                throw new ArgumentException($"Joint '{key}' needs a numeric angle.");
-            if (!CadMannequinJointNames.TryParse(key, out var joint))
-                throw new ArgumentException($"Unknown mannequin joint '{key}'.");
-            Joint(joint, degrees);
-        }
-
         return this;
     }
 

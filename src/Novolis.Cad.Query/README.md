@@ -85,11 +85,12 @@ var session = CadSession.Create("crew");
 session.Mannequin("Pilot")
     .Sit()
     .Knee(CadMannequinSide.Left, 95f)
-    .Express("rightElbow=40; neckYaw=-15");
+    .Elbow(CadMannequinSide.Right, 40f)
+    .NeckYaw(-15f);
 session.Save("crew.cadjson");
 ```
 
-The figure is a non-solid 1.80 m reference. Pose presets are `Stand`, `Sit`, `Crouch`, and `Reach`. Joint writes snap to the nearest human extreme.
+The figure is a non-solid 1.80 m reference. Pose presets are `CadMannequinPose.Stand`, `Sit`, `Crouch`, and `Reach`. Joint writes use `CadMannequinSide`, `CadMannequinPart`, and `CadMannequinJoint`, and snap to the nearest human extreme.
 
 ## Named faces
 
@@ -132,7 +133,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
 | `CadSession` | Open an existing `.cadjson`, edit named solids, import/export STL, OBJ, and STEP, save |
-| `CadSession.Mannequin` / `Rig` / `Pose` | Insert a painter figure; pose enums, body-part rigging, and clamped joint expressions |
+| `CadSession.Mannequin` / `Rig` / `Pose` | Insert a painter figure; typed pose, body-part, and joint enums with human clamps |
 | `Body` / `FaceRef` / `Sketch` | Named faces, face-local extrude, immutable booleans |
 
 ## Related / dogfood

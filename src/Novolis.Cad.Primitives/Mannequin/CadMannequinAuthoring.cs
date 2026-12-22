@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 
 namespace Novolis.Cad.Primitives;
@@ -76,6 +77,34 @@ public static class CadMannequinAuthoring
 
     public static void SetHeight(CadEntity entity, float heightMeters) =>
         entity.Height = System.Math.Clamp(heightMeters, CadMannequin.MinHeightMeters, CadMannequin.MaxHeightMeters);
+
+    /// <summary>
+    /// Apply CLI or agent text such as <c>sit; leftKnee=95</c>.
+    /// Query code should use <see cref="CadMannequinPose"/> and <see cref="CadMannequinJoint"/> instead.
+    /// </summary>
+    public static void ApplyText(CadEntity entity, string text)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        foreach (var raw in text.Split([';', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (CadMannequinPoseNames.TryParse(raw, out var pose))
+            {
+                ApplyPose(entity, pose);
+                continue;
+            }
+
+            var eq = raw.IndexOf('=');
+            if (eq <= 0)
+                throw new ArgumentException($"Unknown mannequin assignment '{raw}'.");
+            var key = raw[..eq].Trim();
+            if (!CadMannequinJointNames.TryParse(key, out var joint))
+                throw new ArgumentException($"Unknown mannequin joint '{key}'.");
+            if (!float.TryParse(raw[(eq + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var degrees))
+                throw new ArgumentException($"Joint '{key}' needs a numeric angle.");
+            SetJoint(entity, joint, degrees);
+        }
+    }
 
     private static string NextName(CadDocument document, string prefix)
     {
