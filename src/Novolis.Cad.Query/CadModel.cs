@@ -58,6 +58,9 @@ public sealed class CadModel
     public void ExportBom(string path, CadClassificationFilter? classification = null) =>
         Novolis.Cad.Evaluation.CadMassProperties.WriteBom(CadQuery.Bom(Document, classification), path);
 
+    public Novolis.Cad.Evaluation.CadValidationReport Validate(CadClassificationFilter? classification = null) =>
+        CadQuery.Validate(Document, classification);
+
     public void ExportStl(string path) => CadStlWriter.Write(Document, path, CurrentSolidId);
 
     public void ExportObj(string path) => CadObjWriter.Write(Document, path, CurrentSolidId);

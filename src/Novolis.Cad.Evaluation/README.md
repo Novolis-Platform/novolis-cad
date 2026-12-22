@@ -23,5 +23,6 @@ dotnet add package Novolis.Cad.Evaluation
 | `EntityBounds.Compute` | World AABB center/radius for framing |
 | `CadMassProperties.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
 | `CadMassProperties.Bom` / `WriteBom` | Bill of materials as JSON or CSV |
+| `CadGeometryValidator.Validate` | Post-model collider health and pairwise intersection checks |
 
 Tessellation kernels live in `Novolis.Cad.SceneBridge.Tessellation`.

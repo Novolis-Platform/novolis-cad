@@ -81,6 +81,11 @@ public static class CadQuery
         CadClassificationFilter? classification = null) =>
         Novolis.Cad.Evaluation.CadMassProperties.Bom(document, classification);
 
+    public static Novolis.Cad.Evaluation.CadValidationReport Validate(
+        CadDocument document,
+        CadClassificationFilter? classification = null) =>
+        Novolis.Cad.Evaluation.CadGeometryValidator.Validate(document, classification);
+
     public static CadQueryBounds Bounds(CadDocument document, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(document);

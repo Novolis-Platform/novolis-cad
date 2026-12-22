@@ -260,6 +260,9 @@ public sealed class CadSession
     public void ExportBom(string path, CadClassificationFilter? classification = null) =>
         Novolis.Cad.Evaluation.CadMassProperties.WriteBom(CadQuery.Bom(Document, classification), path);
 
+    public Novolis.Cad.Evaluation.CadValidationReport Validate(CadClassificationFilter? classification = null) =>
+        CadQuery.Validate(Document, classification);
+
     private static IEnumerable<string> FaceNames(Body body)
     {
         foreach (var face in body.FaceTable)

@@ -38,6 +38,7 @@ session.Save(@"D:\parts\plate.cadjson");
 | `CadSession.Measure` / `CadQuery.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
 | `CadSession.ExportBom` / `CadQuery.Bom` | Bill of materials as JSON or CSV |
 | `CadSession.Material` | Named material for density (`steel`, `aluminum`, `oak`, …) |
+| `CadSession.Validate` / `CadQuery.Validate` | Post-model collider checks: mesh health, volume, and pairwise intersections |
 
 `Body.Open(document, name)` reseeds named faces from the current bounds. Features that need `end` or another stored extrude face should run before the first save, or the CLI should select `top` / `front` and the other bounds faces.
 
@@ -67,7 +68,8 @@ A typical loop:
 2. `describe --json` and `faces --json`
 3. One edit, or `apply`
 4. `export --png` and `draw`
-5. Repeat
+5. `validate` to catch intersecting or empty colliders
+6. Repeat
 
 Use a script when the first model is easier as code, or when the same generator must run again from parameters. Use CLI commands for later adjustments.
 

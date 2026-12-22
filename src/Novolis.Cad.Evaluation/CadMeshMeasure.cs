@@ -15,6 +15,15 @@ public static class CadMeshMeasure
         return (float)System.Math.Abs(volume / 6.0);
     }
 
+    public static float SignedVolume(EditableMesh mesh)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        double volume = 0;
+        foreach (var (a, b, c) in Triangles(mesh))
+            volume += Vector3.Dot(a, Vector3.Cross(b, c));
+        return (float)(volume / 6.0);
+    }
+
     public static float Area(EditableMesh mesh)
     {
         ArgumentNullException.ThrowIfNull(mesh);
