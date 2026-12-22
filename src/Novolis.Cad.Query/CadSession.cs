@@ -56,6 +56,33 @@ public sealed class CadSession
     internal static CadEntity RequireRoot(CadDocument document, string name) =>
         CadSolidCopy.RequireRoot(document, name);
 
+    public CadMannequinRig Mannequin(
+        string name,
+        CadMannequinPose pose = CadMannequinPose.Stand,
+        float height = CadMannequin.DefaultHeightMeters,
+        float x = 0f,
+        float y = 0f,
+        float z = 0f,
+        float yawDegrees = 0f)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (RootNames().Any(existing => string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"A root named '{name}' already exists.");
+        CadMannequinAuthoring.Add(Document, name, pose, height, new Vector3(x, y, z), yawDegrees);
+        Touch();
+        return new CadMannequinRig(this, name);
+    }
+
+    public CadMannequinRig Rig(string name)
+    {
+        CadMannequinAuthoring.Require(Document, name);
+        return new CadMannequinRig(this, name);
+    }
+
+    public CadMannequinRig Pose(string name, CadMannequinPose pose) => Rig(name).Pose(pose);
+
+    internal void TouchMannequin() => Touch();
+
     public string Add(Body body, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(body);

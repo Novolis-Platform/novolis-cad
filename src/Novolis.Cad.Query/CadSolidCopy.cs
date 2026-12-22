@@ -13,7 +13,7 @@ internal static class CadSolidCopy
     {
         var consumed = OperandIds(document);
         return document.Entities
-            .Where(entity => CadKinds.IsSolid(entity) && !consumed.Contains(entity.Id))
+            .Where(entity => (CadKinds.IsSolid(entity) || CadMannequin.Is(entity)) && !consumed.Contains(entity.Id))
             .ToList();
     }
 
@@ -32,6 +32,10 @@ internal static class CadSolidCopy
         if (roots.Count > 1)
             throw new InvalidOperationException($"More than one root solid is named '{name}'.");
 
+        var figure = matches.FirstOrDefault(CadMannequin.Is);
+        if (figure is not null)
+            return figure;
+
         var solid = matches.FirstOrDefault(CadKinds.IsSolid);
         if (solid is null)
             throw new InvalidOperationException($"Entity '{name}' is not a solid.");
@@ -49,6 +53,13 @@ internal static class CadSolidCopy
 
     public static void RemoveGraph(CadDocument document, Guid rootId)
     {
+        var entity = document.Entities.FirstOrDefault(item => item.Id == rootId);
+        if (entity is not null && CadMannequin.Is(entity))
+        {
+            document.Entities.Remove(entity);
+            return;
+        }
+
         var order = CadSolidGraph.RequireOrder(document, rootId);
         var ids = order.Select(node => node.Entity.Id).ToHashSet();
         document.Entities.RemoveAll(entity => ids.Contains(entity.Id));

@@ -45,6 +45,8 @@ public static class CadGeometryValidator
                 continue;
             if (entity.Kind.Equals("space", StringComparison.OrdinalIgnoreCase))
                 continue;
+            if (CadMannequin.Is(entity))
+                continue;
             if (classification is { IsEmpty: false }
                 && !CadClassificationQuery.Matches(document, entity, classification))
                 continue;

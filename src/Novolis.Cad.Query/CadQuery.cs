@@ -101,7 +101,7 @@ public static class CadQuery
         if (entity is null)
             throw new InvalidOperationException($"No entity named '{name}'.");
         if (!CadSolidBounds.TryGet(document, entity, out var emin, out var emax))
-            throw new InvalidOperationException($"Entity '{name}' has no solid bounds.");
+            throw new InvalidOperationException($"Entity '{name}' has no measurable bounds.");
         return new CadQueryBounds(emin, emax);
     }
 

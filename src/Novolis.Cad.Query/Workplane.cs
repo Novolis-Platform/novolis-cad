@@ -71,6 +71,20 @@ public sealed class Workplane
         return this;
     }
 
+    public Workplane Mannequin(
+        string? name = null,
+        CadMannequinPose pose = CadMannequinPose.Stand,
+        float height = CadMannequin.DefaultHeightMeters)
+    {
+        CadMannequinAuthoring.Add(
+            _model.Document,
+            name ?? _model.NextName("Mannequin"),
+            pose,
+            height,
+            _frame.Origin);
+        return this;
+    }
+
     public Workplane Rect(float w, float d)
     {
         if (w <= 0 || d <= 0)

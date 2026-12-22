@@ -20,6 +20,7 @@ internal static class CadVecWorldPoints
             "elevator" => ElevatorPoints(entity),
             "cylinder" or "cone" => CylinderConePoints(entity),
             "polyline" => PolylinePoints(entity),
+            "mannequin" => MannequinPoints(entity),
             _ => [],
         };
     }
@@ -184,6 +185,21 @@ internal static class CadVecWorldPoints
         var hy = entity.Height * 0.5f;
         yield return center + new Vector3(entity.Radius, hy, entity.Radius);
         yield return center - new Vector3(entity.Radius, hy, entity.Radius);
+    }
+
+    private static IEnumerable<Vector3> MannequinPoints(CadEntity entity)
+    {
+        var world = CadMannequinSolver.Solve(entity);
+        var height = CadMannequin.HeightOf(entity);
+        foreach (CadMannequinPart part in Enum.GetValues<CadMannequinPart>())
+        {
+            if (part == CadMannequinPart.Count)
+                continue;
+            var position = world.Position(part);
+            var radius = CadMannequinBind.Radius(part, height);
+            yield return position + new Vector3(radius);
+            yield return position - new Vector3(radius);
+        }
     }
 
     private static IEnumerable<Vector3> PolylinePoints(CadEntity entity)

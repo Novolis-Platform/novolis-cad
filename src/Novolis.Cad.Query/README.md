@@ -78,6 +78,19 @@ units and axes. External linked structures and sidecar merges are outside this A
 `Translate` mutates each reachable entity once per call. Another root referencing
 that same entity will see the move.
 
+## Mannequin
+
+```csharp
+var session = CadSession.Create("crew");
+session.Mannequin("Pilot")
+    .Sit()
+    .Knee(CadMannequinSide.Left, 95f)
+    .Express("rightElbow=40; neckYaw=-15");
+session.Save("crew.cadjson");
+```
+
+The figure is a non-solid 1.80 m reference. Pose presets are `Stand`, `Sit`, `Crouch`, and `Reach`. Joint writes snap to the nearest human extreme.
+
 ## Named faces
 
 Immutable bodies use meters and +Y up. A face frame is right-handed: right × up is the outward normal. `dx` is right and `dy` is up on that face.
@@ -119,6 +132,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
 | `CadSession` | Open an existing `.cadjson`, edit named solids, import/export STL, OBJ, and STEP, save |
+| `CadSession.Mannequin` / `Rig` / `Pose` | Insert a painter figure; pose enums, body-part rigging, and clamped joint expressions |
 | `Body` / `FaceRef` / `Sketch` | Named faces, face-local extrude, immutable booleans |
 
 ## Related / dogfood

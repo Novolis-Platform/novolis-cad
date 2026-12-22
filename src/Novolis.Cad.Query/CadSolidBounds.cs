@@ -9,6 +9,9 @@ internal static class CadSolidBounds
     {
         min = default;
         max = default;
+        if (CadMannequin.Is(entity))
+            return CadMannequinMesh.TryBounds(entity, out min, out max);
+
         if (!CadSolidGraph.TryOrder(document, entity.Id, out var order, out _))
             return false;
 
@@ -144,6 +147,12 @@ internal static class CadSolidBounds
             // The document envelope includes construction geometry and every operand.
             // No supported Boolean can enlarge it beyond those operands.
             if (TryPrimitive(entity, out var emin, out var emax))
+            {
+                min = Vector3.Min(min, emin);
+                max = Vector3.Max(max, emax);
+                any = true;
+            }
+            else if (CadMannequinMesh.TryBounds(entity, out emin, out emax))
             {
                 min = Vector3.Min(min, emin);
                 max = Vector3.Max(max, emax);

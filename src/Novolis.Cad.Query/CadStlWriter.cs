@@ -15,7 +15,7 @@ public static class CadStlWriter
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var mesh = Collect(document, solidId, classification);
+        var mesh = Collect(document, solidId, classification, includeReferences: IncludesNamedMannequin(document, solidId));
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
@@ -25,15 +25,17 @@ public static class CadStlWriter
     internal static List<(EditableMesh Mesh, float[]? Color)> CollectParts(
         CadDocument document,
         Guid? solidId = null,
-        CadClassificationFilter? classification = null) =>
-        CollectNamedParts(document, solidId, classification)
+        CadClassificationFilter? classification = null,
+        bool includeReferences = true) =>
+        CollectNamedParts(document, solidId, classification, includeReferences)
             .Select(part => (part.Mesh, part.Color))
             .ToList();
 
     internal static List<(string Name, EditableMesh Mesh, float[]? Color)> CollectNamedParts(
         CadDocument document,
         Guid? solidId = null,
-        CadClassificationFilter? classification = null)
+        CadClassificationFilter? classification = null,
+        bool includeReferences = true)
     {
         var evaluator = new CadModelEvaluator();
         var cache = evaluator.Evaluate(document);
@@ -57,6 +59,8 @@ public static class CadStlWriter
         foreach (var entity in document.Entities)
         {
             if (consumed.Contains(entity.Id))
+                continue;
+            if (!includeReferences && CadMannequin.Is(entity))
                 continue;
             if (classification is { IsEmpty: false }
                 && !CadClassificationQuery.Matches(document, entity, classification))
@@ -84,12 +88,21 @@ public static class CadStlWriter
     public static EditableMesh Collect(
         CadDocument document,
         Guid? solidId = null,
-        CadClassificationFilter? classification = null)
+        CadClassificationFilter? classification = null,
+        bool includeReferences = true)
     {
         EditableMesh? merged = null;
-        foreach (var (mesh, _) in CollectParts(document, solidId, classification))
+        foreach (var (mesh, _) in CollectParts(document, solidId, classification, includeReferences))
             merged = merged is null ? mesh.Clone() : Concat(merged, mesh);
         return merged ?? new EditableMesh();
+    }
+
+    internal static bool IncludesNamedMannequin(CadDocument document, Guid? solidId)
+    {
+        if (solidId is not { } id)
+            return false;
+        var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+        return entity is not null && CadMannequin.Is(entity);
     }
 
     private static HashSet<Guid> OperandIds(CadDocument document)

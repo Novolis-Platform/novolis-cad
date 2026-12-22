@@ -79,6 +79,8 @@ public static class CadMassProperties
             if (string.IsNullOrWhiteSpace(name)
                 && entity.Kind.Equals("space", StringComparison.OrdinalIgnoreCase))
                 continue;
+            if (CadMannequin.Is(entity))
+                continue;
             if (classification is { IsEmpty: false }
                 && !CadClassificationQuery.Matches(document, entity, classification))
                 continue;

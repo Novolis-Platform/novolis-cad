@@ -39,6 +39,8 @@ public sealed class CadPhysExporter
                 continue;
             if (entity.Kind.Equals("space", StringComparison.OrdinalIgnoreCase))
                 continue;
+            if (CadMannequin.Is(entity))
+                continue;
             if (TryAddPrimitive(phys, entity))
                 continue;
             var mesh = MeshOf(entity, cache);

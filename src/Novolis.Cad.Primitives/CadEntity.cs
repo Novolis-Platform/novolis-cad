@@ -181,6 +181,9 @@ public sealed class CadEntity
 
     public Dictionary<string, JsonElement>? Properties { get; set; }
 
+    /// <summary>Clamped mannequin joint angles in degrees, keyed by simplified joint names.</summary>
+    public Dictionary<string, float>? Joints { get; set; }
+
     [JsonIgnore]
     public bool IsSolid => Kind is "box" or "cylinder" or "sphere" or "cone" or "wedge"
         or "mesh" or "extrude" or "revolve" or "hole" or "fillet" or "chamfer";
@@ -220,6 +223,7 @@ public sealed class CadEntity
                 "hole" => $"{name} — hole Ø={Radius * 2:0.##} {Mode ?? "through"}",
                 "fillet" => $"{name} — fillet r={Radius:0.##}",
                 "chamfer" => $"{name} — chamfer d={Thickness:0.##}",
+                "mannequin" => $"{name} — mannequin {(Mode ?? "stand")} h={(Height > 0f ? Height : 1.8f):0.##}",
                 "dimension" => Value > 0f
                     ? $"{name} — dim {Value:0.###}"
                     : $"{name} — dimension",

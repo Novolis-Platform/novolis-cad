@@ -18,4 +18,5 @@ public enum CadEntityKind
     Hole,
     Fillet,
     Chamfer,
+    Mannequin,
 }

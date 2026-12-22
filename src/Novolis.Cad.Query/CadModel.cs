@@ -103,7 +103,10 @@ public sealed class CadModel
         do
         {
             name = $"{prefix}{++NameSeq}";
-        } while (_names.Contains(name));
+        } while (_names.Contains(name)
+                 || Document.Entities.Any(entity =>
+                     string.Equals(entity.Name, name, StringComparison.OrdinalIgnoreCase)));
+        _names.Add(name);
         return name;
     }
 

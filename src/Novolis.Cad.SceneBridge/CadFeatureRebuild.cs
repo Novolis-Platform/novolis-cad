@@ -18,7 +18,9 @@ public static class CadFeatureRebuild
             var kind = CadFeatureKinds.Normalize(entity.Kind);
             if (TryGenerator(entity, kind, document, byId, meshes))
                 continue;
-            var tess = CadSolidTessellator.TryTessellate(entity);
+            var tess = CadMannequin.Is(entity)
+                ? CadMannequinMesh.Tessellate(entity)
+                : CadSolidTessellator.TryTessellate(entity);
             if (tess is not null)
                 meshes[entity.Id] = tess;
         }

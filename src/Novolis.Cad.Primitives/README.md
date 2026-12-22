@@ -15,6 +15,7 @@ Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` document
 - Opening wall-split helper (`OpeningDerivation`)
 - Door assemblies (`CadDoors`, `CadLeaf`, `CadLeafSwing`, `CadLeafPose`): classic door, French door, bottom-hinged ramp, and single or double sliders
 - Elevator travel (`CadElevators`, `CadTravel`): car position as a percent of limited stops
+- Painter mannequin (`CadMannequin*`): 1.80 m reference figure, pose enums, simplified body parts, and human joint limits
 - Phys mesh / collider DTOs (`CadPhysDocument`)
 
 Contextual companion **`CadBlueprint`** (walls / interiors / exteriors / openings + smart sheets) lives in [`Novolis.Cad.Blueprint`](../Novolis.Cad.Blueprint/README.md).

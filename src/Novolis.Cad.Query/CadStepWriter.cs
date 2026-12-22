@@ -20,7 +20,11 @@ public static class CadStepWriter
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var parts = CadStlWriter.CollectNamedParts(document, solidId, classification);
+        var parts = CadStlWriter.CollectNamedParts(
+            document,
+            solidId,
+            classification,
+            includeReferences: CadStlWriter.IncludesNamedMannequin(document, solidId));
         if (parts.Count == 0)
             throw new InvalidOperationException("Document has no drawable mesh.");
 
