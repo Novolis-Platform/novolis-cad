@@ -109,11 +109,11 @@ public static class CadSolidTessellator
                 var i0 = y * (slices + 1) + x;
                 var i1 = i0 + slices + 1;
                 inds.Add(i0);
-                inds.Add(i1);
-                inds.Add(i0 + 1);
                 inds.Add(i0 + 1);
                 inds.Add(i1);
+                inds.Add(i0 + 1);
                 inds.Add(i1 + 1);
+                inds.Add(i1);
             }
         }
 
@@ -125,7 +125,7 @@ public static class CadSolidTessellator
         var verts = new List<Vector3>();
         var inds = new List<int>();
         var hy = height * 0.5f;
-        for (var i = 0; i <= slices; i++)
+        for (var i = 0; i < slices; i++)
         {
             var a = i / (float)slices * MathF.PI * 2f;
             var x = MathF.Cos(a) * radius;
@@ -137,12 +137,13 @@ public static class CadSolidTessellator
         for (var i = 0; i < slices; i++)
         {
             var i0 = i * 2;
+            var i1 = ((i + 1) % slices) * 2;
             inds.Add(i0);
             inds.Add(i0 + 1);
-            inds.Add(i0 + 2);
-            inds.Add(i0 + 2);
+            inds.Add(i1);
+            inds.Add(i1);
             inds.Add(i0 + 1);
-            inds.Add(i0 + 3);
+            inds.Add(i1 + 1);
         }
 
         var bottomCenter = verts.Count;
@@ -152,12 +153,13 @@ public static class CadSolidTessellator
         for (var i = 0; i < slices; i++)
         {
             var i0 = i * 2;
+            var i1 = ((i + 1) % slices) * 2;
             inds.Add(bottomCenter);
-            inds.Add(i0 + 2);
             inds.Add(i0);
+            inds.Add(i1);
             inds.Add(topCenter);
+            inds.Add(i1 + 1);
             inds.Add(i0 + 1);
-            inds.Add(i0 + 3);
         }
 
         return new EditableMesh(verts, inds);
@@ -170,7 +172,7 @@ public static class CadSolidTessellator
         var hy = height * 0.5f;
         var apex = 0;
         verts.Add(new Vector3(0, hy, 0));
-        for (var i = 0; i <= slices; i++)
+        for (var i = 0; i < slices; i++)
         {
             var a = i / (float)slices * MathF.PI * 2f;
             verts.Add(new Vector3(MathF.Cos(a) * radius, -hy, MathF.Sin(a) * radius));
@@ -178,18 +180,22 @@ public static class CadSolidTessellator
 
         for (var i = 0; i < slices; i++)
         {
+            var current = i + 1;
+            var next = (i + 1) % slices + 1;
             inds.Add(apex);
-            inds.Add(i + 1);
-            inds.Add(i + 2);
+            inds.Add(next);
+            inds.Add(current);
         }
 
         var bottomCenter = verts.Count;
         verts.Add(new Vector3(0, -hy, 0));
         for (var i = 0; i < slices; i++)
         {
+            var current = i + 1;
+            var next = (i + 1) % slices + 1;
             inds.Add(bottomCenter);
-            inds.Add(i + 2);
-            inds.Add(i + 1);
+            inds.Add(current);
+            inds.Add(next);
         }
 
         return new EditableMesh(verts, inds);
@@ -208,11 +214,11 @@ public static class CadSolidTessellator
         };
         int[] inds =
         [
-            0, 2, 1, 0, 3, 2,
-            0, 1, 5, 0, 5, 4,
-            0, 4, 3,
-            1, 2, 5,
-            3, 4, 5, 3, 5, 2,
+            0, 1, 2, 0, 2, 3,
+            0, 5, 1, 0, 4, 5,
+            0, 3, 4,
+            1, 5, 2,
+            3, 5, 4, 3, 2, 5,
         ];
         return new EditableMesh(verts, inds);
     }

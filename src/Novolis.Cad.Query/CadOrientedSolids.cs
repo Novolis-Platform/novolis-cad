@@ -22,7 +22,7 @@ internal static class CadOrientedSolids
             };
         }
 
-        var mesh = CadSolidTessellator.Cylinder(radius, height, 32);
+        var mesh = CadSolidTessellator.Cylinder(radius, height, 24);
         mesh.Transform(RotationFromY(n) * Matrix4x4.CreateTranslation(center));
         return MeshEntity(name, mesh);
     }

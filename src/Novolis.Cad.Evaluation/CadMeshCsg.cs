@@ -39,6 +39,8 @@ public static class CadMeshCsg
     {
         if (kind == MeshBooleanKind.Difference)
             return CutSolid(left, leftPlanes, right);
+        if (kind == MeshBooleanKind.Union)
+            return FuseSolid(left, rightPlanes, right, leftPlanes);
 
         Classify(left, rightPlanes, out var leftOutside, out var leftInside);
         Classify(right, leftPlanes, out var rightOutside, out var rightInside);
@@ -111,14 +113,25 @@ public static class CadMeshCsg
             var hole = Section(cutterFaces, face.Plane);
             if (hole.Length >= 3 && Contains(face.Loop, hole, face.Plane.Normal) && EmitRing(result, face.Loop, hole, face.Plane.Normal))
                 continue;
-            if (hole.Length < 3)
+            if (hole.Length < 3 || face.Loop.Length < 3 || cutterPlanes.Count == 0)
             {
                 foreach (var triangle in face.Triangles)
                     EmitOriented(result, triangle, face.Plane.Normal);
                 continue;
             }
 
-            EmitClipped(result, face.Triangles, cutterPlanes);
+            var pending = new List<Vector3[]> { face.Loop };
+            var outside = new List<Vector3[]>();
+            foreach (var plane in cutterPlanes)
+            {
+                var next = new List<Vector3[]>();
+                foreach (var poly in pending)
+                    Peel(poly, plane, outside, next);
+                pending = next;
+            }
+
+            foreach (var poly in outside)
+                EmitOriented(result, poly, face.Plane.Normal);
         }
 
         foreach (var face in cutterFaces)
@@ -135,6 +148,43 @@ public static class CadMeshCsg
         }
 
         return result;
+    }
+
+    private static EditableMesh FuseSolid(
+        EditableMesh left,
+        List<CutPlane> leftKeptOutside,
+        EditableMesh right,
+        List<CutPlane> rightKeptOutside)
+    {
+        var result = new EditableMesh();
+        EmitExposed(result, PlanarFaces(left), leftKeptOutside);
+        EmitExposed(result, PlanarFaces(right), rightKeptOutside);
+        return result;
+    }
+
+    private static void EmitExposed(EditableMesh dest, List<PlanarFace> faces, List<CutPlane> otherPlanes)
+    {
+        foreach (var face in faces)
+        {
+            if (face.Loop.Length < 3)
+            {
+                EmitClipped(dest, face.Triangles, otherPlanes);
+                continue;
+            }
+
+            var pending = new List<Vector3[]> { face.Loop };
+            var outside = new List<Vector3[]>();
+            foreach (var plane in otherPlanes)
+            {
+                var next = new List<Vector3[]>();
+                foreach (var poly in pending)
+                    Peel(poly, plane, outside, next);
+                pending = next;
+            }
+
+            foreach (var poly in outside)
+                EmitOriented(dest, poly, face.Plane.Normal);
+        }
     }
 
     private sealed class PlanarFace
@@ -335,6 +385,8 @@ public static class CadMeshCsg
         if (outer.Length < 3)
             return false;
         outer = Orient(outer, outward);
+        if (IsRound(outer) && IsRound(inner))
+            return EmitFrame(dest, outer, inner, outward);
         return TryCollar(dest, outer, inner, outward) || EmitSpokes(dest, outer, inner, outward);
     }
 
@@ -414,7 +466,12 @@ public static class CadMeshCsg
             for (var k = 1; k < poly.Length - 1; k++)
                 AddOriented(dest, poly[0], poly[k], poly[k + 1], outward);
             var next = (edge + 1) % outer.Length;
-            if (buckets[edge].Count > 0 && buckets[next].Count > 0)
+            if (buckets[edge].Count == 0)
+            {
+                var nearest = Nearest(inner, (outer[edge] + outer[next]) * 0.5f);
+                AddOriented(dest, outer[edge], outer[next], inner[nearest], outward);
+            }
+            else if (buckets[next].Count > 0)
             {
                 AddOriented(
                     dest,
@@ -486,6 +543,43 @@ public static class CadMeshCsg
         }
 
         return true;
+    }
+
+    private static bool IsRound(Vector3[] loop)
+    {
+        if (loop.Length < 8)
+            return false;
+        var origin = Vector3.Zero;
+        foreach (var point in loop)
+            origin += point;
+        origin /= loop.Length;
+        var min = float.MaxValue;
+        var max = 0f;
+        foreach (var point in loop)
+        {
+            var distance = (point - origin).Length();
+            min = MathF.Min(min, distance);
+            max = MathF.Max(max, distance);
+        }
+
+        return min > 1e-6f && max / min < 1.2f;
+    }
+
+    private static int Nearest(Vector3[] loop, Vector3 point)
+    {
+        var best = 0;
+        var bestDistance = float.MaxValue;
+        for (var i = 0; i < loop.Length; i++)
+        {
+            var distance = (loop[i] - point).LengthSquared();
+            if (distance < bestDistance)
+            {
+                best = i;
+                bestDistance = distance;
+            }
+        }
+
+        return best;
     }
 
     private static Vector3[] Orient(Vector3[] loop, Vector3 outward)

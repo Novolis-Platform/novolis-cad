@@ -2,6 +2,7 @@ using System.Numerics;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.SceneBridge;
 using Novolis.Cad.SceneBridge.Tessellation;
+using Novolis.Math.Geometry;
 using Novolis.Modeling;
 
 namespace Novolis.Cad.Unit;
@@ -32,6 +33,29 @@ public sealed class CadSceneBridgeTests
         var cyl = CadSolidTessellator.Cylinder(0.5f, 2f, 24);
         await Assert.That(sphere.VertexCount).IsGreaterThan(10);
         await Assert.That(cyl.VertexCount).IsGreaterThan(10);
+        await AssertOutward(cyl);
+        await AssertOutward(sphere);
+        await AssertOutward(CadSolidTessellator.Cone(0.5f, 2f, 24));
+        await AssertOutward(CadSolidTessellator.Wedge(new Vector3(1f, 0.5f, 1f)));
+    }
+
+    private static async Task AssertOutward(EditableMesh mesh)
+    {
+        var interior = Vector3.Zero;
+        for (var v = 0; v < mesh.VertexCount; v++)
+            interior += mesh.Vertices[v];
+        interior /= mesh.VertexCount;
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            var a = mesh.Vertices[mesh.Indices[i]];
+            var b = mesh.Vertices[mesh.Indices[i + 1]];
+            var c = mesh.Vertices[mesh.Indices[i + 2]];
+            var normal = Vector3.Cross(b - a, c - a);
+            if (normal.LengthSquared() < 1e-8f)
+                continue;
+            var centroid = (a + b + c) / 3f;
+            await Assert.That(Vector3.Dot(normal, centroid - interior)).IsGreaterThan(0f);
+        }
     }
 
     [Test]
