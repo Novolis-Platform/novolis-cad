@@ -76,6 +76,6 @@ Use a script when the first model is easier as code, or when the same generator 
 
 - Mesh booleans are approximate. Prefer analytic primitives when the part can be built from them.
 - `draw` is an orthographic feature-edge sheet, not a hidden-line or section engine.
-- `blueprint` expects walls, spaces, and openings.
+- `blueprint` expects walls, spaces, and openings. A solids-only document fails with `BP070` and does not write an empty sheet.
 - STEP import reads tessellated and faceted solids. Analytic NURBS B-rep without loops or tessellation is rejected.
 - DXF export maps CAD +Y up to DXF +Z up, matching the DXF importer.

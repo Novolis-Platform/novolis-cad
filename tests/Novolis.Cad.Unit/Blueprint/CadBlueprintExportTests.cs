@@ -78,6 +78,30 @@ public sealed class CadBlueprintExportTests
     }
 
     [Test]
+    public async Task SolidsOnly_FailsWithoutEmptySheet()
+    {
+        var doc = new CadDocument { Name = "plate" };
+        doc.Entities.Add(new CadEntity
+        {
+            Kind = "box",
+            Name = "plate",
+            HalfExtents = [0.05f, 0.005f, 0.03f],
+        });
+
+        using var tmp = new TempDir();
+        var result = CadBlueprintExporter.Export(doc, new CadBlueprintExportOptions
+        {
+            OutputDirectory = tmp.Path,
+            FileStem = "plate",
+        });
+
+        await Assert.That(result.Ok).IsFalse();
+        await Assert.That(result.Errors.Any(e => e.Code == "BP070")).IsTrue();
+        await Assert.That(result.WrittenPaths).IsEmpty();
+        await Assert.That(Directory.EnumerateFiles(tmp.Path, "*", SearchOption.AllDirectories).Any()).IsFalse();
+    }
+
+    [Test]
     public async Task Invalid_DuplicateWallId_FailsWithoutWrite()
     {
         var bp = CadBlueprintProjector.FromCadDocument(MakeHouse(), CadBlueprintContexts.House);

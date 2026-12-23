@@ -156,7 +156,7 @@ internal static class CadBlueprintValidationRules
     internal static void ValidatePopulation(CadBlueprint blueprint, List<CadBlueprintDiagnostic> list)
     {
         if (blueprint.Walls.Count == 0 && blueprint.Spaces.Count == 0 && blueprint.Shells.Count == 0)
-            list.Add(CadBlueprintValidatorDiagnostics.Warn("BP070", "Blueprint has no walls, spaces, or shells.", null));
+            list.Add(CadBlueprintValidatorDiagnostics.Err("BP070", "Blueprint has no walls, spaces, or shells.", null));
     }
 
     internal static void ValidateSheets(CadBlueprint blueprint, List<CadBlueprintDiagnostic> list)
