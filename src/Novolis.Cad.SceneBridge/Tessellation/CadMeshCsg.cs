@@ -16,23 +16,20 @@ public static class CadMeshCsg
         ArgumentNullException.ThrowIfNull(left);
         ArgumentNullException.ThrowIfNull(right);
         EditableMesh result;
-        if (TryGetConvexPlanes(left, out var leftPlanes) && TryGetConvexPlanes(right, out var rightPlanes))
+        var leftConvex = TryGetConvexPlanes(left, out var leftPlanes);
+        var rightConvex = TryGetConvexPlanes(right, out var rightPlanes);
+        if (kind == MeshBooleanKind.Difference && rightConvex)
+            result = CutSolid(left, leftConvex ? leftPlanes : SupportingPlanes(left), right, leftConvex);
+        else if (leftConvex && rightConvex)
             result = ApplyConvex(left, leftPlanes, right, rightPlanes, kind);
+        else if (kind == MeshBooleanKind.Union && rightConvex)
+            result = UnionConvexTool(left, right, rightPlanes);
+        else if (kind == MeshBooleanKind.Union && leftConvex)
+            result = UnionConvexTool(right, left, leftPlanes);
         else
-        {
-            var edge = TargetEdge(left, right);
-            var a = SubdivideNear(left, Bounds(right), edge);
-            var b = kind == MeshBooleanKind.Difference ? right : SubdivideNear(right, Bounds(left), edge);
-            result = kind switch
-            {
-                MeshBooleanKind.Union => Union(a, b),
-                MeshBooleanKind.Difference => Difference(a, b),
-                MeshBooleanKind.Intersection => Intersection(a, b),
-                _ => a.Clone(),
-            };
-        }
+            result = ApplyRefined(left, right, kind);
 
-        return MeshWeld.Apply(result, new WeldOptions(1e-5f));
+        return MeshWeld.Apply(SplitCoplanarTJunctions(result), new WeldOptions(1e-5f));
     }
 
     private static EditableMesh ApplyConvex(
@@ -43,7 +40,7 @@ public static class CadMeshCsg
         MeshBooleanKind kind)
     {
         if (kind == MeshBooleanKind.Difference)
-            return CutSolid(left, leftPlanes, right);
+            return CutSolid(left, leftPlanes, right, targetConvex: true);
         if (kind == MeshBooleanKind.Union)
             return FuseSolid(left, rightPlanes, right, leftPlanes);
 
@@ -108,7 +105,7 @@ public static class CadMeshCsg
         return true;
     }
 
-    private static EditableMesh CutSolid(EditableMesh target, List<CutPlane> targetPlanes, EditableMesh cutter)
+    private static EditableMesh CutSolid(EditableMesh target, List<CutPlane> targetPlanes, EditableMesh cutter, bool targetConvex)
     {
         var result = new EditableMesh();
         var cutterFaces = PlanarFaces(cutter);
@@ -116,9 +113,13 @@ public static class CadMeshCsg
         foreach (var face in PlanarFaces(target))
         {
             var hole = Section(cutterFaces, face.Plane);
-            if (hole.Length >= 3 && Contains(face.Loop, hole, face.Plane.Normal) && EmitRing(result, face.Loop, hole, face.Plane.Normal))
+            var contained = hole.Length >= 3 && face.Loop.Length >= 3 && Contains(face.Loop, hole, face.Plane.Normal);
+            var overlap = OverlapsExisting(face.Holes, hole, face.Plane.Normal);
+            var emitted = contained && !overlap && EmitHoles(result, face.Loop, face.Holes, hole, face.Plane.Normal);
+            if (emitted)
                 continue;
-            if (hole.Length < 3 || face.Loop.Length < 3 || cutterPlanes.Count == 0)
+
+            if (hole.Length < 3 || face.Loop.Length < 3 || cutterPlanes.Count == 0 || face.Holes.Count > 0)
             {
                 foreach (var triangle in face.Triangles)
                     EmitOriented(result, triangle, face.Plane.Normal);
@@ -139,6 +140,7 @@ public static class CadMeshCsg
                 EmitOriented(result, poly, face.Plane.Normal);
         }
 
+        var targetFaces = targetConvex ? null : PlanarFaces(target);
         foreach (var face in cutterFaces)
         {
             var clipped = face.Loop;
@@ -149,7 +151,25 @@ public static class CadMeshCsg
                     break;
             }
 
-            EmitOriented(result, clipped, -face.Plane.Normal);
+            if (clipped.Length < 3)
+                continue;
+            if (targetConvex || targetFaces is null)
+            {
+                EmitOriented(result, clipped, -face.Plane.Normal);
+                continue;
+            }
+
+            foreach (var fragment in SplitByPlanes(clipped, targetFaces))
+            {
+                if (fragment.Length < 3)
+                    continue;
+                var centroid = Vector3.Zero;
+                foreach (var point in fragment)
+                    centroid += point;
+                centroid /= fragment.Length;
+                if (ContainsRobust(target, centroid))
+                    EmitOriented(result, fragment, -face.Plane.Normal);
+            }
         }
 
         return result;
@@ -161,19 +181,41 @@ public static class CadMeshCsg
         EditableMesh right,
         List<CutPlane> rightKeptOutside)
     {
+        var patches = new List<(Vector3[] Poly, Vector3 Normal)>();
+        CollectExposed(patches, PlanarFaces(left), leftKeptOutside);
+        CollectExposed(patches, PlanarFaces(right), rightKeptOutside);
+        var vertices = new List<Vector3>();
+        foreach (var patch in patches)
+            vertices.AddRange(patch.Poly);
+
         var result = new EditableMesh();
-        EmitExposed(result, PlanarFaces(left), leftKeptOutside);
-        EmitExposed(result, PlanarFaces(right), rightKeptOutside);
+        foreach (var patch in patches)
+        {
+            EmitOriented(result, InsertEdgeVertices(patch.Poly, vertices), patch.Normal);
+        }
+
         return result;
     }
 
-    private static void EmitExposed(EditableMesh dest, List<PlanarFace> faces, List<CutPlane> otherPlanes)
+    private static void CollectExposed(List<(Vector3[] Poly, Vector3 Normal)> patches, List<PlanarFace> faces, List<CutPlane> otherPlanes)
     {
         foreach (var face in faces)
         {
             if (face.Loop.Length < 3)
             {
-                EmitClipped(dest, face.Triangles, otherPlanes);
+                var clipped = new EditableMesh();
+                EmitClipped(clipped, face.Triangles, otherPlanes);
+                for (var i = 0; i < clipped.Indices.Count; i += 3)
+                {
+                    patches.Add((
+                        [
+                            clipped.Vertices[clipped.Indices[i]],
+                            clipped.Vertices[clipped.Indices[i + 1]],
+                            clipped.Vertices[clipped.Indices[i + 2]],
+                        ],
+                        face.Plane.Normal));
+                }
+
                 continue;
             }
 
@@ -188,15 +230,56 @@ public static class CadMeshCsg
             }
 
             foreach (var poly in outside)
-                EmitOriented(dest, poly, face.Plane.Normal);
+                patches.Add((poly, face.Plane.Normal));
         }
+    }
+
+    private static Vector3[] InsertEdgeVertices(Vector3[] poly, List<Vector3> vertices)
+    {
+        var loop = new List<Vector3>(poly.Length + 4);
+        for (var i = 0; i < poly.Length; i++)
+        {
+            var a = poly[i];
+            var b = poly[(i + 1) % poly.Length];
+            loop.Add(a);
+            var hits = new List<(float T, Vector3 Point)>();
+            foreach (var point in vertices)
+            {
+                if (!TryEdgeParameter(a, b, point, out var t))
+                    continue;
+                hits.Add((t, point));
+            }
+
+            foreach (var hit in hits.OrderBy(item => item.T))
+            {
+                if ((loop[^1] - hit.Point).LengthSquared() > 1e-12f)
+                    loop.Add(hit.Point);
+            }
+        }
+
+        return loop.Count >= 3 ? loop.ToArray() : poly;
+    }
+
+    private static bool TryEdgeParameter(Vector3 a, Vector3 b, Vector3 point, out float t)
+    {
+        t = 0f;
+        var ab = b - a;
+        var lengthSq = ab.LengthSquared();
+        if (lengthSq < 1e-12f)
+            return false;
+        t = Vector3.Dot(point - a, ab) / lengthSq;
+        if (t <= 1e-4f || t >= 1f - 1e-4f)
+            return false;
+        var projected = a + ab * t;
+        return (point - projected).LengthSquared() <= 1e-10f;
     }
 
     private sealed class PlanarFace
     {
-        public required CutPlane Plane { get; init; }
+        public required CutPlane Plane { get; set; }
         public List<Vector3[]> Triangles { get; } = [];
         public Vector3[] Loop { get; set; } = [];
+        public List<Vector3[]> Holes { get; } = [];
     }
 
     private readonly record struct Quant(long X, long Y, long Z)
@@ -209,10 +292,6 @@ public static class CadMeshCsg
 
     private static List<PlanarFace> PlanarFaces(EditableMesh mesh)
     {
-        var centroid = Vector3.Zero;
-        for (var i = 0; i < mesh.VertexCount; i++)
-            centroid += mesh.Vertices[i];
-        centroid /= MathF.Max(mesh.VertexCount, 1);
         var faces = new List<PlanarFace>();
         for (var i = 0; i < mesh.Indices.Count; i += 3)
         {
@@ -223,14 +302,8 @@ public static class CadMeshCsg
             if (normal.LengthSquared() < 1e-16f)
                 continue;
             normal = Vector3.Normalize(normal);
-            if (Vector3.Dot(normal, centroid - a) > 0f)
-            {
-                normal = -normal;
-                (b, c) = (c, b);
-            }
-
-            var plane = new CutPlane(normal, Vector3.Dot(normal, a));
-            var face = faces.Find(item => Vector3.Dot(item.Plane.Normal, normal) > 0.9999f && MathF.Abs(item.Plane.Offset - plane.Offset) <= PlaneEps);
+            var plane = CanonicalPlane(normal, a);
+            var face = faces.Find(item => Vector3.Dot(item.Plane.Normal, plane.Normal) > 0.9999f && MathF.Abs(item.Plane.Offset - plane.Offset) <= PlaneEps);
             if (face is null)
             {
                 face = new PlanarFace { Plane = plane };
@@ -241,11 +314,109 @@ public static class CadMeshCsg
         }
 
         foreach (var face in faces)
-            face.Loop = Boundary(face.Triangles) ?? [];
+        {
+            face.Plane = OutwardPlane(mesh, face);
+            var loops = AllLoops(face.Triangles);
+            if (loops.Count == 0)
+                continue;
+            for (var i = 0; i < loops.Count; i++)
+                loops[i] = StripCollinear(loops[i]);
+            var outer = 0;
+            var best = LoopArea(loops[0], face.Plane.Normal);
+            for (var i = 1; i < loops.Count; i++)
+            {
+                var area = LoopArea(loops[i], face.Plane.Normal);
+                if (area > best)
+                {
+                    best = area;
+                    outer = i;
+                }
+            }
+
+            face.Loop = loops[outer];
+            for (var i = 0; i < loops.Count; i++)
+            {
+                if (i != outer && loops[i].Length >= 3)
+                    face.Holes.Add(loops[i]);
+            }
+        }
+
         return faces;
     }
 
-    private static Vector3[]? Boundary(List<Vector3[]> triangles)
+    private static CutPlane CanonicalPlane(Vector3 normal, Vector3 point)
+    {
+        normal = Vector3.Normalize(normal);
+        var ax = MathF.Abs(normal.X);
+        var ay = MathF.Abs(normal.Y);
+        var az = MathF.Abs(normal.Z);
+        var dominant = ax >= ay && ax >= az ? normal.X : ay >= az ? normal.Y : normal.Z;
+        if (dominant < 0f)
+            normal = -normal;
+        return new CutPlane(normal, Vector3.Dot(normal, point));
+    }
+
+    private static CutPlane OutwardPlane(EditableMesh mesh, PlanarFace face)
+    {
+        var triangle = face.Triangles[0];
+        var mid = (triangle[0] + triangle[1] + triangle[2]) / 3f;
+        var normal = face.Plane.Normal;
+        var probe = 2e-4f;
+        var plusOutside = !ContainsRobust(mesh, mid + normal * probe);
+        var minusOutside = !ContainsRobust(mesh, mid - normal * probe);
+        if (minusOutside && !plusOutside)
+            normal = -normal;
+        else if (plusOutside == minusOutside)
+        {
+            var wound = Vector3.Cross(triangle[1] - triangle[0], triangle[2] - triangle[0]);
+            if (wound.LengthSquared() > 1e-16f && Vector3.Dot(Vector3.Normalize(wound), normal) < 0f)
+                normal = -normal;
+        }
+
+        return new CutPlane(normal, Vector3.Dot(normal, triangle[0]));
+    }
+
+    private static Vector3[] StripCollinear(Vector3[] loop)
+    {
+        if (loop.Length < 4)
+            return loop;
+
+        var current = loop;
+        for (var pass = 0; pass < 8 && current.Length >= 4; pass++)
+        {
+            var kept = new List<Vector3>(current.Length);
+            for (var i = 0; i < current.Length; i++)
+            {
+                var prev = current[(i - 1 + current.Length) % current.Length];
+                var curr = current[i];
+                var next = current[(i + 1) % current.Length];
+                if ((curr - prev).LengthSquared() <= 1e-12f || OnSegment(prev, next, curr))
+                    continue;
+                kept.Add(curr);
+            }
+
+            if (kept.Count < 3 || kept.Count == current.Length)
+                break;
+            current = kept.ToArray();
+        }
+
+        return current.Length >= 3 ? current : loop;
+    }
+
+    private static bool OnSegment(Vector3 a, Vector3 b, Vector3 point)
+    {
+        var ab = b - a;
+        var lengthSq = ab.LengthSquared();
+        if (lengthSq < 1e-12f)
+            return (point - a).LengthSquared() <= 1e-10f;
+        var t = Vector3.Dot(point - a, ab) / lengthSq;
+        if (t <= 1e-4f || t >= 1f - 1e-4f)
+            return false;
+        var projected = a + ab * t;
+        return (point - projected).LengthSquared() <= 1e-10f;
+    }
+
+    private static List<Vector3[]> AllLoops(List<Vector3[]> triangles)
     {
         var edges = new Dictionary<(Quant, Quant), (Vector3 A, Vector3 B, int Uses)>();
         foreach (var tri in triangles)
@@ -261,23 +432,63 @@ public static class CadMeshCsg
                 open.Add((edge.A, edge.B));
         }
 
-        if (open.Count < 3)
-            return null;
-        var loop = new List<Vector3> { open[0].A, open[0].B };
-        open.RemoveAt(0);
-        while (open.Count > 0)
+        var unused = new bool[open.Count];
+        Array.Fill(unused, true);
+        var loops = new List<Vector3[]>();
+        for (var start = 0; start < open.Count; start++)
         {
-            var end = Quant.From(loop[^1]);
-            var next = open.FindIndex(edge => Quant.From(edge.A).Equals(end));
-            if (next < 0)
-                return null;
-            loop.Add(open[next].B);
-            open.RemoveAt(next);
+            if (!unused[start])
+                continue;
+
+            var loop = new List<Vector3> { open[start].A, open[start].B };
+            unused[start] = false;
+            var closed = false;
+            for (var guard = 0; guard < open.Count + 1; guard++)
+            {
+                var end = Quant.From(loop[^1]);
+                var prev = Quant.From(loop[^2]);
+                var next = -1;
+                for (var i = 0; i < open.Count; i++)
+                {
+                    if (!unused[i])
+                        continue;
+                    var qa = Quant.From(open[i].A);
+                    var qb = Quant.From(open[i].B);
+                    if (!qa.Equals(end) && !qb.Equals(end))
+                        continue;
+                    var other = qa.Equals(end) ? qb : qa;
+                    if (other.Equals(prev) && unused.Count(flag => flag) > 1)
+                        continue;
+                    next = i;
+                    break;
+                }
+
+                if (next < 0)
+                    break;
+                var step = open[next];
+                loop.Add(Quant.From(step.A).Equals(end) ? step.B : step.A);
+                unused[next] = false;
+                if (Quant.From(loop[0]).Equals(Quant.From(loop[^1])))
+                {
+                    loop.RemoveAt(loop.Count - 1);
+                    closed = true;
+                    break;
+                }
+            }
+
+            if (closed && loop.Count >= 3)
+                loops.Add(loop.ToArray());
         }
 
-        if (Quant.From(loop[0]).Equals(Quant.From(loop[^1])))
-            loop.RemoveAt(loop.Count - 1);
-        return loop.Count >= 3 ? loop.ToArray() : null;
+        return loops;
+    }
+
+    private static float LoopArea(Vector3[] loop, Vector3 normal)
+    {
+        var area = Vector3.Zero;
+        for (var i = 0; i < loop.Length; i++)
+            area += Vector3.Cross(loop[i], loop[(i + 1) % loop.Length]);
+        return MathF.Abs(Vector3.Dot(area, normal)) * 0.5f;
     }
 
     private static void AddEdge(Dictionary<(Quant, Quant), (Vector3 A, Vector3 B, int Uses)> edges, Vector3 start, Vector3 end)
@@ -371,41 +582,146 @@ public static class CadMeshCsg
 
     private static bool Contains(Vector3[] loop, Vector3[] points, Vector3 normal)
     {
+        if (loop.Length < 3)
+            return false;
+        var oriented = Orient(loop, normal);
         foreach (var point in points)
         {
-            for (var i = 0; i < loop.Length; i++)
-            {
-                var a = loop[i];
-                var b = loop[(i + 1) % loop.Length];
-                if (Vector3.Dot(Vector3.Cross(b - a, point - a), normal) < -1e-4f)
-                    return false;
-            }
+            if (!InsideLoop(oriented, point, normal) && !OnLoop(oriented, point))
+                return false;
         }
 
-        return loop.Length >= 3;
+        return true;
     }
 
-    private static bool EmitRing(EditableMesh dest, Vector3[] outer, Vector3[] inner, Vector3 outward)
+    private static bool EmitHoles(
+        EditableMesh dest,
+        Vector3[] outer,
+        List<Vector3[]> holes,
+        Vector3[] added,
+        Vector3 outward)
     {
         if (outer.Length < 3)
             return false;
-        outer = Orient(outer, outward);
-        inner = Orient(inner, -outward);
-        return BridgeHole(dest, outer, inner, outward);
+
+        var outerLoop = Orient(outer, outward);
+        var existing = holes.Select(hole => Orient(hole, -outward)).ToList();
+        var extra = added.Length >= 3 ? Orient(added, -outward) : [];
+        var angled = existing.OrderBy(hole => HoleAngle(hole, outerLoop)).ToList();
+        var reversed = angled.AsEnumerable().Reverse().ToList();
+        var together = extra.Length >= 3 ? existing.Append(extra).ToList() : existing;
+        var togetherAngled = together.OrderBy(hole => HoleAngle(hole, outerLoop)).ToList();
+        foreach (var order in HoleOrders(angled, reversed, extra, togetherAngled))
+        {
+            if (!TryBridgeHoles(outerLoop, order, outward, out var built))
+                continue;
+            AppendMesh(dest, built, flip: false);
+            return true;
+        }
+
+        return false;
     }
 
-    private static bool BridgeHole(EditableMesh dest, Vector3[] outer, Vector3[] inner, Vector3 outward)
+    private static IEnumerable<List<Vector3[]>> HoleOrders(
+        List<Vector3[]> angled,
+        List<Vector3[]> reversed,
+        Vector3[] extra,
+        List<Vector3[]> togetherAngled)
     {
-        if (outer.Length < 3 || inner.Length < 3)
+        yield return togetherAngled;
+        yield return togetherAngled.AsEnumerable().Reverse().ToList();
+        yield return ConcatHoles(angled, extra);
+        yield return ConcatHoles(extra, angled);
+        yield return ConcatHoles(reversed, extra);
+        yield return ConcatHoles(extra, reversed);
+    }
+
+    private static List<Vector3[]> ConcatHoles(IReadOnlyList<Vector3[]> holes, Vector3[] extra)
+    {
+        var order = holes.ToList();
+        if (extra.Length >= 3)
+            order.Add(extra);
+        return order;
+    }
+
+    private static List<Vector3[]> ConcatHoles(Vector3[] extra, IReadOnlyList<Vector3[]> holes)
+    {
+        var order = new List<Vector3[]>();
+        if (extra.Length >= 3)
+            order.Add(extra);
+        order.AddRange(holes);
+        return order;
+    }
+
+    private static bool TryBridgeHoles(Vector3[] outerLoop, List<Vector3[]> holes, Vector3 outward, out EditableMesh built)
+    {
+        built = new EditableMesh();
+        var loop = outerLoop.ToList();
+        var placed = new List<Vector3[]>();
+        foreach (var hole in holes)
+        {
+            if (!BridgeLoop(loop, hole, outerLoop, placed))
+                return false;
+            placed.Add(hole);
+        }
+
+        return EarClip(built, loop, outward);
+    }
+
+    private static bool OverlapsExisting(List<Vector3[]> holes, Vector3[] added, Vector3 normal)
+    {
+        foreach (var hole in holes)
+        {
+            foreach (var point in added)
+            {
+                if (InsideLoop(hole, point, normal))
+                    return true;
+            }
+
+            foreach (var point in hole)
+            {
+                if (InsideLoop(added, point, normal))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool InsideLoop(Vector3[] loop, Vector3 point, Vector3 normal)
+    {
+        var u = Perp(normal);
+        var v = Vector3.Cross(normal, u);
+        var px = Vector3.Dot(point, u);
+        var py = Vector3.Dot(point, v);
+        var inside = false;
+        for (int i = 0, j = loop.Length - 1; i < loop.Length; j = i++)
+        {
+            var ix = Vector3.Dot(loop[i], u);
+            var iy = Vector3.Dot(loop[i], v);
+            var jx = Vector3.Dot(loop[j], u);
+            var jy = Vector3.Dot(loop[j], v);
+            if (iy > py != jy > py && px < (jx - ix) * (py - iy) / (jy - iy + 1e-20f) + ix)
+                inside = !inside;
+        }
+
+        return inside;
+    }
+
+    private static bool BridgeLoop(List<Vector3> outer, Vector3[] inner, Vector3[] outerLoop, List<Vector3[]> placed)
+    {
+        if (outer.Count < 3 || inner.Length < 3)
             return false;
 
-        var outerIndex = 0;
-        var innerIndex = 0;
+        var outerIndex = -1;
+        var innerIndex = -1;
         var best = float.MaxValue;
-        for (var i = 0; i < outer.Length; i++)
+        for (var i = 0; i < outer.Count; i++)
         {
             for (var j = 0; j < inner.Length; j++)
             {
+                if (!BridgeClear(outer, inner, i, j) || !BridgeInside(outerLoop, placed, outer[i], inner[j]))
+                    continue;
                 var distance = (outer[i] - inner[j]).LengthSquared();
                 if (distance < best)
                 {
@@ -416,13 +732,118 @@ public static class CadMeshCsg
             }
         }
 
-        var loop = new List<Vector3>(outer.Length + inner.Length + 2);
-        for (var k = 0; k <= outer.Length; k++)
-            loop.Add(outer[(outerIndex + k) % outer.Length]);
+        if (outerIndex < 0)
+            return false;
+
+        var loop = new List<Vector3>(outer.Count + inner.Length + 2);
+        for (var k = 0; k <= outer.Count; k++)
+            loop.Add(outer[(outerIndex + k) % outer.Count]);
         for (var k = 0; k <= inner.Length; k++)
             loop.Add(inner[(innerIndex + k) % inner.Length]);
+        outer.Clear();
+        outer.AddRange(loop);
+        return true;
+    }
 
-        return EarClip(dest, loop, outward);
+    private static float HoleAngle(Vector3[] hole, Vector3[] outer)
+    {
+        var holeCenter = Vector3.Zero;
+        foreach (var point in hole)
+            holeCenter += point;
+        holeCenter /= hole.Length;
+        var outerCenter = Vector3.Zero;
+        foreach (var point in outer)
+            outerCenter += point;
+        outerCenter /= outer.Length;
+        var normal = Vector3.Normalize(Vector3.Cross(outer[1] - outer[0], outer[2] - outer[0]));
+        var u = Perp(normal);
+        var v = Vector3.Cross(normal, u);
+        var delta = holeCenter - outerCenter;
+        return MathF.Atan2(Vector3.Dot(delta, v), Vector3.Dot(delta, u));
+    }
+
+    private static bool BridgeInside(Vector3[] outerLoop, List<Vector3[]> placed, Vector3 a, Vector3 b)
+    {
+        var mid = (a + b) * 0.5f;
+        var normal = Vector3.Cross(outerLoop[1] - outerLoop[0], outerLoop[2] - outerLoop[0]);
+        if (normal.LengthSquared() < 1e-16f)
+            return false;
+        normal = Vector3.Normalize(normal);
+        if (!InsideLoop(outerLoop, mid, normal) && !OnLoop(outerLoop, mid))
+            return false;
+        foreach (var hole in placed)
+        {
+            if (InsideLoop(hole, mid, normal))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool OnLoop(Vector3[] loop, Vector3 point)
+    {
+        for (var i = 0; i < loop.Length; i++)
+        {
+            var a = loop[i];
+            var b = loop[(i + 1) % loop.Length];
+            var ab = b - a;
+            var t = ab.LengthSquared() < 1e-16f ? 0f : System.Math.Clamp(Vector3.Dot(point - a, ab) / ab.LengthSquared(), 0f, 1f);
+            if ((point - (a + ab * t)).LengthSquared() <= 1e-10f)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool BridgeClear(List<Vector3> outer, Vector3[] inner, int outerIndex, int innerIndex)
+    {
+        var a = outer[outerIndex];
+        var b = inner[innerIndex];
+        for (var i = 0; i < outer.Count; i++)
+        {
+            var c = outer[i];
+            var d = outer[(i + 1) % outer.Count];
+            if (SharesEndpoint(a, b, c, d))
+                continue;
+            if (SegmentsCross(a, b, c, d))
+                return false;
+        }
+
+        for (var i = 0; i < inner.Length; i++)
+        {
+            var c = inner[i];
+            var d = inner[(i + 1) % inner.Length];
+            if (SharesEndpoint(a, b, c, d))
+                continue;
+            if (SegmentsCross(a, b, c, d))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool SharesEndpoint(Vector3 a, Vector3 b, Vector3 c, Vector3 d) =>
+        (a - c).LengthSquared() <= 1e-12f
+        || (a - d).LengthSquared() <= 1e-12f
+        || (b - c).LengthSquared() <= 1e-12f
+        || (b - d).LengthSquared() <= 1e-12f;
+
+    private static bool SegmentsCross(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+    {
+        var ab = b - a;
+        var ac = c - a;
+        var ad = d - a;
+        var cd = d - c;
+        var ca = a - c;
+        var cb = b - c;
+        var n = Vector3.Cross(ab, cd);
+        if (n.LengthSquared() < 1e-16f)
+            return false;
+        var s1 = Vector3.Dot(Vector3.Cross(ac, ab), n);
+        var s2 = Vector3.Dot(Vector3.Cross(ad, ab), n);
+        var s3 = Vector3.Dot(Vector3.Cross(ca, cd), n);
+        var s4 = Vector3.Dot(Vector3.Cross(cb, cd), n);
+        return s1 * s2 < 0f && s3 * s4 < 0f;
     }
 
     private static bool EarClip(EditableMesh dest, List<Vector3> loop, Vector3 outward)
@@ -440,6 +861,13 @@ public static class CadMeshCsg
                 var prev = remaining[(i - 1 + remaining.Count) % remaining.Count];
                 var curr = remaining[i];
                 var next = remaining[(i + 1) % remaining.Count];
+                if (IsFlatCorner(loop[prev], loop[curr], loop[next], outward))
+                {
+                    remaining.RemoveAt(i);
+                    clipped = true;
+                    break;
+                }
+
                 if (!IsEar(loop, remaining, prev, curr, next, outward))
                     continue;
                 AddOriented(dest, loop[prev], loop[curr], loop[next], outward);
@@ -458,6 +886,25 @@ public static class CadMeshCsg
         return true;
     }
 
+    private static bool IsFlatCorner(Vector3 prev, Vector3 curr, Vector3 next, Vector3 outward)
+    {
+        if ((curr - prev).LengthSquared() <= 1e-12f || (next - curr).LengthSquared() <= 1e-12f)
+            return true;
+        return OnSegment(prev, next, curr);
+    }
+
+    private static Vector3 OutwardNormal(EditableMesh mesh, Vector3 point, Vector3 normal, Vector3 centroid)
+    {
+        var probe = 2e-4f;
+        var plusOutside = !ContainsRobust(mesh, point + normal * probe);
+        var minusOutside = !ContainsRobust(mesh, point - normal * probe);
+        if (plusOutside && !minusOutside)
+            return normal;
+        if (minusOutside && !plusOutside)
+            return -normal;
+        return Vector3.Dot(normal, centroid - point) > 0f ? -normal : normal;
+    }
+
     private static bool IsEar(
         List<Vector3> loop,
         List<int> remaining,
@@ -469,14 +916,18 @@ public static class CadMeshCsg
         var a = loop[prev];
         var b = loop[curr];
         var c = loop[next];
-        if (Vector3.Dot(Vector3.Cross(b - a, c - a), outward) <= 1e-12f)
+        var cross = Vector3.Dot(Vector3.Cross(b - a, c - a), outward);
+        if (cross <= 1e-12f)
             return false;
 
         foreach (var index in remaining)
         {
             if (index == prev || index == curr || index == next)
                 continue;
-            if (PointInTriangle(loop[index], a, b, c, outward))
+            var point = loop[index];
+            if ((point - a).LengthSquared() <= 1e-12f || (point - b).LengthSquared() <= 1e-12f || (point - c).LengthSquared() <= 1e-12f)
+                continue;
+            if (PointInTriangle(point, a, b, c, outward))
                 return false;
         }
 
@@ -529,6 +980,17 @@ public static class CadMeshCsg
 
     private static void EmitOriented(EditableMesh dest, Vector3[] polygon, Vector3 outward)
     {
+        if (polygon.Length < 3)
+            return;
+        if (polygon.Length == 3)
+        {
+            AddOriented(dest, polygon[0], polygon[1], polygon[2], outward);
+            return;
+        }
+
+        if (EarClip(dest, polygon.ToList(), outward))
+            return;
+
         for (var i = 2; i < polygon.Length; i++)
             AddOriented(dest, polygon[0], polygon[i - 1], polygon[i], outward);
     }
@@ -599,6 +1061,34 @@ public static class CadMeshCsg
         }
     }
 
+    private static List<Vector3[]> SplitByPlanes(Vector3[] poly, List<PlanarFace> faces)
+    {
+        var fragments = new List<Vector3[]> { poly };
+        foreach (var face in faces)
+        {
+            var next = new List<Vector3[]>();
+            foreach (var fragment in fragments)
+            {
+                Span(fragment, face.Plane, out var min, out var max);
+                if (min < -PlaneEps && max > PlaneEps)
+                {
+                    var inside = Clip(fragment, face.Plane, keepInside: true);
+                    var outside = Clip(fragment, face.Plane, keepInside: false);
+                    if (inside.Length >= 3)
+                        next.Add(inside);
+                    if (outside.Length >= 3)
+                        next.Add(outside);
+                }
+                else
+                    next.Add(fragment);
+            }
+
+            fragments = next;
+        }
+
+        return fragments;
+    }
+
     private static Vector3[] Clip(Vector3[] poly, CutPlane plane, bool keepInside)
     {
         var output = new List<Vector3>(poly.Length + 1);
@@ -661,6 +1151,387 @@ public static class CadMeshCsg
 
                 previous = current;
             }
+        }
+    }
+
+    private static EditableMesh ApplyRefined(EditableMesh left, EditableMesh right, MeshBooleanKind kind)
+    {
+        var edge = TargetEdge(left, right);
+        var a = SubdivideNear(left, Bounds(right), edge);
+        var b = kind == MeshBooleanKind.Difference ? right : SubdivideNear(right, Bounds(left), edge);
+        return kind switch
+        {
+            MeshBooleanKind.Union => Union(a, b),
+            MeshBooleanKind.Difference => Difference(a, b),
+            MeshBooleanKind.Intersection => Intersection(a, b),
+            _ => a.Clone(),
+        };
+    }
+
+    private static EditableMesh UnionConvexTool(
+        EditableMesh body,
+        EditableMesh tool,
+        List<CutPlane> toolPlanes)
+    {
+        var result = ClassifyOutside(body, toolPlanes);
+        var hull = SupportingPlanes(body);
+        AppendMesh(result, ClassifyOutside(tool, hull), flip: false);
+        AppendProbed(result, ClipInsidePlanes(tool, hull), body, tool, keepInside: false, flip: false);
+        return result;
+    }
+
+    private static List<CutPlane> SupportingPlanes(EditableMesh mesh)
+    {
+        if (TryGetConvexPlanes(mesh, out var convex))
+            return convex;
+
+        var planes = new List<CutPlane>();
+        var centroid = Vector3.Zero;
+        for (var i = 0; i < mesh.VertexCount; i++)
+            centroid += mesh.Vertices[i];
+        centroid /= MathF.Max(mesh.VertexCount, 1);
+
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            var a = mesh.Vertices[mesh.Indices[i]];
+            var b = mesh.Vertices[mesh.Indices[i + 1]];
+            var c = mesh.Vertices[mesh.Indices[i + 2]];
+            var normal = Vector3.Cross(b - a, c - a);
+            if (normal.LengthSquared() < 1e-16f)
+                continue;
+            normal = Vector3.Normalize(normal);
+            normal = OutwardNormal(mesh, a, normal, centroid);
+            var offset = Vector3.Dot(normal, a);
+            if (planes.Exists(p => Vector3.Dot(p.Normal, normal) > 0.9999f && MathF.Abs(p.Offset - offset) <= PlaneEps))
+                continue;
+            if (!Supports(mesh, normal, offset))
+                continue;
+            planes.Add(new CutPlane(normal, offset));
+        }
+
+        return planes;
+    }
+
+    private static bool Supports(EditableMesh mesh, Vector3 normal, float offset)
+    {
+        for (var v = 0; v < mesh.VertexCount; v++)
+        {
+            if (Vector3.Dot(normal, mesh.Vertices[v]) - offset > 2e-4f)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static EditableMesh ClassifyOutside(EditableMesh mesh, List<CutPlane> planes)
+    {
+        var outside = new EditableMesh();
+        var pending = mesh.Clone();
+        foreach (var plane in planes)
+        {
+            AppendMesh(outside, SplitKeep(pending, plane, keepInside: false), flip: false);
+            pending = SplitKeep(pending, plane, keepInside: true);
+        }
+
+        return outside;
+    }
+
+    private static EditableMesh ClipInsidePlanes(EditableMesh mesh, List<CutPlane> planes)
+    {
+        var pending = mesh.Clone();
+        foreach (var plane in planes)
+            pending = SplitKeep(pending, plane, keepInside: true);
+        return pending;
+    }
+
+    private static EditableMesh SplitKeep(EditableMesh mesh, CutPlane plane, bool keepInside)
+    {
+        var result = new EditableMesh();
+        var remap = new int[mesh.VertexCount];
+        Array.Fill(remap, -1);
+        var cuts = new Dictionary<(int, int), int>();
+
+        int MapVertex(int index)
+        {
+            if (remap[index] >= 0)
+                return remap[index];
+            remap[index] = result.AddVertex(mesh.Vertices[index]);
+            return remap[index];
+        }
+
+        int CutVertex(int i, int j)
+        {
+            var key = i < j ? (i, j) : (j, i);
+            if (cuts.TryGetValue(key, out var id))
+                return id;
+            var a = mesh.Vertices[i];
+            var b = mesh.Vertices[j];
+            var da = Vector3.Dot(plane.Normal, a) - plane.Offset;
+            var db = Vector3.Dot(plane.Normal, b) - plane.Offset;
+            var denom = da - db;
+            id = result.AddVertex(MathF.Abs(denom) < 1e-12f ? a : a + (b - a) * (da / denom));
+            cuts[key] = id;
+            return id;
+        }
+
+        bool Keep(int index) =>
+            keepInside
+                ? Vector3.Dot(plane.Normal, mesh.Vertices[index]) - plane.Offset <= PlaneEps
+                : Vector3.Dot(plane.Normal, mesh.Vertices[index]) - plane.Offset >= -PlaneEps;
+
+        for (var t = 0; t < mesh.Indices.Count; t += 3)
+        {
+            var i0 = mesh.Indices[t];
+            var i1 = mesh.Indices[t + 1];
+            var i2 = mesh.Indices[t + 2];
+            var loop = new List<int>(4);
+            AddSplitEdge(loop, i0, i1, Keep, MapVertex, CutVertex);
+            AddSplitEdge(loop, i1, i2, Keep, MapVertex, CutVertex);
+            AddSplitEdge(loop, i2, i0, Keep, MapVertex, CutVertex);
+            if (loop.Count > 1 && loop[0] == loop[^1])
+                loop.RemoveAt(loop.Count - 1);
+            if (loop.Count < 3)
+                continue;
+            for (var i = 2; i < loop.Count; i++)
+            {
+                if (loop[0] == loop[i - 1] || loop[i - 1] == loop[i] || loop[i] == loop[0])
+                    continue;
+                var area = Vector3.Cross(
+                    result.Vertices[loop[i - 1]] - result.Vertices[loop[0]],
+                    result.Vertices[loop[i]] - result.Vertices[loop[0]]);
+                if (area.LengthSquared() > 1e-16f)
+                    result.AddTriangle(loop[0], loop[i - 1], loop[i]);
+            }
+        }
+
+        return result;
+    }
+
+    private static void AddSplitEdge(
+        List<int> loop,
+        int start,
+        int end,
+        Func<int, bool> keep,
+        Func<int, int> mapVertex,
+        Func<int, int, int> cutVertex)
+    {
+        var startKeep = keep(start);
+        var endKeep = keep(end);
+        if (startKeep)
+            AddUniqueIndex(loop, mapVertex(start));
+        if (startKeep != endKeep)
+            AddUniqueIndex(loop, cutVertex(start, end));
+    }
+
+    private static void AddUniqueIndex(List<int> loop, int index)
+    {
+        if (loop.Count == 0 || loop[^1] != index)
+            loop.Add(index);
+    }
+
+    private static void AppendProbed(
+        EditableMesh dest,
+        EditableMesh source,
+        EditableMesh solid,
+        EditableMesh tool,
+        bool keepInside,
+        bool flip)
+    {
+        var interior = Vector3.Zero;
+        for (var i = 0; i < tool.VertexCount; i++)
+            interior += tool.Vertices[i];
+        interior /= MathF.Max(tool.VertexCount, 1);
+
+        for (var i = 0; i < source.Indices.Count; i += 3)
+        {
+            var a = source.Vertices[source.Indices[i]];
+            var b = source.Vertices[source.Indices[i + 1]];
+            var c = source.Vertices[source.Indices[i + 2]];
+            var centroid = (a + b + c) / 3f;
+            var inward = interior - centroid;
+            if (inward.LengthSquared() > 1e-16f)
+                centroid += Vector3.Normalize(inward) * 2e-5f;
+            var inside = ContainsRobust(solid, centroid);
+            if (inside != keepInside)
+                continue;
+            var ia = dest.AddVertex(a);
+            var ib = dest.AddVertex(b);
+            var ic = dest.AddVertex(c);
+            if (flip)
+                dest.AddTriangle(ia, ic, ib);
+            else
+                dest.AddTriangle(ia, ib, ic);
+        }
+    }
+
+    private static bool ContainsRobust(EditableMesh mesh, Vector3 point)
+    {
+        var votes = 0;
+        if (ContainsAlong(mesh, point, Vector3.UnitX))
+            votes++;
+        if (ContainsAlong(mesh, point, Vector3.UnitY))
+            votes++;
+        if (ContainsAlong(mesh, point, Vector3.UnitZ))
+            votes++;
+        return votes >= 2;
+    }
+
+    private static bool ContainsAlong(EditableMesh mesh, Vector3 point, Vector3 dir)
+    {
+        var (min, max) = Bounds(mesh);
+        if (point.X < min.X || point.X > max.X
+            || point.Y < min.Y || point.Y > max.Y
+            || point.Z < min.Z || point.Z > max.Z)
+            return false;
+
+        var hits = 0;
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            if (RayHits(point, dir, mesh.Vertices[mesh.Indices[i]], mesh.Vertices[mesh.Indices[i + 1]], mesh.Vertices[mesh.Indices[i + 2]]))
+                hits++;
+        }
+
+        return (hits & 1) == 1;
+    }
+
+    private static EditableMesh SplitCoplanarTJunctions(EditableMesh mesh)
+    {
+        if (mesh.FindBoundaryEdges().Count == 0)
+            return mesh;
+
+        var current = mesh;
+        for (var pass = 0; pass < 16 && current.TriangleCount < MaxTriangles; pass++)
+        {
+            var next = new EditableMesh();
+            var split = false;
+            for (var i = 0; i < current.Indices.Count; i += 3)
+            {
+                var ia = current.Indices[i];
+                var ib = current.Indices[i + 1];
+                var ic = current.Indices[i + 2];
+                if (!TryFindCoplanarTJunction(current, ia, ib, ic, out var edge, out var vertex))
+                {
+                    next.AddTriangle(
+                        next.AddVertex(current.Vertices[ia]),
+                        next.AddVertex(current.Vertices[ib]),
+                        next.AddVertex(current.Vertices[ic]));
+                    continue;
+                }
+
+                split = true;
+                var pa = next.AddVertex(current.Vertices[ia]);
+                var pb = next.AddVertex(current.Vertices[ib]);
+                var pc = next.AddVertex(current.Vertices[ic]);
+                var pv = next.AddVertex(vertex);
+                if (edge == 0)
+                {
+                    next.AddTriangle(pa, pv, pc);
+                    next.AddTriangle(pv, pb, pc);
+                }
+                else if (edge == 1)
+                {
+                    next.AddTriangle(pb, pv, pa);
+                    next.AddTriangle(pv, pc, pa);
+                }
+                else
+                {
+                    next.AddTriangle(pc, pv, pb);
+                    next.AddTriangle(pv, pa, pb);
+                }
+            }
+
+            current = next;
+            if (!split)
+                break;
+        }
+
+        return current;
+    }
+
+    private static bool TryFindCoplanarTJunction(EditableMesh mesh, int ia, int ib, int ic, out int edge, out Vector3 vertex)
+    {
+        edge = -1;
+        vertex = default;
+        var a = mesh.Vertices[ia];
+        var b = mesh.Vertices[ib];
+        var c = mesh.Vertices[ic];
+        var normal = Vector3.Cross(b - a, c - a);
+        if (normal.LengthSquared() < 1e-16f)
+            return false;
+        normal = Vector3.Normalize(normal);
+        if (TryCoplanarEdgeVertex(mesh, a, b, ia, ib, ic, normal, out vertex))
+        {
+            edge = 0;
+            return true;
+        }
+
+        if (TryCoplanarEdgeVertex(mesh, b, c, ia, ib, ic, normal, out vertex))
+        {
+            edge = 1;
+            return true;
+        }
+
+        if (TryCoplanarEdgeVertex(mesh, c, a, ia, ib, ic, normal, out vertex))
+        {
+            edge = 2;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryCoplanarEdgeVertex(
+        EditableMesh mesh,
+        Vector3 a,
+        Vector3 b,
+        int ia,
+        int ib,
+        int ic,
+        Vector3 normal,
+        out Vector3 vertex)
+    {
+        vertex = default;
+        var ab = b - a;
+        var lengthSq = ab.LengthSquared();
+        if (lengthSq < 1e-12f)
+            return false;
+
+        var best = 2f;
+        var found = false;
+        for (var i = 0; i < mesh.VertexCount; i++)
+        {
+            if (i == ia || i == ib || i == ic)
+                continue;
+            var point = mesh.Vertices[i];
+            if (MathF.Abs(Vector3.Dot(point - a, normal)) > 2e-5f)
+                continue;
+            var t = Vector3.Dot(point - a, ab) / lengthSq;
+            if (t <= 1e-4f || t >= 1f - 1e-4f)
+                continue;
+            if ((point - (a + ab * t)).LengthSquared() > 1e-10f)
+                continue;
+            if (t < best)
+            {
+                best = t;
+                vertex = point;
+                found = true;
+            }
+        }
+
+        return found;
+    }
+
+    private static void AppendMesh(EditableMesh dest, EditableMesh source, bool flip)
+    {
+        for (var i = 0; i < source.Indices.Count; i += 3)
+        {
+            var a = dest.AddVertex(source.Vertices[source.Indices[i]]);
+            var b = dest.AddVertex(source.Vertices[source.Indices[i + 1]]);
+            var c = dest.AddVertex(source.Vertices[source.Indices[i + 2]]);
+            if (flip)
+                dest.AddTriangle(a, c, b);
+            else
+                dest.AddTriangle(a, b, c);
         }
     }
 

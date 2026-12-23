@@ -47,6 +47,31 @@ public sealed class BodyTests
         await Assert.That(HitsAlongY(mesh, -0.042f, 0.022f)).IsEqualTo(0);
         await Assert.That(HitsAlongY(mesh, 0.042f, -0.022f)).IsEqualTo(0);
         await Assert.That(HitsAlongY(mesh, -0.042f, -0.022f)).IsEqualTo(0);
+        await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
+    }
+
+    [Test]
+    public async Task OppositeFaceHoles_StayClosed()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        plate -= plate.Top.Extrude(Sketch.Circle(diameter: 0.012f), through: true);
+        var at = plate.Bottom.Corners.TL.Inset(0.008f, 0.008f);
+        plate -= plate.Bottom.Extrude(Sketch.Circle(0.005f), through: true, at: at);
+        var mesh = CadStlWriter.Collect(plate.Document, plate.RootId);
+        await Assert.That(HitsAlongY(mesh, 0f, 0f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(mesh, at.World.X, at.World.Z)).IsEqualTo(0);
+        await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
+    }
+
+    [Test]
+    public async Task WeldedBracket_StaysClosed()
+    {
+        var left = Body.Box(0.060f, 0.012f, 0.040f, "left");
+        var right = Body.Box(0.012f, 0.040f, 0.040f, "right").Move(0.024f, 0.014f, 0f);
+        var bracket = Body.Weld(left, right);
+        var mesh = CadStlWriter.Collect(bracket.Document, bracket.RootId);
+        await Assert.That(mesh.TriangleCount).IsGreaterThan(0);
+        await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
     }
 
     [Test]

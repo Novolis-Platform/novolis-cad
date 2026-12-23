@@ -70,18 +70,23 @@ public sealed class CadFeatureHistoryTests
     }
 
     [Test]
-    public async Task TwoHoles_OpenBothCenters()
+    public async Task FourHoles_StayOpenAndClosed()
     {
         var session = CadSession.Create("plate-two-holes");
         session.Add(Novolis.Cad.Query.Bodies.Body.Box(0.080f, 0.060f, 0.010f, "plate"), "plate");
         session.Hole("plate", "top", 0.008f);
         session.Hole("plate", "top", 0.005f, dx: 0.020f, dy: 0.010f);
-        await Assert.That(session.Document.Entities.Count(e => e.Kind == "hole")).IsEqualTo(2);
+        session.Hole("plate", "top", 0.005f, dx: -0.020f, dy: 0.010f);
+        session.Hole("plate", "top", 0.005f, dx: 0.020f, dy: -0.015f);
+        await Assert.That(session.Document.Entities.Count(e => e.Kind == "hole")).IsEqualTo(4);
         await Assert.That(session.RootNames()).Contains("plate");
         var mesh = CadStlWriter.Collect(session.Document, session.RequireRoot("plate").Id);
         await Assert.That(HitsAlongY(mesh, 0f, 0f)).IsEqualTo(0);
         await Assert.That(HitsAlongY(mesh, 0.020f, -0.010f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(mesh, -0.020f, -0.010f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(mesh, 0.020f, 0.015f)).IsEqualTo(0);
         await Assert.That(HitsAlongY(mesh, -0.020f, 0.015f)).IsGreaterThan(0);
+        await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
     }
 
     [Test]
