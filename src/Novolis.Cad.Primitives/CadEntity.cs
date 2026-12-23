@@ -119,6 +119,12 @@ public sealed class CadEntity
 
     public Guid? PrototypeId { get; set; }
 
+    /// <summary>
+    /// Relative <c>.cadjson</c> path for an <c>insert</c> placement.
+    /// Resolve copies that unit into the parent as ordinary entities.
+    /// </summary>
+    public string? Source { get; set; }
+
     /// <summary>Single-input stack link (mesh modifiers, MeshFromSolid source).</summary>
     public Guid? SourceId { get; set; }
 
@@ -223,6 +229,7 @@ public sealed class CadEntity
                 "hole" => $"{name} — hole Ø={Radius * 2:0.##} {Mode ?? "through"}",
                 "fillet" => $"{name} — fillet r={Radius:0.##}",
                 "chamfer" => $"{name} — chamfer d={Thickness:0.##}",
+                "insert" => $"{name} — insert {Source}",
                 "mannequin" => $"{name} — mannequin {(Mode ?? "stand")} h={(Height > 0f ? Height : 1.8f):0.##}",
                 "dimension" => Value > 0f
                     ? $"{name} — dim {Value:0.###}"

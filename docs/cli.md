@@ -26,6 +26,7 @@ session.Save(@"D:\parts\plate.cadjson");
 | API | Purpose |
 | --- | --- |
 | `CadSession.Create` / `Open` / `FromDocument` | Start or load a document |
+| `CadSession.Insert` / `MergeFrom` / `ResolveInserts` | Place a relative unit file, copy it in raw, or flatten inserts into one cadjson |
 | `RootNames` / `Solid` / `RequireRoot` | Select a root solid |
 | `Add` / `Replace` / `Remove` / `Rename` / `Color` | Edit named solids |
 | `AddMesh` / `ImportStl` / `ImportObj` / `ImportStep` | Store a welded triangle mesh |
@@ -34,6 +35,7 @@ session.Save(@"D:\parts\plate.cadjson");
 | `ExportStl` / `ExportObj` / `ExportStep` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export; optional layer/space/tag classification |
 | `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json`; phys writes primitive colliders for intact box/sphere/cylinder and `triangleMesh` colliders for cuts, cones, wedges, and stored meshes |
 | `CadQuery.Select` | Include/exclude by layer, space, and tag |
+| `insert` / `resolve` / `import --merge` | Place a unit file, flatten inserts, or copy a unit in raw |
 | `CadSession.Measure` / `CadQuery.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
 | `CadSession.ExportBom` / `CadQuery.Bom` | Bill of materials as JSON or CSV |
 | `CadSession.Material` | Named material for density (`steel`, `aluminum`, `oak`, …) |
@@ -54,6 +56,8 @@ session.Save(@"D:\parts\plate.cadjson");
 | Blueprint | companion JSON plus HTML / SVG / PDF sheets for wall documents |
 
 An STL, OBJ, or STEP import into an existing `.cadjson` adds the mesh as a named solid. A DXF import builds walls, spaces, and openings. STEP import reads tessellated and faceted solids. STEP export tessellates the document first.
+
+`insert` stores a relative unit path and a placement. `resolve` copies that unit into the parent as ordinary entities, remaps ids, and prefixes names. `import --merge` does the same copy immediately. After resolve, the published file is one `.cadjson`. Scale stays 1.
 
 ## LLM contract
 

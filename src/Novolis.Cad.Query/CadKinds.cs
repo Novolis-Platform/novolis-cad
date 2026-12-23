@@ -22,6 +22,7 @@ internal static class CadKinds
         CadEntityKind.Chamfer => "chamfer",
         CadEntityKind.Sketch => "sketch",
         CadEntityKind.Mannequin => "mannequin",
+        CadEntityKind.Insert => "insert",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -87,6 +88,9 @@ internal static class CadKinds
                 return true;
             case "mannequin":
                 parsed = CadEntityKind.Mannequin;
+                return true;
+            case "insert":
+                parsed = CadEntityKind.Insert;
                 return true;
             default:
                 return false;

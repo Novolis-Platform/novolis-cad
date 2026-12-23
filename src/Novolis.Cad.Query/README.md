@@ -74,7 +74,11 @@ Stored meshes use their vertex extents. Mesh evaluation and preview are approxim
 
 Cross-model `Cut` and `Union` copy reachable solid operands onto the destination default
 layer, preserving shared IDs within the copy and disambiguating names. Use matching
-units and axes. External linked structures and sidecar merges are outside this API.
+units and axes.
+
+`CadSession.Insert` places a relative unit `.cadjson`. `CadSession.ResolveInserts` copies
+that unit into the parent as ordinary entities. `CadSession.MergeFrom` does the copy
+immediately. After resolve, the document is one self-contained `.cadjson`. Scale stays 1.
 `Translate` mutates each reachable entity once per call. Another root referencing
 that same entity will see the move.
 

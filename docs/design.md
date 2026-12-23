@@ -4,6 +4,7 @@
 
 - No Avalonia, Raylib, or UI chrome
 - String `Kind` entity bag (compatible with governance `novolis.cad.schema.json`)
+- `insert` places a relative unit `.cadjson`. `CadDocumentResolve` copies that unit into the parent so the published document stays one file.
 - Light dependency on `Novolis.Math.Geometry` for NURBS tessellation in `CadVec`
 
 `Novolis.Cad.Evaluation` owns staged `CadDocument` evaluation, phys export, mesh mass properties, and BOM (Avalonia-free). Density comes from `properties.density` or a named `material` in `CadMaterials`. Phys colliders stay primitive for intact box, sphere, and cylinder solids; cuts, stored meshes, cones, and wedges export as `triangleMesh`. `CadGeometryValidator` reuses those remaining solids as colliders and reports missing meshes, empty volume, open or inverted meshes, and pairwise intersections. Touching faces are contact. An opening may occupy its host wall.

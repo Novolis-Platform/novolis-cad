@@ -366,5 +366,55 @@ public sealed class CadSession
         return candidate;
     }
 
+    /// <summary>Place a relative unit file. Resolve copies that unit in as ordinary entities.</summary>
+    public string Insert(string parentPath, string unitPath, string name, float x, float y, float z, float yawDegrees = 0f)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(parentPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(unitPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (!File.Exists(unitPath))
+            throw new InvalidOperationException($"Insert source not found: {Path.GetFullPath(unitPath)}");
+        if (Document.Entities.Any(entity => string.Equals(entity.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"An entity named '{name}' already exists.");
+
+        var insert = CadInsert.Create(
+            name,
+            CadInsert.RelativeSource(parentPath, unitPath),
+            new Vector3(x, y, z),
+            yawDegrees * (MathF.PI / 180f));
+        insert.WithLayer(Document);
+        Document.Entities.Add(insert);
+        Touch();
+        return insert.Name!;
+    }
+
+    /// <summary>Copy a unit document into this session as ordinary entities. Nested inserts resolve first.</summary>
+    public void MergeFrom(string unitPath, string? namePrefix, float x, float y, float z, float yawDegrees = 0f)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(unitPath);
+        if (!File.Exists(unitPath))
+            throw new InvalidOperationException($"Unit file not found: {Path.GetFullPath(unitPath)}");
+        var child = CadQuery.Load(unitPath);
+        CadDocumentResolve.Resolve(child, unitPath);
+        CadDocumentMerge.Merge(
+            Document,
+            child,
+            new CadTransform
+            {
+                Center = [x, y, z],
+                RotationY = yawDegrees * (MathF.PI / 180f),
+            },
+            namePrefix);
+        Touch();
+    }
+
+    /// <summary>Flatten insert placements. The saved document needs no sibling unit files.</summary>
+    public void ResolveInserts(string documentPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(documentPath);
+        CadDocumentResolve.Resolve(Document, documentPath);
+        Touch();
+    }
+
     private void Touch() => Document.ModifiedAt = DateTime.UtcNow.ToString("O");
 }

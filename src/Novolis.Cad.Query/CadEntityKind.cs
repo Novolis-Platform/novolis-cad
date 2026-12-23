@@ -19,4 +19,5 @@ public enum CadEntityKind
     Fillet,
     Chamfer,
     Mannequin,
+    Insert,
 }
