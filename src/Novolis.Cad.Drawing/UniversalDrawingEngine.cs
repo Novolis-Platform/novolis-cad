@@ -20,7 +20,8 @@ public static class UniversalDrawingEngine
         CadDocument document,
         ICadHierarchySource hierarchy)
     {
-        var resolved = SubjectGeometryResolver.Resolve(request.SubjectId, hierarchy, document);
+        var resolved = SubjectGeometryResolver.Resolve(
+            request.SubjectId, hierarchy, document, request.Classification);
         var measurements = DrawingMeasurements.ComputeOverall(resolved.Geometry, request.Dimensions);
         var register = PartRegisterBuilder.Build(request.SubjectId, hierarchy);
 

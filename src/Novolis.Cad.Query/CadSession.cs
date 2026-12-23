@@ -56,6 +56,33 @@ public sealed class CadSession
     internal static CadEntity RequireRoot(CadDocument document, string name) =>
         CadSolidCopy.RequireRoot(document, name);
 
+    public CadMannequinRig Mannequin(
+        string name,
+        CadMannequinPose pose = CadMannequinPose.Stand,
+        float height = CadMannequin.DefaultHeightMeters,
+        float x = 0f,
+        float y = 0f,
+        float z = 0f,
+        float yawDegrees = 0f)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (RootNames().Any(existing => string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"A root named '{name}' already exists.");
+        CadMannequinAuthoring.Add(Document, name, pose, height, new Vector3(x, y, z), yawDegrees);
+        Touch();
+        return new CadMannequinRig(this, name);
+    }
+
+    public CadMannequinRig Rig(string name)
+    {
+        CadMannequinAuthoring.Require(Document, name);
+        return new CadMannequinRig(this, name);
+    }
+
+    public CadMannequinRig Pose(string name, CadMannequinPose pose) => Rig(name).Pose(pose);
+
+    internal void TouchMannequin() => Touch();
+
     public string Add(Body body, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -96,6 +123,46 @@ public sealed class CadSession
         return keep;
     }
 
+    public string Hole(string name, string face, float diameter, float? depth = null, float dx = 0f, float dy = 0f, float? wallDegrees = null)
+    {
+        var body = Solid(name);
+        var faceRef = face.Trim().ToLowerInvariant() switch
+        {
+            "top" => body.Top,
+            "bottom" => body.Bottom,
+            "front" => body.Front,
+            "back" => body.Back,
+            "left" => body.Left,
+            "right" => body.Right,
+            "wall" => body.WallAt(wallDegrees ?? 0f),
+            "surface" => body.Surface,
+            _ => body.Face(face),
+        };
+        var at = faceRef.Center.Move(dx, dy);
+        var hole = CadFeatureAuthoring.AddHole(Document, body.RootId, at.World, faceRef.Normal, diameter, depth, name);
+        hole.Name = name;
+        Touch();
+        return name;
+    }
+
+    public string Fillet(string name, float radius)
+    {
+        var root = RequireRoot(name);
+        var fillet = CadFeatureAuthoring.AddFillet(Document, root.Id, radius, name);
+        fillet.Name = name;
+        Touch();
+        return name;
+    }
+
+    public string Chamfer(string name, float distance)
+    {
+        var root = RequireRoot(name);
+        var chamfer = CadFeatureAuthoring.AddChamfer(Document, root.Id, distance, name);
+        chamfer.Name = name;
+        Touch();
+        return name;
+    }
+
     public void Remove(string name)
     {
         var root = RequireRoot(name);
@@ -117,6 +184,13 @@ public sealed class CadSession
     public void Color(string name, float r, float g, float b)
     {
         RequireRoot(name).Color = [r, g, b];
+        Touch();
+    }
+
+    public void Material(string name, string material)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(material);
+        RequireRoot(name).Material = material.Trim();
         Touch();
     }
 
@@ -152,6 +226,18 @@ public sealed class CadSession
             : name;
         return AddMesh(solid, mesh.Vertices, mesh.Indices);
     }
+
+    public IReadOnlyList<string> ImportObj(string path, string? name = null) =>
+        ImportMeshes(CadObjReader.Read(path), name, Path.GetFileNameWithoutExtension(path));
+
+    public IReadOnlyList<string> ImportStep(string path, string? name = null) =>
+        ImportMeshes(CadStepReader.Read(path), name, Path.GetFileNameWithoutExtension(path));
+
+    public void ExportObj(string path, string? name = null, CadClassificationFilter? classification = null) =>
+        CadObjWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id, classification);
+
+    public void ExportStep(string path, string? name = null, CadClassificationFilter? classification = null) =>
+        CadStepWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id, classification);
 
     public IReadOnlyList<CadFaceInfo> Faces(string name)
     {
@@ -211,25 +297,38 @@ public sealed class CadSession
         };
     }
 
-    public void ExportStl(string path, string? name = null) =>
-        CadStlWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id);
+    public void ExportStl(string path, string? name = null, CadClassificationFilter? classification = null) =>
+        CadStlWriter.Write(Document, path, name is null ? null : RequireRoot(name).Id, classification);
 
-    public void ExportPng(string path, CadView? view = null, string? name = null) =>
-        CadPreview.WritePng(Document, path, view, name is null ? null : RequireRoot(name).Id);
+    public void ExportPng(string path, CadView? view = null, string? name = null, CadClassificationFilter? classification = null) =>
+        CadPreview.WritePng(Document, path, view, name is null ? null : RequireRoot(name).Id, classification);
 
-    public void ExportSvg(string path, CadView? view = null, string? name = null) =>
-        CadPreview.WriteSvg(Document, path, view, name is null ? null : RequireRoot(name).Id);
+    public void ExportSvg(string path, CadView? view = null, string? name = null, CadClassificationFilter? classification = null) =>
+        CadPreview.WriteSvg(Document, path, view, name is null ? null : RequireRoot(name).Id, classification);
 
-    public void Snapshot(string path, string? name = null) =>
-        CadPreview.WriteContactSheet(Document, path, name is null ? null : RequireRoot(name).Id);
+    public void Snapshot(string path, string? name = null, CadClassificationFilter? classification = null) =>
+        CadPreview.WriteContactSheet(Document, path, name is null ? null : RequireRoot(name).Id, classification);
 
-    public void ExportScene(string path) => CadSceneBridge.SaveNov3dJson(Document, path);
+    public void ExportScene(string path, CadClassificationFilter? classification = null) =>
+        CadSceneBridge.SaveNov3dJson(Document, path, new CadSceneBridgeOptions { Classification = classification });
 
     public void ExportPhys(string path)
     {
         var exporter = new Novolis.Cad.Evaluation.CadPhysExporter();
         exporter.Write(exporter.Build(Document), path);
     }
+
+    public Novolis.Cad.Evaluation.CadMassReport Measure(
+        string? name = null,
+        CadClassificationFilter? classification = null,
+        float fluidDensityKgPerM3 = CadMaterials.FreshWaterDensity) =>
+        CadQuery.Measure(Document, name, classification, fluidDensityKgPerM3);
+
+    public void ExportBom(string path, CadClassificationFilter? classification = null) =>
+        Novolis.Cad.Evaluation.CadMassProperties.WriteBom(CadQuery.Bom(Document, classification), path);
+
+    public Novolis.Cad.Evaluation.CadValidationReport Validate(CadClassificationFilter? classification = null) =>
+        CadQuery.Validate(Document, classification);
 
     private static IEnumerable<string> FaceNames(Body body)
     {
@@ -241,6 +340,30 @@ public sealed class CadSession
         yield return "back";
         yield return "left";
         yield return "right";
+    }
+
+    private IReadOnlyList<string> ImportMeshes(IReadOnlyList<CadNamedMesh> meshes, string? name, string fallback)
+    {
+        var added = new List<string>();
+        for (var i = 0; i < meshes.Count; i++)
+        {
+            var mesh = meshes[i];
+            var solid = meshes.Count == 1 && !string.IsNullOrWhiteSpace(name)
+                ? name
+                : string.IsNullOrWhiteSpace(mesh.Name) ? fallback : mesh.Name;
+            added.Add(AddMesh(UniqueRoot(solid), mesh.Vertices, mesh.Indices));
+        }
+
+        return added;
+    }
+
+    private string UniqueRoot(string name)
+    {
+        var candidate = name;
+        var n = 2;
+        while (RootNames().Any(existing => string.Equals(existing, candidate, StringComparison.OrdinalIgnoreCase)))
+            candidate = name + "-" + n++;
+        return candidate;
     }
 
     private void Touch() => Document.ModifiedAt = DateTime.UtcNow.ToString("O");

@@ -71,6 +71,20 @@ public sealed class Workplane
         return this;
     }
 
+    public Workplane Mannequin(
+        string? name = null,
+        CadMannequinPose pose = CadMannequinPose.Stand,
+        float height = CadMannequin.DefaultHeightMeters)
+    {
+        CadMannequinAuthoring.Add(
+            _model.Document,
+            name ?? _model.NextName("Mannequin"),
+            pose,
+            height,
+            _frame.Origin);
+        return this;
+    }
+
     public Workplane Rect(float w, float d)
     {
         if (w <= 0 || d <= 0)
@@ -232,6 +246,10 @@ public sealed class Workplane
     public void Save(string path) => _model.Save(path);
 
     public void ExportStl(string path) => _model.ExportStl(path);
+
+    public void ExportObj(string path) => _model.ExportObj(path);
+
+    public void ExportStep(string path) => _model.ExportStep(path);
 
     public void ExportScene(string path) => _model.ExportScene(path);
 

@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Text;
 using Novolis.Cad.Evaluation;
 using Novolis.Cad.Primitives;
+using Novolis.Cad.SceneBridge;
 using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.Query;
@@ -10,28 +11,45 @@ namespace Novolis.Cad.Query;
 /// <summary>ASCII STL export from evaluated CAD meshes.</summary>
 public static class CadStlWriter
 {
-    public static void Write(CadDocument document, string path, Guid? solidId = null)
+    public static void Write(CadDocument document, string path, Guid? solidId = null, CadClassificationFilter? classification = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var mesh = Collect(document, solidId);
+        var mesh = Collect(document, solidId, classification, includeReferences: IncludesNamedMannequin(document, solidId));
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
         File.WriteAllText(path, Format(document.Name, mesh));
     }
 
-    internal static List<(EditableMesh Mesh, float[]? Color)> CollectParts(CadDocument document, Guid? solidId = null)
+    internal static List<(EditableMesh Mesh, float[]? Color)> CollectParts(
+        CadDocument document,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null,
+        bool includeReferences = true) =>
+        CollectNamedParts(document, solidId, classification, includeReferences)
+            .Select(part => (part.Mesh, part.Color))
+            .ToList();
+
+    internal static List<(string Name, EditableMesh Mesh, float[]? Color)> CollectNamedParts(
+        CadDocument document,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null,
+        bool includeReferences = true)
     {
         var evaluator = new CadModelEvaluator();
         var cache = evaluator.Evaluate(document);
-        var parts = new List<(EditableMesh Mesh, float[]? Color)>();
+        var parts = new List<(string Name, EditableMesh Mesh, float[]? Color)>();
         if (solidId is { } id)
         {
+            var entity = document.Entities.FirstOrDefault(item => item.Id == id);
             if (cache.CadMeshes.TryGetValue(id, out var solid) && solid.TriangleCount > 0)
+                parts.Add((NameOf(entity, parts.Count), solid, ColorOf(entity)));
+            else
             {
-                var entity = document.Entities.FirstOrDefault(item => item.Id == id);
-                parts.Add((solid, ColorOf(entity)));
+                var tess = entity is null ? null : CadEntityTessellator.TryTessellate(entity);
+                if (tess is { TriangleCount: > 0 })
+                    parts.Add((NameOf(entity, parts.Count), tess, ColorOf(entity)));
             }
 
             return parts;
@@ -42,52 +60,54 @@ public static class CadStlWriter
         {
             if (consumed.Contains(entity.Id))
                 continue;
-            if (!cache.CadMeshes.TryGetValue(entity.Id, out var mesh) || mesh.TriangleCount == 0)
+            if (!includeReferences && CadMannequin.Is(entity))
                 continue;
-            parts.Add((mesh, ColorOf(entity)));
+            if (classification is { IsEmpty: false }
+                && !CadClassificationQuery.Matches(document, entity, classification))
+                continue;
+            if (cache.CadMeshes.TryGetValue(entity.Id, out var mesh) && mesh.TriangleCount > 0)
+            {
+                parts.Add((NameOf(entity, parts.Count), mesh, ColorOf(entity)));
+                continue;
+            }
+
+            var tess = CadEntityTessellator.TryTessellate(entity);
+            if (tess is { TriangleCount: > 0 })
+                parts.Add((NameOf(entity, parts.Count), tess, ColorOf(entity)));
         }
 
         return parts;
     }
 
+    private static string NameOf(CadEntity? entity, int index) =>
+        string.IsNullOrWhiteSpace(entity?.Name) ? $"part-{index + 1}" : entity!.Name!;
+
     private static float[]? ColorOf(CadEntity? entity) =>
         entity?.Color ?? entity?.Style?.Color;
 
-    public static EditableMesh Collect(CadDocument document, Guid? solidId = null)
+    public static EditableMesh Collect(
+        CadDocument document,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null,
+        bool includeReferences = true)
     {
-        var evaluator = new CadModelEvaluator();
-        var cache = evaluator.Evaluate(document);
-        if (solidId is { } id && cache.CadMeshes.TryGetValue(id, out var solid))
-            return solid;
-
         EditableMesh? merged = null;
-        var consumed = OperandIds(document);
-        foreach (var entity in document.Entities)
-        {
-            if (consumed.Contains(entity.Id))
-                continue;
-            if (!cache.CadMeshes.TryGetValue(entity.Id, out var mesh) || mesh.TriangleCount == 0)
-                continue;
+        foreach (var (mesh, _) in CollectParts(document, solidId, classification, includeReferences))
             merged = merged is null ? mesh.Clone() : Concat(merged, mesh);
-        }
-
         return merged ?? new EditableMesh();
+    }
+
+    internal static bool IncludesNamedMannequin(CadDocument document, Guid? solidId)
+    {
+        if (solidId is not { } id)
+            return false;
+        var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+        return entity is not null && CadMannequin.Is(entity);
     }
 
     private static HashSet<Guid> OperandIds(CadDocument document)
     {
-        var ids = new HashSet<Guid>();
-        foreach (var entity in document.Entities)
-        {
-            if (!CadKinds.Is(entity, CadEntityKind.Boolean))
-                continue;
-            if ((entity.TargetId ?? entity.LeftId) is { } left)
-                ids.Add(left);
-            if ((entity.CutterId ?? entity.RightId) is { } right)
-                ids.Add(right);
-        }
-
-        return ids;
+        return CadConsumedOperands.Collect(document);
     }
 
     private static EditableMesh Concat(EditableMesh a, EditableMesh b)

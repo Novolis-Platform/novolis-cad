@@ -58,6 +58,27 @@ public static class CadQuery
             e.Summary)).ToArray();
     }
 
+    /// <summary>Select entities by layer, space, and tag.</summary>
+    public static IReadOnlyList<CadEntity> Select(CadDocument document, CadClassificationFilter filter) =>
+        CadClassificationQuery.Select(document, filter);
+
+    public static Novolis.Cad.Evaluation.CadMassReport Measure(
+        CadDocument document,
+        string? name = null,
+        CadClassificationFilter? classification = null,
+        float fluidDensityKgPerM3 = CadMaterials.FreshWaterDensity) =>
+        Novolis.Cad.Evaluation.CadMassProperties.Measure(document, name, classification, fluidDensityKgPerM3);
+
+    public static Novolis.Cad.Evaluation.CadBomDocument Bom(
+        CadDocument document,
+        CadClassificationFilter? classification = null) =>
+        Novolis.Cad.Evaluation.CadMassProperties.Bom(document, classification);
+
+    public static Novolis.Cad.Evaluation.CadValidationReport Validate(
+        CadDocument document,
+        CadClassificationFilter? classification = null) =>
+        Novolis.Cad.Evaluation.CadGeometryValidator.Validate(document, classification);
+
     public static CadQueryBounds Bounds(CadDocument document, string? name = null)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -73,7 +94,7 @@ public static class CadQuery
         if (entity is null)
             throw new InvalidOperationException($"No entity named '{name}'.");
         if (!CadSolidBounds.TryGet(document, entity, out var emin, out var emax))
-            throw new InvalidOperationException($"Entity '{name}' has no solid bounds.");
+            throw new InvalidOperationException($"Entity '{name}' has no measurable bounds.");
         return new CadQueryBounds(emin, emax);
     }
 

@@ -15,7 +15,7 @@ public static class CadSpaceTessellator
         if (space.Points is not { Count: >= 3 })
             return null;
 
-        var lift = space.Deck * CadVec.DeckHeightMeters;
+        var lift = CadVec.PlanLift(space);
         var ring = space.Points.Select(p => CadVec.To(p) + new Vector3(0, lift, 0)).ToArray();
         var min = ring[0];
         var max = ring[0];

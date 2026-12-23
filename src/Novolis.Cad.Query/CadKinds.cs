@@ -15,6 +15,13 @@ internal static class CadKinds
         CadEntityKind.Circle => "circle",
         CadEntityKind.Boolean => "boolean",
         CadEntityKind.Mesh => "mesh",
+        CadEntityKind.Extrude => "extrude",
+        CadEntityKind.Revolve => "revolve",
+        CadEntityKind.Hole => "hole",
+        CadEntityKind.Fillet => "fillet",
+        CadEntityKind.Chamfer => "chamfer",
+        CadEntityKind.Sketch => "sketch",
+        CadEntityKind.Mannequin => "mannequin",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
@@ -60,6 +67,27 @@ internal static class CadKinds
             case "mesh":
                 parsed = CadEntityKind.Mesh;
                 return true;
+            case "extrude":
+                parsed = CadEntityKind.Extrude;
+                return true;
+            case "revolve":
+                parsed = CadEntityKind.Revolve;
+                return true;
+            case "hole":
+                parsed = CadEntityKind.Hole;
+                return true;
+            case "fillet":
+                parsed = CadEntityKind.Fillet;
+                return true;
+            case "chamfer":
+                parsed = CadEntityKind.Chamfer;
+                return true;
+            case "sketch":
+                parsed = CadEntityKind.Sketch;
+                return true;
+            case "mannequin":
+                parsed = CadEntityKind.Mannequin;
+                return true;
             default:
                 return false;
         }
@@ -71,5 +99,7 @@ internal static class CadKinds
     public static bool IsSolid(CadEntity entity) =>
         TryParse(entity.Kind, out var kind)
         && kind is CadEntityKind.Box or CadEntityKind.Cylinder or CadEntityKind.Sphere
-            or CadEntityKind.Cone or CadEntityKind.Wedge or CadEntityKind.Boolean or CadEntityKind.Mesh;
+            or CadEntityKind.Cone or CadEntityKind.Wedge or CadEntityKind.Boolean or CadEntityKind.Mesh
+            or CadEntityKind.Extrude or CadEntityKind.Revolve or CadEntityKind.Hole
+            or CadEntityKind.Fillet or CadEntityKind.Chamfer;
 }

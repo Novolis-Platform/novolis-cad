@@ -15,7 +15,8 @@ public static class SubjectGeometryResolver
     public static ResolveResult Resolve(
         string subjectId,
         ICadHierarchySource hierarchy,
-        CadDocument document)
+        CadDocument document,
+        CadClassificationFilter? classification = null)
     {
         var diagnostics = new List<string>();
         var entityToNode = new Dictionary<Guid, string>();
@@ -35,6 +36,11 @@ public static class SubjectGeometryResolver
                 diagnostics.Add($"Missing entity {eid:N} for node {nodeId}.");
                 continue;
             }
+
+            if (classification is not null
+                && !classification.IsEmpty
+                && !CadClassificationQuery.Matches(document, entity, classification))
+                continue;
 
             var g = CadGeometryNormalizer.Normalize(entity, nodeId);
             if (g.Kind == DrawablePrimitiveKind.Unsupported)

@@ -9,4 +9,7 @@ public sealed class CadMaterialExtension
     public float[]? Albedo { get; set; }
     public float Roughness { get; set; } = 0.5f;
     public float Metalness { get; set; }
+
+    /// <summary>Optional density in kg/m³. Named presets still resolve through <see cref="CadMaterials"/>.</summary>
+    public float? Density { get; set; }
 }

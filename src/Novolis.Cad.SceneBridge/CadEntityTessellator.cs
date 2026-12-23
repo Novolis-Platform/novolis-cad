@@ -14,6 +14,9 @@ public static class CadEntityTessellator
         {
             "wall" => CadWallTessellator.TryTessellate(entity),
             "space" => CadSpaceTessellator.TryTessellate(entity),
+            "opening" => CadOpeningTessellator.TryTessellate(entity),
+            "elevator" => CadElevatorTessellator.TryTessellate(entity),
+            "mannequin" => CadMannequinMesh.Tessellate(entity),
             _ => CadSolidTessellator.TryTessellate(entity),
         };
     }

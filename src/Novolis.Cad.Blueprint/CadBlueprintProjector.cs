@@ -46,7 +46,7 @@ public static class CadBlueprintProjector
         foreach (var e in doc.Entities)
         {
             if (e.Kind is "wall" or "space" or "opening")
-                levelIndexes.Add(e.Deck);
+                levelIndexes.Add(CadVec.LevelIndexOf(e));
         }
 
         if (levelIndexes.Count == 0)
@@ -87,6 +87,9 @@ public static class CadBlueprintProjector
                 }
                 case "opening":
                     bp.Openings.Add(ToOpening(e, layerName));
+                    break;
+                case "elevator":
+                    bp.Spaces.Add(ToElevatorSpace(e, layerName));
                     break;
                 case "box" when LooksLikeShell(e):
                     bp.Shells.Add(ToShellFromBox(e));
@@ -313,7 +316,7 @@ public static class CadBlueprintProjector
     {
         Id = e.Id,
         Name = e.Name,
-        LevelIndex = e.Deck,
+        LevelIndex = CadVec.LevelIndexOf(e),
         A = e.A,
         B = e.B,
         Thickness = e.Thickness,
@@ -327,8 +330,21 @@ public static class CadBlueprintProjector
     {
         Id = e.Id,
         Name = e.Name ?? "Space",
-        LevelIndex = e.Deck,
+        LevelIndex = CadVec.LevelIndexOf(e),
         Kind = InferSpaceKind(e),
+        Footprint = e.Footprint ?? e.Points,
+        Height = e.Height,
+        LayerId = e.LayerId,
+        LayerName = e.LayerId is { } id && layerName.TryGetValue(id, out var n) ? n : null,
+        SourceEntityId = e.Id,
+    };
+
+    private static CadBlueprintSpace ToElevatorSpace(CadEntity e, Dictionary<Guid, string> layerName) => new()
+    {
+        Id = e.Id,
+        Name = e.Name ?? "Elevator",
+        LevelIndex = CadVec.LevelIndexOf(e),
+        Kind = "circulation",
         Footprint = e.Footprint ?? e.Points,
         Height = e.Height,
         LayerId = e.LayerId,
@@ -359,6 +375,8 @@ public static class CadBlueprintProjector
             "hatch" => "hatch",
             "hole" or "void" => "hole",
             "window" => "window",
+            "ramp" => "ramp",
+            "sliding" => "sliding",
             _ => "door",
         };
 
@@ -366,12 +384,13 @@ public static class CadBlueprintProjector
         {
             Id = e.Id,
             Name = e.Name,
-            LevelIndex = e.Deck,
+            LevelIndex = CadVec.LevelIndexOf(e),
             Kind = kind,
             ClearWidth = EstimateClearWidth(e),
             ClearHeight = e.Height > 0 ? e.Height : 2.1f,
             Footprint = e.Footprint,
             HostWallId = e.HostWallId,
+            Leaves = e.Leaves,
             LayerId = e.LayerId,
             LayerName = e.LayerId is { } id && layerName.TryGetValue(id, out var n) ? n : null,
             SourceEntityId = e.Id,

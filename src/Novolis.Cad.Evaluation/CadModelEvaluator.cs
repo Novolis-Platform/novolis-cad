@@ -49,18 +49,8 @@ public sealed class CadModelEvaluator
     private void RebuildCad(CadDocument document)
     {
         _cache.CadMeshes.Clear();
-        var byId = document.Entities.ToDictionary(e => e.Id);
-
-        foreach (var entity in OrderForCadEvaluation(document.Entities))
-        {
-            var kind = entity.Kind.ToLowerInvariant();
-            if (CadModelEvaluatorCadRebuild.TryEvaluateGenerator(this, entity, kind, byId, _cache))
-                continue;
-
-            var tess = CadSolidTessellator.TryTessellate(entity);
-            if (tess is not null)
-                _cache.CadMeshes[entity.Id] = tess;
-        }
+        foreach (var pair in Novolis.Cad.SceneBridge.CadFeatureRebuild.Evaluate(document))
+            _cache.CadMeshes[pair.Key] = pair.Value;
 
         _cache.CadRevision++;
     }
@@ -83,7 +73,7 @@ public sealed class CadModelEvaluator
         foreach (var entity in entities)
         {
             var kind = entity.Kind.ToLowerInvariant();
-            if (kind is not ("boolean" or "symmetry" or "split" or "connect"))
+            if (!Novolis.Cad.Primitives.CadFeatureKinds.IsGenerator(kind))
                 continue;
             isGenerator.Add(entity.Id);
             var set = new HashSet<Guid>();

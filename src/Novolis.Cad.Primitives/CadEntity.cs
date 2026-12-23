@@ -15,6 +15,15 @@ public sealed class CadEntity
 
     public Guid? ParentId { get; set; }
 
+    /// <summary>
+    /// Spaces this entity belongs to or bounds. A space entity is a member of itself.
+    /// An entity may belong to more than one space.
+    /// </summary>
+    public List<Guid>? SpaceIds { get; set; }
+
+    /// <summary>Orthogonal labels for include/exclude, independent of layers, spaces, and hierarchy.</summary>
+    public List<string>? Tags { get; set; }
+
     public string Kind { get; set; } = "line";
 
     public List<CadHook>? Hooks { get; set; }
@@ -37,10 +46,16 @@ public sealed class CadEntity
 
     public float Height { get; set; }
 
+    /// <summary>Driving dimension value in meters, or other feature scalar.</summary>
+    public float Value { get; set; }
+
     /// <summary>Wall / extruded thickness (meters). Also used as box width fallback.</summary>
     public float Thickness { get; set; }
 
-    /// <summary>Ship deck index; 0 = mid, negative = lower.</summary>
+    /// <summary>
+    /// Optional ship stacking index; 0 = mid, negative = lower.
+    /// Generic CAD uses layers for storeys and world Y for elevation.
+    /// </summary>
     public int Deck { get; set; }
 
     public float[]? HalfExtents { get; set; }
@@ -74,6 +89,12 @@ public sealed class CadEntity
     public List<string>? ConnectsSides { get; set; }
 
     public CadOpeningSwing? Swing { get; set; }
+
+    /// <summary>Moving panels of a door, French door, sliding door, hatch, or ramp. Each leaf carries its own swing.</summary>
+    public List<CadLeaf>? Leaves { get; set; }
+
+    /// <summary>Limited travel for an elevator car. Percent 0 is the lowest stop.</summary>
+    public CadTravel? Travel { get; set; }
 
     public string? Operation { get; set; }
 
@@ -160,8 +181,12 @@ public sealed class CadEntity
 
     public Dictionary<string, JsonElement>? Properties { get; set; }
 
+    /// <summary>Clamped mannequin joint angles in degrees, keyed by simplified joint names.</summary>
+    public Dictionary<string, float>? Joints { get; set; }
+
     [JsonIgnore]
-    public bool IsSolid => Kind is "box" or "cylinder" or "sphere" or "cone" or "wedge";
+    public bool IsSolid => Kind is "box" or "cylinder" or "sphere" or "cone" or "wedge"
+        or "mesh" or "extrude" or "revolve" or "hole" or "fillet" or "chamfer";
 
     [JsonIgnore]
     public string Summary
@@ -178,11 +203,30 @@ public sealed class CadEntity
                 "spline" => $"{name} — spline deg={Degree} cps={ControlPoints?.Count ?? 0}",
                 "box" when CadShipGeometry.TryGetBox(this, out _, out var he) =>
                     $"{name} — box {he.X * 2:0.##}×{he.Y * 2:0.##}×{he.Z * 2:0.##}",
-                "wall" => $"{name} — wall t={Thickness:0.##} h={Height:0.##} deck={Deck}",
-                "space" => $"{name} — space h={Height:0.##} deck={Deck}",
-                "opening" => $"{name} — opening {OpeningType ?? "door"}",
+                "wall" => Deck == 0
+                    ? $"{name} — wall t={Thickness:0.##} h={Height:0.##}"
+                    : $"{name} — wall t={Thickness:0.##} h={Height:0.##} deck={Deck}",
+                "space" => Deck == 0
+                    ? $"{name} — space h={Height:0.##}"
+                    : $"{name} — space h={Height:0.##} deck={Deck}",
+                "opening" => Leaves is { Count: > 0 }
+                    ? $"{name} — {OpeningType ?? "door"} leaves={Leaves.Count}"
+                    : $"{name} — opening {OpeningType ?? "door"}",
+                "elevator" => Travel is null
+                    ? $"{name} — elevator"
+                    : $"{name} — elevator {Travel.Percent:0.#}%",
                 "cylinder" => $"{name} — cylinder r={Radius:0.##} h={Height:0.##}",
                 "sphere" => $"{name} — sphere r={Radius:0.##}",
+                "sketch" => $"{name} — sketch",
+                "extrude" => $"{name} — extrude h={Height:0.##} {Mode ?? "boss"}",
+                "revolve" => $"{name} — revolve {Height:0.##}°",
+                "hole" => $"{name} — hole Ø={Radius * 2:0.##} {Mode ?? "through"}",
+                "fillet" => $"{name} — fillet r={Radius:0.##}",
+                "chamfer" => $"{name} — chamfer d={Thickness:0.##}",
+                "mannequin" => $"{name} — mannequin {(Mode ?? "stand")} h={(Height > 0f ? Height : 1.8f):0.##}",
+                "dimension" => Value > 0f
+                    ? $"{name} — dim {Value:0.###}"
+                    : $"{name} — dimension",
                 _ => $"{name} — {Kind}",
             };
         }

@@ -17,8 +17,10 @@ internal static class CadVecWorldPoints
             "wall" => WallPoints(entity),
             "space" => SpacePoints(entity),
             "opening" => OpeningPoints(entity),
+            "elevator" => ElevatorPoints(entity),
             "cylinder" or "cone" => CylinderConePoints(entity),
             "polyline" => PolylinePoints(entity),
+            "mannequin" => MannequinPoints(entity),
             _ => [],
         };
     }
@@ -100,23 +102,25 @@ internal static class CadVecWorldPoints
 
     private static IEnumerable<Vector3> WallPoints(CadEntity entity)
     {
+        var lift = new Vector3(0, CadVec.PlanLift(entity), 0);
         if (entity.A is not null)
-            yield return CadVec.To(entity.A);
+            yield return CadVec.To(entity.A) + lift;
         if (entity.B is not null)
-            yield return CadVec.To(entity.B) + new Vector3(0, System.Math.Max(0f, entity.Height), 0);
+            yield return CadVec.To(entity.B) + lift + new Vector3(0, System.Math.Max(0f, entity.Height), 0);
         if (entity.Points is null)
             yield break;
         foreach (var p in entity.Points)
-            yield return CadVec.To(p);
+            yield return CadVec.To(p) + lift;
     }
 
     private static IEnumerable<Vector3> SpacePoints(CadEntity entity)
     {
         if (entity.Points is null)
             yield break;
+        var lift = new Vector3(0, CadVec.PlanLift(entity), 0);
         foreach (var p in entity.Points)
         {
-            var v = CadVec.To(p);
+            var v = CadVec.To(p) + lift;
             yield return v;
             yield return v + new Vector3(0, System.Math.Max(0f, entity.Height), 0);
         }
@@ -124,24 +128,52 @@ internal static class CadVecWorldPoints
 
     private static IEnumerable<Vector3> OpeningPoints(CadEntity entity)
     {
+        var lift = new Vector3(0, CadVec.PlanLift(entity), 0);
+        if (entity.Leaves is { Count: > 0 })
+        {
+            foreach (var leaf in entity.Leaves)
+            {
+                foreach (var corner in CadLeafPose.Corners(leaf))
+                    yield return corner + lift;
+            }
+        }
+
         if (entity.Footprint is not null)
         {
             foreach (var p in entity.Footprint)
-                yield return CadVec.To(p);
+                yield return CadVec.To(p) + lift;
             yield break;
         }
 
         if (entity.Points is not null)
         {
             foreach (var p in entity.Points)
-                yield return CadVec.To(p);
+                yield return CadVec.To(p) + lift;
             yield break;
         }
 
         if (entity.A is not null && entity.B is not null)
         {
-            yield return CadVec.To(entity.A);
-            yield return CadVec.To(entity.B);
+            yield return CadVec.To(entity.A) + lift;
+            yield return CadVec.To(entity.B) + lift;
+        }
+    }
+
+    private static IEnumerable<Vector3> ElevatorPoints(CadEntity entity)
+    {
+        if (entity.Footprint is null)
+            yield break;
+        var minY = entity.Travel?.Min ?? 0f;
+        var maxY = entity.Travel?.Max ?? minY;
+        var carY = entity.Travel?.Position() ?? minY;
+        var carTop = carY + MathF.Max(0.2f, entity.Height);
+        foreach (var p in entity.Footprint)
+        {
+            var v = CadVec.To(p);
+            yield return new Vector3(v.X, minY, v.Z);
+            yield return new Vector3(v.X, maxY, v.Z);
+            yield return new Vector3(v.X, carY, v.Z);
+            yield return new Vector3(v.X, carTop, v.Z);
         }
     }
 
@@ -153,6 +185,21 @@ internal static class CadVecWorldPoints
         var hy = entity.Height * 0.5f;
         yield return center + new Vector3(entity.Radius, hy, entity.Radius);
         yield return center - new Vector3(entity.Radius, hy, entity.Radius);
+    }
+
+    private static IEnumerable<Vector3> MannequinPoints(CadEntity entity)
+    {
+        var world = CadMannequinSolver.Solve(entity);
+        var height = CadMannequin.HeightOf(entity);
+        foreach (CadMannequinPart part in Enum.GetValues<CadMannequinPart>())
+        {
+            if (part == CadMannequinPart.Count)
+                continue;
+            var position = world.Position(part);
+            var radius = CadMannequinBind.Radius(part, height);
+            yield return position + new Vector3(radius);
+            yield return position - new Vector3(radius);
+        }
     }
 
     private static IEnumerable<Vector3> PolylinePoints(CadEntity entity)

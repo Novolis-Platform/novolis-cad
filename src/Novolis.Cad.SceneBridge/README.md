@@ -6,7 +6,7 @@
 
 # Novolis.Cad.SceneBridge
 
-Avalonia-free bridge from `.cadjson` (`CadDocument`) to `.nov3djson` (`SceneDocument`). Tessellates solids, walls, and space floor plates; maps materials and copies camera/light entities.
+Avalonia-free bridge from `.cadjson` (`CadDocument`) to `.nov3djson` (`SceneDocument`). Tessellates solids, walls, openings, and space floor plates; maps materials and copies camera/light entities. `CadSceneBridgeOptions.Classification` include/excludes by layer, space, and tag.
 
 ## Install
 
@@ -30,6 +30,7 @@ var scene = CadSceneBridge.ToSceneDocument(cad, new CadSceneBridgeOptions
 {
     EnsureStudioLights = true,
     IncludeSpaceCeilings = false,
+    Classification = new CadClassificationFilter { IncludeSpaceNames = ["CABIN"] },
 });
 
 SceneSerializer.Save(scene, "room.nov3djson");
@@ -46,7 +47,8 @@ CadSceneBridge.SaveNov3dJson(cad, "room.nov3djson", options);
 | `CadSceneBridge.SaveNov3dJson(cad, path, options?)` | `ToSceneDocument` + `SceneSerializer.Save` |
 | `CadSceneBridgeOptions.EnsureStudioLights` | Add Key/Fill/Rim when scene has no lights |
 | `CadSceneBridgeOptions.IncludeSpaceCeilings` | Ceiling plates when tessellating `space` entities |
-| `CadEntityTessellator.TryTessellate(CadEntity)` | Route entity to wall/space/solid tessellator |
+| `CadSceneBridgeOptions.Classification` | Keep only entities that match layers, spaces, and tags |
+| `CadEntityTessellator.TryTessellate(CadEntity)` | Route entity to wall/space/opening/solid tessellator |
 | `CadSolidTessellator.TryTessellate` / `Box` / `Sphere` / `Cylinder` | Solid mesh generation |
 | `CadWallTessellator.TryTessellate(CadEntity)` | Wall slab tessellation (A–B or polyline) |
 | `CadSpaceTessellator.TryTessellate(space, includeCeiling)` | Space floor plate tessellation |

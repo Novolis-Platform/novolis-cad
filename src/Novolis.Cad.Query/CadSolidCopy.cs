@@ -6,27 +6,14 @@ namespace Novolis.Cad.Query;
 /// <summary>Copy or drop a reachable solid graph inside a document.</summary>
 internal static class CadSolidCopy
 {
-    public static HashSet<Guid> OperandIds(CadDocument document)
-    {
-        var ids = new HashSet<Guid>();
-        foreach (var entity in document.Entities)
-        {
-            if (!CadKinds.Is(entity, CadEntityKind.Boolean))
-                continue;
-            if ((entity.TargetId ?? entity.LeftId) is { } left)
-                ids.Add(left);
-            if ((entity.CutterId ?? entity.RightId) is { } right)
-                ids.Add(right);
-        }
-
-        return ids;
-    }
+    public static HashSet<Guid> OperandIds(CadDocument document) =>
+        CadConsumedOperands.Collect(document);
 
     public static List<CadEntity> Roots(CadDocument document)
     {
         var consumed = OperandIds(document);
         return document.Entities
-            .Where(entity => CadKinds.IsSolid(entity) && !consumed.Contains(entity.Id))
+            .Where(entity => (CadKinds.IsSolid(entity) || CadMannequin.Is(entity)) && !consumed.Contains(entity.Id))
             .ToList();
     }
 
@@ -45,6 +32,10 @@ internal static class CadSolidCopy
         if (roots.Count > 1)
             throw new InvalidOperationException($"More than one root solid is named '{name}'.");
 
+        var figure = matches.FirstOrDefault(CadMannequin.Is);
+        if (figure is not null)
+            return figure;
+
         var solid = matches.FirstOrDefault(CadKinds.IsSolid);
         if (solid is null)
             throw new InvalidOperationException($"Entity '{name}' is not a solid.");
@@ -62,6 +53,13 @@ internal static class CadSolidCopy
 
     public static void RemoveGraph(CadDocument document, Guid rootId)
     {
+        var entity = document.Entities.FirstOrDefault(item => item.Id == rootId);
+        if (entity is not null && CadMannequin.Is(entity))
+        {
+            document.Entities.Remove(entity);
+            return;
+        }
+
         var order = CadSolidGraph.RequireOrder(document, rootId);
         var ids = order.Select(node => node.Entity.Id).ToHashSet();
         document.Entities.RemoveAll(entity => ids.Contains(entity.Id));
@@ -80,8 +78,11 @@ internal static class CadSolidCopy
             clone.Id = ids[entity.Id];
             clone.LayerId = null;
             clone.ParentId = entity.ParentId is { } parent && ids.ContainsKey(parent) ? ids[parent] : null;
-            clone.LeftId = clone.TargetId = left is { } a ? ids[a] : null;
-            clone.RightId = clone.CutterId = right is { } b ? ids[b] : null;
+            clone.LeftId = clone.TargetId = left is { } a ? ids[a] : Remap(ids, entity.TargetId ?? entity.LeftId);
+            clone.RightId = clone.CutterId = right is { } b ? ids[b] : Remap(ids, entity.CutterId ?? entity.RightId);
+            clone.SourceId = Remap(ids, entity.SourceId);
+            if (entity.MemberIds is not null)
+                clone.MemberIds = entity.MemberIds.Select(id => ids.TryGetValue(id, out var mapped) ? mapped : id).ToList();
             if (clone.Name is { } name)
                 clone.Name = NextName(document, name, staged);
             staged.Add(clone);
@@ -96,6 +97,9 @@ internal static class CadSolidCopy
 
         return ids[rootId];
     }
+
+    private static Guid? Remap(Dictionary<Guid, Guid> ids, Guid? id) =>
+        id is { } value && ids.TryGetValue(value, out var mapped) ? mapped : id;
 
     public static string NextName(CadDocument document, string name, List<CadEntity>? staged = null)
     {

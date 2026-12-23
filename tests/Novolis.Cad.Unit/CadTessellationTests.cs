@@ -40,6 +40,14 @@ public sealed class CadTessellationTests
         var wall = new CadEntity { Kind = "wall", A = [0, 0, 0], B = [2, 0, 0], Height = 2, Thickness = 0.2f };
         await Assert.That(CadEntityTessellator.TryTessellate(wall)).IsNotNull();
 
+        var opening = new CadEntity
+        {
+            Kind = "opening",
+            Height = 2.1f,
+            Footprint = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(0.9f, 0, 0), CadVec.Xyz(0.9f, 0, 0.1f), CadVec.Xyz(0, 0, 0.1f)],
+        };
+        await Assert.That(CadEntityTessellator.TryTessellate(opening)).IsNotNull();
+
         var sphere = new CadEntity { Kind = "sphere", Center = [0, 1, 0], Radius = 1 };
         await Assert.That(CadEntityTessellator.TryTessellate(sphere)!.VertexCount).IsGreaterThan(10);
 
@@ -107,5 +115,39 @@ public sealed class CadTessellationTests
         await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(1);
         await Assert.That(scene.Nodes.OfType<MaterialNode>().Any(m => m.Name == "Steel")).IsTrue();
         await Assert.That(scene.Nodes.OfType<MeshNode>().Any(m => m.Name == "Cabin")).IsTrue();
+    }
+
+    [Test]
+    public async Task SpaceTessellator_UsesWorldY_WhenGeometryAlreadyHasElevation()
+    {
+        var space = new CadEntity
+        {
+            Kind = "space",
+            Deck = 1,
+            Height = 2.6f,
+            Points = [CadVec.Xyz(0, 3.6f, 0), CadVec.Xyz(4, 3.6f, 0), CadVec.Xyz(4, 3.6f, 3), CadVec.Xyz(0, 3.6f, 3)],
+        };
+
+        var floor = CadSpaceTessellator.TryTessellate(space);
+        await Assert.That(floor).IsNotNull();
+        await Assert.That(floor!.Vertices.Min(vertex => vertex.Y)).IsGreaterThan(3.5f);
+        await Assert.That(floor.Vertices.Max(vertex => vertex.Y)).IsLessThan(3.8f);
+    }
+
+    [Test]
+    public async Task SpaceTessellator_LiftsPlanGeometryByShipDeck()
+    {
+        var space = new CadEntity
+        {
+            Kind = "space",
+            Deck = 1,
+            Height = 2.4f,
+            Points = [CadVec.Xz(0, 0), CadVec.Xz(4, 0), CadVec.Xz(4, 3), CadVec.Xz(0, 3)],
+        };
+
+        var floor = CadSpaceTessellator.TryTessellate(space);
+        await Assert.That(floor).IsNotNull();
+        await Assert.That(floor!.Vertices.Min(vertex => vertex.Y)).IsGreaterThan(3.5f);
+        await Assert.That(floor.Vertices.Max(vertex => vertex.Y)).IsLessThan(3.8f);
     }
 }

@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace Novolis.Cad.Primitives;
 
+/// <summary>Legacy opening swing in radians. Prefer <see cref="CadLeaf.Swing"/> on each leaf.</summary>
 public sealed class CadOpeningSwing
 {
     public float StartAngle { get; set; }

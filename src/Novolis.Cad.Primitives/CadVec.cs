@@ -29,10 +29,34 @@ public static class CadVec
     public static int DeckFromElevation(float elevation) =>
         (int)MathF.Round(elevation / DeckHeightMeters);
 
+    /// <summary>
+    /// Extra Y applied when a wall, space, or opening is stored on the plan (Y ≈ 0)
+    /// and stacked by the ship <see cref="CadEntity.Deck"/> index. Geometry that already
+    /// carries world Y is left in place.
+    /// </summary>
+    public static float PlanLift(CadEntity entity)
+    {
+        var kind = entity.Kind.ToLowerInvariant();
+        if (kind is not ("wall" or "space" or "opening" or "elevator"))
+            return 0f;
+        return HasWorldElevation(entity) ? 0f : entity.Deck * DeckHeightMeters;
+    }
+
+    /// <summary>Blueprint / isolate level: ship deck index, or elevation when geometry already has world Y.</summary>
+    public static int LevelIndexOf(CadEntity entity)
+    {
+        var kind = entity.Kind.ToLowerInvariant();
+        if (kind is "wall" or "space" or "opening" or "elevator" && HasWorldElevation(entity))
+            return DeckFromElevation(GeometryElevation(entity));
+        return entity.Deck;
+    }
+
     /// <summary>Representative elevation (world Y) for level filtering.</summary>
     public static float ElevationOf(CadEntity entity) => entity.Kind.ToLowerInvariant() switch
     {
-        "wall" or "space" or "opening" => entity.Deck * DeckHeightMeters,
+        "wall" or "space" or "opening" or "elevator" => HasWorldElevation(entity)
+            ? GeometryElevation(entity)
+            : entity.Deck * DeckHeightMeters,
         "line" => To(entity.A).Y,
         "rect" => To(entity.A).Y,
         "circle" or "arc" => To(entity.Center).Y,
@@ -50,10 +74,15 @@ public static class CadVec
     public static bool MatchesLevel(CadEntity entity, float elevation, float tolerance)
     {
         var kind = entity.Kind.ToLowerInvariant();
-        if (kind is "wall" or "space" or "opening" || (kind == "box" && IsDeckBandedBox(entity)))
+        if (kind is "wall" or "space" or "opening" or "elevator")
         {
+            if (HasWorldElevation(entity))
+                return MathF.Abs(ElevationOf(entity) - elevation) <= System.Math.Max(0.001f, tolerance);
             return entity.Deck == DeckFromElevation(elevation);
         }
+
+        if (kind == "box" && IsDeckBandedBox(entity))
+            return entity.Deck == DeckFromElevation(elevation);
 
         return MathF.Abs(ElevationOf(entity) - elevation) <= System.Math.Max(0.001f, tolerance);
     }
@@ -62,6 +91,31 @@ public static class CadVec
     /// Ship volumes stamp <see cref="CadEntity.Points"/> and/or opening metadata so deck 0 is not
     /// mistaken for an unset deck (geometric center Y would fail IsolateLevel at elevation 0).
     /// </summary>
+    private static bool HasWorldElevation(CadEntity entity) =>
+        MathF.Abs(GeometryElevation(entity)) > 0.001f;
+
+    private static float GeometryElevation(CadEntity entity)
+    {
+        var kind = entity.Kind.ToLowerInvariant();
+        if (kind is "opening" or "elevator")
+        {
+            if (entity.Travel is not null)
+                return entity.Travel.Position();
+            if (entity.Footprint is { Count: > 0 })
+                return To(entity.Footprint[0]).Y;
+            if (entity.Points is { Count: > 0 })
+                return To(entity.Points[0]).Y;
+        }
+
+        if (entity.Points is { Count: > 0 })
+            return To(entity.Points[0]).Y;
+        if (entity.A is { Length: >= 3 })
+            return entity.A[1];
+        if (entity.Footprint is { Count: > 0 })
+            return To(entity.Footprint[0]).Y;
+        return 0f;
+    }
+
     public static bool IsDeckBandedBox(CadEntity entity) =>
         entity.Points is { Count: >= 2 }
         || !string.IsNullOrWhiteSpace(entity.OpeningType)

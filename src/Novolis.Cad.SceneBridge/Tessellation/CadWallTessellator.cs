@@ -13,7 +13,7 @@ public static class CadWallTessellator
         if (!string.Equals(wall.Kind, "wall", StringComparison.OrdinalIgnoreCase))
             return null;
 
-        var lift = wall.Deck * CadVec.DeckHeightMeters;
+        var lift = CadVec.PlanLift(wall);
         var h = MathF.Max(0.5f, wall.Height <= 0 ? 2.4f : wall.Height);
         var thickness = MathF.Max(0.08f, wall.Thickness <= 0 ? 0.15f : wall.Thickness);
 

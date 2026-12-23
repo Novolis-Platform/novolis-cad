@@ -6,7 +6,7 @@
 
 # Novolis.Cad.Query
 
-Typed fluent CAD authoring and compact `.cadjson` query. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, PNG, and SVG.
+Typed fluent CAD authoring and compact `.cadjson` query. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, OBJ, STEP, PNG, and SVG.
 
 Novolis frame is **+Y up**. Ground is `CadPlane.Xz`.
 
@@ -31,19 +31,32 @@ var plate = CadModel.Workplane(CadPlane.Xz)
 
 plate.Save("plate.cadjson");
 plate.ExportStl("plate.stl");
+plate.ExportObj("plate.obj");
+plate.ExportStep("plate.step");
 plate.ExportPng("plate.png");
 plate.ExportSvg("plate.svg", view => view.Orbit(45).Elevation(45).AimAt(0, 0, 0));
 ```
 
-`Hole` takes a diameter in meters. Preview cameras default to 45° orbit, 45° elevation, aimed at workspace origin, with distance fitted to the model.
+`Hole` takes a diameter in meters. Preview cameras default to 45° orbit, 45° elevation, aimed at the drawn bounds center, with distance fitted to the model.
 
 ## Query
 
 ```csharp
+using Novolis.Cad.Primitives;
+
 var doc = CadQuery.Load("plate.cadjson");
 Console.WriteLine(CadQuery.Describe(doc));
 var hits = CadQuery.Find(doc, CadEntityKind.Boolean);
+var tagged = CadQuery.Select(doc, new CadClassificationFilter
+{
+    IncludeSpaceNames = ["STAIR"],
+    IncludeTags = ["opening"],
+    IncludeLayerNames = ["L0"],
+});
 var bounds = CadQuery.Bounds(doc);
+var mass = CadQuery.Measure(doc, "plate");
+CadQuery.Bom(doc);
+var check = CadQuery.Validate(doc);
 ```
 
 ### Geometry and scope
@@ -64,6 +77,20 @@ layer, preserving shared IDs within the copy and disambiguating names. Use match
 units and axes. External linked structures and sidecar merges are outside this API.
 `Translate` mutates each reachable entity once per call. Another root referencing
 that same entity will see the move.
+
+## Mannequin
+
+```csharp
+var session = CadSession.Create("crew");
+session.Mannequin("Pilot")
+    .Sit()
+    .Knee(CadMannequinSide.Left, 95f)
+    .Elbow(CadMannequinSide.Right, 40f)
+    .NeckYaw(-15f);
+session.Save("crew.cadjson");
+```
+
+The figure is a non-solid 1.80 m reference. Pose presets are `CadMannequinPose.Stand`, `Sit`, `Crouch`, and `Reach`. Joint writes use `CadMannequinSide`, `CadMannequinPart`, and `CadMannequinJoint`, and snap to the nearest human extreme.
 
 ## Named faces
 
@@ -102,10 +129,11 @@ plate.Save(@"D:\out\plate.cadjson");
 | `Workplane.Box` / `Cylinder` / `Sphere` | Solids on the workplane |
 | `Workplane.Rect` / `Circle` / `Extrude` | Sketch then extrude |
 | `Workplane.Faces(CadFace)` / `Hole` / `Cut` / `Union` | Face workplane, diameter hole, booleans |
-| `CadQuery.Describe` / `Find` / `Bounds` | Compact document summaries |
+| `CadQuery.Describe` / `Find` / `Select` / `Bounds` / `Measure` / `Bom` / `Validate` | Compact document summaries, classification, mass properties, BOM, and collider validation |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
-| `CadSession` | Open an existing `.cadjson`, edit named solids, save |
+| `CadSession` | Open an existing `.cadjson`, edit named solids, import/export STL, OBJ, and STEP, save |
+| `CadSession.Mannequin` / `Rig` / `Pose` | Insert a painter figure; typed pose, body-part, and joint enums with human clamps |
 | `Body` / `FaceRef` / `Sketch` | Named faces, face-local extrude, immutable booleans |
 
 ## Related / dogfood
