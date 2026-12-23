@@ -41,12 +41,12 @@ public sealed class CadPhysExporter
                 continue;
             if (CadMannequin.Is(entity))
                 continue;
-            if (TryAddPrimitive(phys, entity))
+            if (TryAddPrimitive(phys, document, entity))
                 continue;
             var mesh = MeshOf(entity, cache);
             if (mesh is not { TriangleCount: > 0 })
                 continue;
-            AddMeshCollider(phys, entity, mesh);
+            AddMeshCollider(phys, document, entity, mesh);
         }
 
         return phys;
@@ -60,7 +60,7 @@ public sealed class CadPhysExporter
         File.WriteAllText(path, JsonSerializer.Serialize(phys, _json));
     }
 
-    private static bool TryAddPrimitive(CadPhysDocument phys, CadEntity entity)
+    private static bool TryAddPrimitive(CadPhysDocument phys, CadDocument document, CadEntity entity)
     {
         switch (entity.Kind.ToLowerInvariant())
         {
@@ -77,7 +77,7 @@ public sealed class CadPhysExporter
                     Kind = "box",
                     Center = CadVec.From(boxCenter),
                     HalfExtents = CadVec.From(he),
-                    Body = BodyOf(entity, 8f * he.X * he.Y * he.Z, BoxInertia(1f, he)),
+                    Body = BodyOf(document, entity, 8f * he.X * he.Y * he.Z, BoxInertia(1f, he)),
                 });
                 _ = verts;
                 _ = inds;
@@ -97,6 +97,7 @@ public sealed class CadPhysExporter
                     Center = (float[])entity.Center.Clone(),
                     Radius = entity.Radius,
                     Body = BodyOf(
+                        document,
                         entity,
                         4f / 3f * MathF.PI * entity.Radius * entity.Radius * entity.Radius,
                         [
@@ -121,7 +122,7 @@ public sealed class CadPhysExporter
                     A = CadVec.Xyz(entity.Center[0], entity.Center[1] - entity.Height * 0.5f, entity.Center[2]),
                     B = CadVec.Xyz(entity.Center[0], entity.Center[1] + entity.Height * 0.5f, entity.Center[2]),
                     Radius = entity.Radius,
-                    Body = BodyOf(entity, MathF.PI * entity.Radius * entity.Radius * entity.Height, inertia: null),
+                    Body = BodyOf(document, entity, MathF.PI * entity.Radius * entity.Radius * entity.Height, inertia: null),
                 });
                 return true;
             }
@@ -130,7 +131,7 @@ public sealed class CadPhysExporter
         }
     }
 
-    private static void AddMeshCollider(CadPhysDocument phys, CadEntity entity, EditableMesh source)
+    private static void AddMeshCollider(CadPhysDocument phys, CadDocument document, CadEntity entity, EditableMesh source)
     {
         var mesh = new CadMesh
         {
@@ -151,7 +152,7 @@ public sealed class CadPhysExporter
             Kind = "triangleMesh",
             MeshId = mesh.Id,
             Center = CadVec.From(CadMeshMeasure.Centroid(source)),
-            Body = BodyOf(entity, volume, BoxInertia(1f, he)),
+            Body = BodyOf(document, entity, volume, BoxInertia(1f, he)),
         });
     }
 
@@ -183,9 +184,9 @@ public sealed class CadPhysExporter
         return new Vector3(MathF.Max(he.X, 1e-4f), MathF.Max(he.Y, 1e-4f), MathF.Max(he.Z, 1e-4f));
     }
 
-    private static CadColliderBody BodyOf(CadEntity entity, float volumeM3, float[]? inertia)
+    private static CadColliderBody BodyOf(CadDocument document, CadEntity entity, float volumeM3, float[]? inertia)
     {
-        var mass = CadMassProperties.MassKg(entity, volumeM3);
+        var mass = CadMassProperties.MassKg(document, entity, volumeM3);
         if (mass <= 0f)
             mass = 1f;
         if (inertia is { Length: 3 })

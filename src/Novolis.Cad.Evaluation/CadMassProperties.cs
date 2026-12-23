@@ -22,7 +22,7 @@ public static class CadMassProperties
         if (parts.Count == 0)
             throw new InvalidOperationException("Document has no measurable solid.");
 
-        var report = Combine(document.Name, parts, fluidDensityKgPerM3);
+        var report = Combine(document, parts, fluidDensityKgPerM3);
         if (!string.IsNullOrWhiteSpace(name) && parts.Count == 1)
             report.Name = parts[0].Entity.Name ?? name;
         return report;
@@ -36,7 +36,7 @@ public static class CadMassProperties
         var bom = new CadBomDocument { Name = document.Name };
         foreach (var part in Collect(document, name: null, classification))
         {
-            var line = LineOf(part);
+            var line = LineOf(document, part);
             bom.Lines.Add(line);
             bom.VolumeM3 += line.VolumeM3;
             bom.AreaM2 += line.AreaM2;
@@ -59,6 +59,9 @@ public static class CadMassProperties
 
     public static float MassKg(CadEntity entity, float volumeM3) =>
         volumeM3 * CadMaterials.DensityOf(entity);
+
+    public static float MassKg(CadDocument document, CadEntity entity, float volumeM3) =>
+        volumeM3 * CadMaterials.DensityOf(document, entity);
 
     private static List<MeasuredPart> Collect(
         CadDocument document,
@@ -100,7 +103,7 @@ public static class CadMassProperties
         return CadEntityTessellator.TryTessellate(entity);
     }
 
-    private static CadMassReport Combine(string documentName, List<MeasuredPart> parts, float fluidDensity)
+    private static CadMassReport Combine(CadDocument document, List<MeasuredPart> parts, float fluidDensity)
     {
         var volume = 0f;
         var area = 0f;
@@ -111,7 +114,7 @@ public static class CadMassProperties
             var partVolume = CadMeshMeasure.Volume(part.Mesh);
             volume += partVolume;
             area += CadMeshMeasure.Area(part.Mesh);
-            mass += MassKg(part.Entity, partVolume);
+            mass += MassKg(document, part.Entity, partVolume);
             moment += CadMeshMeasure.Centroid(part.Mesh) * partVolume;
         }
 
@@ -121,7 +124,7 @@ public static class CadMassProperties
         var centroid = volume > 1e-12f ? moment / volume : Vector3.Zero;
         return new CadMassReport
         {
-            Name = documentName,
+            Name = document.Name,
             Material = parts.Count == 1 ? CadMaterials.NameOf(parts[0].Entity) : "mixed",
             DensityKgPerM3 = density,
             VolumeM3 = volume,
@@ -135,18 +138,19 @@ public static class CadMassProperties
         };
     }
 
-    private static CadBomLine LineOf(MeasuredPart part)
+    private static CadBomLine LineOf(CadDocument document, MeasuredPart part)
     {
         var volume = CadMeshMeasure.Volume(part.Mesh);
+        var resolved = CadMaterialLibrary.For(document).Resolve(part.Entity);
         return new CadBomLine
         {
             Name = part.Entity.Name ?? part.Entity.Kind,
             Kind = part.Entity.Kind,
-            Material = CadMaterials.NameOf(part.Entity),
-            DensityKgPerM3 = CadMaterials.DensityOf(part.Entity),
+            Material = resolved.Name,
+            DensityKgPerM3 = CadMaterials.DensityOf(document, part.Entity),
             VolumeM3 = volume,
             AreaM2 = CadMeshMeasure.Area(part.Mesh),
-            MassKg = MassKg(part.Entity, volume),
+            MassKg = MassKg(document, part.Entity, volume),
         };
     }
 

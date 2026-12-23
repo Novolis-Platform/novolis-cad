@@ -12,4 +12,13 @@ public sealed class CadMaterialExtension
 
     /// <summary>Optional density in kg/m³. Named presets still resolve through <see cref="CadMaterials"/>.</summary>
     public float? Density { get; set; }
+
+    /// <summary>Surface emission strength for a diffuser, screen, or status lamp.</summary>
+    public float Emission { get; set; }
+
+    public float Coat { get; set; }
+    public float Sheen { get; set; }
+    public float GrainMm { get; set; }
+    public float ReliefMm { get; set; }
+    public string? Surface { get; set; }
 }

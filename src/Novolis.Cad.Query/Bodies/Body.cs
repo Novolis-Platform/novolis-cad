@@ -132,7 +132,7 @@ public sealed class Body
     public float Area => Novolis.Cad.Evaluation.CadMeshMeasure.Area(CadStlWriter.Collect(Document, RootId));
 
     /// <summary>Mass in kilograms from volume and the root material density.</summary>
-    public float MassKg => Novolis.Cad.Evaluation.CadMassProperties.MassKg(Root, Volume);
+    public float MassKg => Novolis.Cad.Evaluation.CadMassProperties.MassKg(Document, Root, Volume);
 
     /// <summary>Open a named root solid from an existing document. Faces reseed from the current bounds.</summary>
     public static Body Open(CadDocument document, string name)

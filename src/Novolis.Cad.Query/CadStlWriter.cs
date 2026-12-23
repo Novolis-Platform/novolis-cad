@@ -53,12 +53,12 @@ public static class CadStlWriter
         {
             var entity = document.Entities.FirstOrDefault(item => item.Id == id);
             if (cache.CadMeshes.TryGetValue(id, out var solid) && solid.TriangleCount > 0)
-                parts.Add((id, NameOf(entity, parts.Count), solid, ColorOf(entity)));
+                parts.Add((id, NameOf(entity, parts.Count), solid, ColorOf(document, entity)));
             else
             {
                 var tess = entity is null ? null : CadEntityTessellator.TryTessellate(entity);
                 if (tess is { TriangleCount: > 0 })
-                    parts.Add((id, NameOf(entity, parts.Count), tess, ColorOf(entity)));
+                    parts.Add((id, NameOf(entity, parts.Count), tess, ColorOf(document, entity)));
             }
 
             return parts;
@@ -76,13 +76,13 @@ public static class CadStlWriter
                 continue;
             if (cache.CadMeshes.TryGetValue(entity.Id, out var mesh) && mesh.TriangleCount > 0)
             {
-                parts.Add((entity.Id, NameOf(entity, parts.Count), mesh, ColorOf(entity)));
+                parts.Add((entity.Id, NameOf(entity, parts.Count), mesh, ColorOf(document, entity)));
                 continue;
             }
 
             var tess = CadEntityTessellator.TryTessellate(entity);
             if (tess is { TriangleCount: > 0 })
-                parts.Add((entity.Id, NameOf(entity, parts.Count), tess, ColorOf(entity)));
+                parts.Add((entity.Id, NameOf(entity, parts.Count), tess, ColorOf(document, entity)));
         }
 
         return parts;
@@ -91,8 +91,15 @@ public static class CadStlWriter
     private static string NameOf(CadEntity? entity, int index) =>
         string.IsNullOrWhiteSpace(entity?.Name) ? $"part-{index + 1}" : entity!.Name!;
 
-    private static float[]? ColorOf(CadEntity? entity) =>
-        entity?.Color ?? entity?.Style?.Color;
+    private static float[]? ColorOf(CadDocument document, CadEntity? entity)
+    {
+        if (entity is null)
+            return null;
+        var resolved = CadMaterialLibrary.For(document).Resolve(entity);
+        if (resolved.Albedo is { Length: >= 3 })
+            return resolved.Albedo;
+        return entity.Color ?? entity.Style?.Color;
+    }
 
     public static EditableMesh Collect(
         CadDocument document,

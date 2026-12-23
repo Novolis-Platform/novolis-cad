@@ -13,6 +13,8 @@ var options = RenderOptions.For(RenderPreset.Cinematic) with
 CadCycles.Render(folder, solids, finish, lights, views, options);
 ```
 
+`CadCyclesResources.Translate` is the document path: it reads the shape catalog and entity intensity, paints each solid from that material, and builds one Cycles area lamp per CAD lamp. `CadCycles.Render(folder, document, solids, views, options)` uses that translation.
+
 The optional ready callback receives a frame name after atomic delivery. Different workers can invoke it concurrently and out of order. A callback may draw overlays on the delivered file. The raw cache stays unchanged. CadWalkthrough.Gif accepts a producer callback to overlap global palette generation with rendering and then encode the completed frames in numeric order.
 
 | Preset | Pixels | Sample ceiling | Noise threshold | Bounces |

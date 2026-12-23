@@ -28,16 +28,34 @@ public static class CadCycles
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(folder);
     ArgumentNullException.ThrowIfNull(document);
-    var solids = CadTourSolids.Remaining(document, solidId, classification);
-    if (solids.Count == 0)
+    var resources = CadCyclesResources.Translate(document, CadTourSolids.Remaining(document, solidId, classification));
+    if (resources.Solids.Count == 0)
       throw new InvalidOperationException("Document has no drawable mesh.");
 
-    var cameras = CadStillRig.DefaultViews(solids, views);
-    var lights = CadStillRig.DefaultLights(solids);
+    var cameras = CadStillRig.DefaultViews(resources.Solids, views);
+    var lights = resources.Lights.Count > 0 ? resources.Lights : CadStillRig.DefaultLights(resources.Solids);
     var quality = options ?? RenderOptions.For(preset);
     quality = quality with { CacheDirectory = quality.CacheDirectory ?? Path.Combine(folder, "cache") };
-    Render(folder, solids, CadStillRig.DefaultFinish, lights, cameras, quality, ready, cancellation);
+    Render(folder, resources.Solids, resources.Finish, lights, cameras, quality, ready, cancellation);
     return cameras.Select(view => Path.Combine(Path.GetFullPath(folder), view.Name + ".png")).ToArray();
+  }
+
+  /// <summary>Renders posed or tessellated solids with finishes and lamps translated from the CAD document.</summary>
+  public static void Render(
+      string folder,
+      CadDocument document,
+      IEnumerable<CadTourSolid> solids,
+      IReadOnlyList<CadRenderView> views,
+      RenderOptions options,
+      Func<CadTourSolid, CadFinish?>? overlay = null,
+      IEnumerable<CadAreaLight>? environment = null,
+      Action<string>? ready = null,
+      CancellationToken cancellation = default)
+  {
+    ArgumentNullException.ThrowIfNull(document);
+    var resources = CadCyclesResources.Translate(document, solids, overlay);
+    var lights = environment is null ? resources.Lights : resources.Lights.Concat(environment);
+    Render(folder, resources.Solids, resources.Finish, lights, views, options, ready, cancellation);
   }
 
   public static void Render(string folder, IEnumerable<CadTourSolid> solids, Func<CadTourSolid, CadFinish> finish,
@@ -76,6 +94,14 @@ public static class CadCycles
     var index = Enumerable.Repeat(-1, count).ToArray();
     for (int i = 0; i < order.Length; i++) index[order[i]] = i;
     return (order, index);
+  }
+
+  public static void Benchmark(string folder, CadDocument document, IEnumerable<CadTourSolid> solids,
+      IReadOnlyList<CadRenderView> views, RenderPreset preset = RenderPreset.Interactive,
+      Func<CadTourSolid, CadFinish?>? overlay = null)
+  {
+    var resources = CadCyclesResources.Translate(document, solids, overlay);
+    Benchmark(folder, resources.Solids, resources.Finish, resources.Lights, views, preset);
   }
 
   /// <summary>Compare identical uncached batches with a repeated single-worker baseline.</summary>

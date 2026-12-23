@@ -1,0 +1,147 @@
+using Novolis.Cad.Primitives;
+using V = System.Numerics.Vector3;
+
+namespace Novolis.Cad.Query;
+
+/// <summary>
+/// One translation from a CAD document into Cycles meshes, finishes, and lamps.
+/// Materials and lamp power come from the document catalog and entity fields.
+/// </summary>
+public sealed class CadCyclesResources
+{
+    private readonly Dictionary<Guid, CadFinish> _finishes;
+
+    private CadCyclesResources(
+        CadTourSolid[] solids,
+        CadAreaLight[] lights,
+        Dictionary<Guid, CadFinish> finishes)
+    {
+        Solids = solids;
+        Lights = lights;
+        _finishes = finishes;
+    }
+
+    public IReadOnlyList<CadTourSolid> Solids { get; }
+
+    public IReadOnlyList<CadAreaLight> Lights { get; }
+
+    public CadFinish Finish(CadTourSolid solid) =>
+        _finishes.TryGetValue(solid.EntityId, out var finish) ? finish : CadStillRig.DefaultFinish(solid);
+
+    /// <summary>
+    /// Tessellates remaining solids when <paramref name="solids"/> is omitted.
+    /// Pass posed walkthrough solids when the caller has already moved hatches or ramps.
+    /// </summary>
+    public static CadCyclesResources Translate(
+        CadDocument document,
+        IEnumerable<CadTourSolid>? solids = null,
+        Func<CadTourSolid, CadFinish?>? overlay = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var library = CadMaterialLibrary.For(document);
+        var entities = document.Entities.ToDictionary(entity => entity.Id);
+        var source = solids as CadTourSolid[] ?? solids?.ToArray() ?? CadTourSolids.Remaining(document).ToArray();
+        var painted = new CadTourSolid[source.Length];
+        var finishes = new Dictionary<Guid, CadFinish>();
+        for (int i = 0; i < source.Length; i++)
+        {
+            var solid = source[i];
+            CadFinish finish;
+            V color = solid.Color;
+            if (entities.TryGetValue(solid.EntityId, out var entity))
+            {
+                var material = library.Resolve(entity);
+                color = Rgb(material.Albedo);
+                finish = FromMaterial(material);
+            }
+            else
+            {
+                finish = CadStillRig.DefaultFinish(solid);
+            }
+
+            if (overlay?.Invoke(solid) is { } extra)
+                finish = extra;
+            painted[i] = solid with { Color = color };
+            finishes[solid.EntityId] = finish;
+        }
+
+        return new CadCyclesResources(painted, Lamps(document, painted, entities, library), finishes);
+    }
+
+    public static CadFinish FromMaterial(CadResolvedMaterial material)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        return new CadFinish(material.Metalness, material.Roughness, material.Emission)
+        {
+            Surface = material.Surface ?? material.Name,
+            Coat = material.Coat,
+            Sheen = material.Sheen,
+            GrainMm = material.GrainMm,
+            ReliefMm = material.ReliefMm,
+        };
+    }
+
+    private static CadAreaLight[] Lamps(
+        CadDocument document,
+        IReadOnlyList<CadTourSolid> solids,
+        Dictionary<Guid, CadEntity> entities,
+        CadMaterialLibrary library)
+    {
+        var lights = new List<CadAreaLight>();
+        var seen = new HashSet<Guid>();
+        foreach (var solid in solids)
+        {
+            if (!entities.TryGetValue(solid.EntityId, out var entity) || entity.Intensity <= 0f)
+                continue;
+            lights.Add(FromSolid(solid, entity, library.Resolve(entity)));
+            seen.Add(entity.Id);
+        }
+
+        foreach (var entity in document.Entities)
+        {
+            if (seen.Contains(entity.Id) || entity.Intensity <= 0f)
+                continue;
+            if (!string.Equals(entity.Kind, "light", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var center = entity.Center is { Length: >= 3 }
+                ? new V(entity.Center[0], entity.Center[1], entity.Center[2])
+                : V.Zero;
+            var half = entity.HalfExtents is { Length: >= 3 }
+                ? new V(entity.HalfExtents[0], entity.HalfExtents[1], entity.HalfExtents[2])
+                : new V(0.12f, 0.02f, 0.12f);
+            var solid = new CadTourSolid([], [], center, half, Rgb(library.Resolve(entity).Albedo), entity.Name ?? "light", entity.Id);
+            lights.Add(FromSolid(solid, entity, library.Resolve(entity)));
+        }
+
+        return lights.ToArray();
+    }
+
+    private static CadAreaLight FromSolid(CadTourSolid solid, CadEntity entity, CadResolvedMaterial material)
+    {
+        var half = solid.Half;
+        int axis = half.Y <= half.X && half.Y <= half.Z ? 1 : half.X <= half.Z ? 0 : 2;
+        V emit = axis switch
+        {
+            1 => -V.UnitY,
+            0 => solid.Center.X >= 0f ? -V.UnitX : V.UnitX,
+            _ => solid.Center.Z >= 0f ? -V.UnitZ : V.UnitZ,
+        };
+        float drop = half[axis] + 0.02f;
+        var eye = solid.Center + emit * drop;
+        var target = eye + emit * 2f;
+        double width = axis == 0 ? System.Math.Max(0.08, half.Z * 2) : System.Math.Max(0.08, half.X * 2);
+        double height = axis == 1 ? System.Math.Max(0.08, half.Z * 2) : System.Math.Max(0.08, half.Y * 2);
+        var tint = new V(material.Albedo[0], material.Albedo[1], material.Albedo[2]);
+        if (tint.LengthSquared() < 1e-6f)
+            tint = new V(1f, 0.94f, 0.86f);
+        return new CadAreaLight(eye, target, entity.Intensity, width, height, tint);
+    }
+
+    private static V Rgb(float[] albedo) => new(
+        Channel(albedo[0]),
+        Channel(albedo[1]),
+        Channel(albedo[2]));
+
+    private static float Channel(float value) =>
+        System.Math.Clamp(MathF.Round(value * 255f), 0f, 255f);
+}

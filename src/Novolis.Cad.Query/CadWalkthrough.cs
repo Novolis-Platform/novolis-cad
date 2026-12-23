@@ -10,6 +10,19 @@ namespace Novolis.Cad.Query;
 
 public static class CadWalkthrough
 {
+  public static List<CadTourSolid> Scene(CadDocument doc, Func<CadEntity, V[], bool> include)
+  {
+    var library = CadMaterialLibrary.For(doc);
+    return Scene(doc, (entity, vertices) =>
+    {
+      if (!include(entity, vertices))
+        return null;
+      var albedo = library.Resolve(entity).Albedo;
+      int Channel(float value) => (int)System.Math.Clamp(MathF.Round(value * 255f), 0f, 255f);
+      return Channel(albedo[0]) << 16 | Channel(albedo[1]) << 8 | Channel(albedo[2]);
+    });
+  }
+
   public static List<CadTourSolid> Scene(CadDocument doc, Func<CadEntity, V[], int?> style)
   {
     var entities = doc.Entities.ToDictionary(e => e.Id);

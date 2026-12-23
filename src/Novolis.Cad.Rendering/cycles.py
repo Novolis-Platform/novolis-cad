@@ -214,6 +214,7 @@ else:
         o.rotation_euler = (
             (Vector(target) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
         )
+        o.visible_camera = False
         lamps.append(o)
     cam = bpy.data.cameras.new("Review")
     s.camera = link(bpy.data.objects.new("Review", cam))
@@ -223,6 +224,7 @@ else:
     fill = bpy.data.lights.new("Fill", "POINT")
     fill.shadow_soft_size = 0.24
     lamp = link(bpy.data.objects.new("Fill", fill))
+    lamp.visible_camera = False
     for i, entry in pending:
         label, pos, aim, lens, watts = views[i]
         if keep is not None:

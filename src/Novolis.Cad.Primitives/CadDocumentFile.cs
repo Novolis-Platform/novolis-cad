@@ -17,6 +17,7 @@ public static class CadDocumentFile
         var doc = JsonSerializer.Deserialize<CadDocument>(reader.ReadToEnd(), CadJson.Options)
             ?? throw new InvalidDataException(path);
         Versions.Add(doc, new(Path.GetFullPath(path), Convert.ToHexString(SHA256.HashData(bytes))));
+        CadMaterialLibrary.BindFromFile(doc, path);
         return doc;
     }
 

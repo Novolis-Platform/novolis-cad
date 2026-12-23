@@ -16,6 +16,11 @@ public static class CadMaterials
         ["steel"] = 7850f,
         ["mild-steel"] = 7850f,
         ["stainless"] = 8000f,
+        ["316L steel"] = 8000f,
+        ["hardened hull steel"] = 7850f,
+        ["hull-steel"] = 7850f,
+        ["Replaceable elastomer"] = 1100f,
+        ["elastomer"] = 1100f,
         ["aluminum"] = 2700f,
         ["aluminium"] = 2700f,
         ["copper"] = 8960f,
@@ -45,6 +50,20 @@ public static class CadMaterials
         ArgumentNullException.ThrowIfNull(entity);
         if (TryPropertyDensity(entity, out var stored))
             return stored;
+        if (TryDensity(entity.Material, out var named))
+            return named;
+        return 0f;
+    }
+
+    public static float DensityOf(CadDocument document, CadEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        if (TryPropertyDensity(entity, out var stored))
+            return stored;
+        var resolved = CadMaterialLibrary.For(document).Resolve(entity);
+        if (resolved.Density > 0f)
+            return resolved.Density;
         if (TryDensity(entity.Material, out var named))
             return named;
         return 0f;

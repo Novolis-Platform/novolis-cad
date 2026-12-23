@@ -39,6 +39,7 @@ session.Save(@"D:\parts\plate.cadjson");
 | `CadSession.Measure` / `CadQuery.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
 | `CadSession.ExportBom` / `CadQuery.Bom` | Bill of materials as JSON or CSV |
 | `CadSession.Material` | Named material for density (`steel`, `aluminum`, `oak`, …) |
+| `CadCyclesResources.Translate` | CAD catalog materials and lamp intensity to Cycles finishes and area lights |
 | `CadSession.Validate` / `CadQuery.Validate` | Post-model collider checks: mesh health, volume, and pairwise intersections |
 
 `Body.Open(document, name)` reseeds named faces from the current bounds. Features that need `end` or another stored extrude face should run before the first save, or the CLI should select `top` / `front` and the other bounds faces.
