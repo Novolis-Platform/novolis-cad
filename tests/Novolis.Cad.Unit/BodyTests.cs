@@ -48,6 +48,11 @@ public sealed class BodyTests
         await Assert.That(HitsAlongY(mesh, 0.042f, -0.022f)).IsEqualTo(0);
         await Assert.That(HitsAlongY(mesh, -0.042f, -0.022f)).IsEqualTo(0);
         await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
+
+        var moved = plate.Move(-0.070f, 0.012f, 0.010f);
+        var movedMesh = CadStlWriter.Collect(moved.Document, moved.RootId);
+        await Assert.That(movedMesh.FindBoundaryEdges()).IsEmpty();
+        await Assert.That(HitsAlongY(movedMesh, -0.070f, 0.010f)).IsEqualTo(0);
     }
 
     [Test]
@@ -72,6 +77,35 @@ public sealed class BodyTests
         var mesh = CadStlWriter.Collect(bracket.Document, bracket.RootId);
         await Assert.That(mesh.TriangleCount).IsGreaterThan(0);
         await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
+    }
+
+    [Test]
+    public async Task HoledBracketBushingAndShaft_StayClosed()
+    {
+        var stock = Body.Box(0.080f, 0.050f, 0.008f, "l-bracket");
+        stock = stock.Top.Hole(0.006f, at: stock.Top.Center.Move(dx: 0.018f));
+        var upright = Body.Box(0.008f, 0.050f, 0.040f, "upright");
+        upright = upright.Front.Hole(0.006f);
+        var bracket = Body.Weld(stock, upright.Move(-0.036f, 0.024f, 0f));
+        var bracketMesh = CadStlWriter.Collect(bracket.Document, bracket.RootId);
+        await Assert.That(HitsAlongY(bracketMesh, 0.018f, 0f)).IsEqualTo(0);
+        await Assert.That(bracketMesh.FindBoundaryEdges()).IsEmpty();
+
+        var tube = Body.Tube(0.024f, 0.016f, 0.028f, "flanged-bushing");
+        var flange = Body.Cylinder(0.040f, 0.006f, "flange").Top.Hole(0.016f).Move(0f, -0.011f, 0f);
+        var bushing = Body.Weld(tube, flange);
+        var bushingMesh = CadStlWriter.Collect(bushing.Document, bushing.RootId);
+        await Assert.That(HitsAlongY(bushingMesh, 0f, 0f)).IsEqualTo(0);
+        await Assert.That(HitsAlongY(bushingMesh, 0.018f, 0f)).IsGreaterThan(0);
+        await Assert.That(bushingMesh.FindBoundaryEdges()).IsEmpty();
+
+        var shaft = Body.Weld(
+            Body.Cylinder(0.024f, 0.020f, "stepped-shaft"),
+            Body.Cylinder(0.016f, 0.030f, "mid").Move(0f, 0.025f, 0f),
+            Body.Cylinder(0.010f, 0.020f, "tip").Move(0f, 0.050f, 0f));
+        var shaftMesh = CadStlWriter.Collect(shaft.Document, shaft.RootId);
+        await Assert.That(HitsAlongY(shaftMesh, 0f, 0f)).IsGreaterThan(0);
+        await Assert.That(shaftMesh.FindBoundaryEdges()).IsEmpty();
     }
 
     [Test]

@@ -57,12 +57,30 @@ internal static class BodyCompiler
     public static Body TranslateCopy(Body body, Vector3 delta)
     {
         ArgumentNullException.ThrowIfNull(body);
+        if (NeedsBake(body))
+        {
+            var mesh = CadStlWriter.Collect(body.Document, body.RootId).Clone();
+            mesh.Transform(Matrix4x4.CreateTranslation(delta));
+            var baked = Single(MeshEntity(body.Name ?? "Move", mesh, body.Root.Color));
+            return baked.ReplaceFaces(body.FaceTable.Select(face => face.Moved(delta)).ToList());
+        }
+
         var document = NewDocument(body.Name ?? "Body");
         var rootId = Import(document, body);
         foreach (var entity in document.Entities)
             Translate(entity, delta.X, delta.Y, delta.Z);
         return new Body(document, rootId, body.FaceTable.Select(face => face.Moved(delta)).ToList());
     }
+
+    private static bool NeedsBake(Body body) =>
+        body.Document.Entities.Any(entity =>
+            CadKinds.Is(entity, CadEntityKind.Boolean)
+            || CadKinds.Is(entity, CadEntityKind.Mesh)
+            || CadKinds.Is(entity, CadEntityKind.Hole)
+            || CadKinds.Is(entity, CadEntityKind.Fillet)
+            || CadKinds.Is(entity, CadEntityKind.Chamfer)
+            || CadKinds.Is(entity, CadEntityKind.Extrude)
+            || CadKinds.Is(entity, CadEntityKind.Revolve));
 
     public static Body Mirror(Body body, Plane plane)
     {
