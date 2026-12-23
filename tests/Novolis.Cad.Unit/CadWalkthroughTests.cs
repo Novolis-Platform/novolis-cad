@@ -18,6 +18,9 @@ public sealed class CadWalkthroughTests
             using var image = SKBitmap.Decode(file);
             var pixel = image.GetPixel(32, 18);
             await Assert.That(pixel.Red).IsGreaterThan(pixel.Blue);
+            CadWalkthrough.Preview([Panel()], view, file, 64, 36, 30, ambientFill: .1f, fogDensity: 0);
+            using var lit = SKBitmap.Decode(file);
+            await Assert.That(lit.GetPixel(32, 18).Red).IsGreaterThan(pixel.Red);
         }
         finally { File.Delete(file); }
     }

@@ -79,8 +79,10 @@ public static class CadWalkthrough
 
   }
 
-  public static void Preview(IReadOnlyList<CadTourSolid> solids, CadTourFrame frame, string output, int W, int H, float focalPixels, Action<SKCanvas>? overlay = null)
+  public static void Preview(IReadOnlyList<CadTourSolid> solids, CadTourFrame frame, string output, int W, int H, float focalPixels, Action<SKCanvas>? overlay = null, float ambientFill = 0, float fogDensity = .035f)
   {
+    if (!float.IsFinite(ambientFill) || ambientFill < 0 || !float.IsFinite(fogDensity) || fogDensity < 0)
+      throw new ArgumentOutOfRangeException(nameof(ambientFill), "Fill and fog must be finite and nonnegative.");
     float F = focalPixels, near = .045f;
     float yaw = frame.Yaw * PI / 180;
     var f = frame.Forward;
@@ -145,7 +147,7 @@ public static class CadWalkthrough
         var n = normals[k]; V ray = new(dx, dy, 1);
         // Resolve the surface normal in world coordinates so lighting stays put during turns.
         V world = right * n.X - up * n.Y + f * n.Z;
-        float light = .70f + .13f * Abs(n.Z) + .19f * world.Y + .04f * world.X - .04f * world.Z;
+        float light = ambientFill + .70f + .13f * Abs(n.Z) + .19f * world.Y + .04f * world.X - .04f * world.Z;
         float edge = 0, ao = 0;
         foreach (int dist in radii)
           foreach (int step in steps)
@@ -161,7 +163,7 @@ public static class CadWalkthrough
             }
           }
         light *= 1 - Min(.48f, ao) - edge;
-        float fog = Min(.75f, z * .035f);
+        float fog = Min(.75f, z * fogDensity);
         float lamp = 1 + .063f * Cos((frame.Pos.Z + z * (f.Z + dx * right.Z - dy * up.Z)) * 1.9f);
         if (color[k].X > 240 && color[k].Y > 220) light = 1.23f;
         var rgb = V.Lerp(color[k] * (light * lamp) + new V(11, 16, 18), new V(20, 41, 58), fog);
