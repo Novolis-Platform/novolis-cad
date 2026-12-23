@@ -72,7 +72,7 @@ Avalonia-free CAD interchange packages for Novolis. Mesh scene graphs (`.nov3djs
 | [`Novolis.Cad.Query`](src/Novolis.Cad.Query/README.md) | Fluent Workplane authoring, `CadSession` edits, compact `.cadjson` query, walkthrough, and Cycles stills |
 | [`Novolis.Cad.Rendering`](src/Novolis.Cad.Rendering/README.md) | Headless Blender 5 Cycles workers for CAD stills and sequences |
 
-Schemas: [novolis-governance](https://github.com/Novolis-Platform/novolis-governance) (`schemas/cad`). UI editor: [Novolis.Avalonia.Cad](https://github.com/Novolis-Platform/novolis-avalonia/tree/main/src/Novolis.Avalonia.Cad).
+Schemas: [novolis-governance](https://github.com/Novolis-Platform/novolis-governance) (`schemas/cad`), including `.cadspec` bounds files. UI editor: [Novolis.Avalonia.Cad](https://github.com/Novolis-Platform/novolis-avalonia/tree/main/src/Novolis.Avalonia.Cad).
 
 ## Install
 

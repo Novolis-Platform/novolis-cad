@@ -72,7 +72,8 @@ A typical loop:
 3. One edit, or `apply`
 4. `export --png`, `render`, and `draw`
 5. `validate` to catch intersecting or empty colliders
-6. Repeat
+6. `cadspec` when a bounds file states the allowed envelope
+7. Repeat
 
 Use a script when the first model is easier as code, or when the same generator must run again from parameters. Use CLI commands for later adjustments.
 

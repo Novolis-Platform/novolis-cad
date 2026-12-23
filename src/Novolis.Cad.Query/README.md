@@ -57,6 +57,8 @@ var bounds = CadQuery.Bounds(doc);
 var mass = CadQuery.Measure(doc, "plate");
 CadQuery.Bom(doc);
 var check = CadQuery.Validate(doc);
+var spec = CadSpec.Emit(doc, "plate.cadjson");
+var boundsCheck = CadSpec.Check(spec, doc);
 ```
 
 ### Geometry and scope
@@ -134,6 +136,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `Workplane.Rect` / `Circle` / `Extrude` | Sketch then extrude |
 | `Workplane.Faces(CadFace)` / `Hole` / `Cut` / `Union` | Face workplane, diameter hole, booleans |
 | `CadQuery.Describe` / `Find` / `Select` / `Bounds` / `Measure` / `Bom` / `Validate` | Compact document summaries, classification, mass properties, BOM, and collider validation |
+| `CadSpec.Check` / `Emit` / `CheckFile` | Check a `.cadjson` against a `.cadspec` bounds file, or emit measured envelopes, levels, spaces, and openings |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |
 | `CadSession` | Open an existing `.cadjson`, edit named solids, import/export STL, OBJ, and STEP, save |
