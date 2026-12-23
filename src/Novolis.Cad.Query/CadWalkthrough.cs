@@ -1,0 +1,218 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Novolis.Cad.Primitives;
+using SkiaSharp;
+using V = System.Numerics.Vector3;
+using static System.MathF;
+
+
+namespace Novolis.Cad.Query;
+
+public static class CadWalkthrough
+{
+  public static List<CadTourSolid> Scene(CadDocument doc, Func<CadEntity, V[], int?> style)
+  {
+    var entities = doc.Entities.ToDictionary(e => e.Id);
+    var phys = Novolis.Cad.Evaluation.StaticColliders.Build(doc);
+    var meshes = phys.Meshes.ToDictionary(m => m.Id);
+    V Vec(float[] a) => new(a[0], a[1], a[2]);
+    var solids = new List<CadTourSolid>();
+    foreach (var c in phys.Colliders)
+    {
+      if (c.EntityId is not Guid id || !entities.TryGetValue(id, out var e)) continue;
+      V[] v; int[] ix;
+      if (c.MeshId is Guid mid)
+      {
+        var m = meshes[mid]; v = m.Vertices.Select(Vec).ToArray(); ix = m.Indices.ToArray();
+      }
+      else
+      {
+        var center = Vec(c.Center!); var h = Vec(c.HalfExtents!);
+        v = Enumerable.Range(0, 8).Select(i => center + h * new V((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)).ToArray();
+        ix = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5];
+      }
+
+      // The callback can pose this private vertex copy before bounds are computed.
+      if (style(e, v) is not int rgb) continue;
+      var lo = v.Aggregate(V.Min); var hi = v.Aggregate(V.Max);
+      solids.Add(new(v, ix, (lo + hi) / 2, (hi - lo) / 2, new(rgb >> 16, (rgb >> 8) & 255, rgb & 255), e.Name ?? id.ToString(), id));
+    }
+
+    return solids;
+  }
+
+  public static void Check(IReadOnlyList<CadTourSolid> solids, IReadOnlyList<CadTourFrame> frames, params V[] offsets)
+  {
+    int hits = 0;
+    if (offsets.Length == 0) offsets = [V.Zero];
+    Parallel.For(0, frames.Count, new ParallelOptions { MaxDegreeOfParallelism = System.Math.Clamp(Environment.ProcessorCount - 2, 4, 12) }, i =>
+    {
+      var frame = frames[i];
+      // Reject camera paths which pass through actual mesh triangles between frames.
+      V path = i == 0 ? V.Zero : frame.Pos - frames[i - 1].Pos;
+      foreach (var offset in offsets)
+      {
+        var origin = frame.Pos + offset;
+        foreach (var s in solids)
+        {
+          var gap = V.Max(V.Zero, V.Abs(origin - s.Center) - s.Half);
+          if (gap.LengthSquared() > path.LengthSquared()) continue;
+          for (int j = 0; j < s.Indices.Length; j += 3)
+          {
+            var a = s.Vertices[s.Indices[j]];
+            var b = s.Vertices[s.Indices[j + 1]] - a;
+            var c = s.Vertices[s.Indices[j + 2]] - a;
+            var p = V.Cross(path, c); float det = V.Dot(b, p);
+            if (Abs(det) < 1e-9f) continue;
+            var t = origin - path - a;
+            float u = V.Dot(t, p) / det;
+            var q = V.Cross(t, b);
+            float v = V.Dot(path, q) / det, dist = V.Dot(c, q) / det;
+            if (u >= 0 && v >= 0 && u + v <= 1 && dist >= 0 && dist <= 1)
+            { Interlocked.Increment(ref hits); Console.WriteLine($"Hit {i} {frame.Label} {frame.Pos} {s.Name}"); }
+          }
+        }
+      }
+
+    });
+    if (hits != 0) throw new InvalidDataException("Camera path contacts: " + hits);
+
+  }
+
+  public static void Preview(IReadOnlyList<CadTourSolid> solids, CadTourFrame frame, string output, int W, int H, float focalPixels, Action<SKCanvas>? overlay = null)
+  {
+    float F = focalPixels, near = .045f;
+    float yaw = frame.Yaw * PI / 180;
+    var f = frame.Forward;
+    V right = new(Cos(yaw), 0, -Sin(yaw)), up = V.Cross(f, right);
+    V Camera(V p) => new(V.Dot(p, right), -V.Dot(p, up), V.Dot(p, f));
+    var depth = new float[W * H]; var color = new V[W * H]; var normals = new V[W * H];
+    void Triangle(V a, V b, V c, V n, V col)
+    {
+      V Project(V p) => new(W * .5f + F * p.X / p.Z, H * .5f + F * p.Y / p.Z, 1 / p.Z);
+      a = Project(a); b = Project(b); c = Project(c);
+      int x0 = System.Math.Max(0, (int)Ceiling(Min(a.X, Min(b.X, c.X)))), x1 = System.Math.Min(W - 1, (int)Floor(Max(a.X, Max(b.X, c.X))));
+      int y0 = System.Math.Max(0, (int)Ceiling(Min(a.Y, Min(b.Y, c.Y)))), y1 = System.Math.Min(H - 1, (int)Floor(Max(a.Y, Max(b.Y, c.Y))));
+      if (x0 > x1 || y0 > y1) return;
+      b -= a; c -= a;
+      float area = b.X * c.Y - c.X * b.Y;
+      if (Abs(area) < .01f) return;
+      for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++)
+        {
+          float u = ((x - a.X) * c.Y - (y - a.Y) * c.X) / area;
+          float v = ((y - a.Y) * b.X - (x - a.X) * b.Y) / area;
+          if (u < 0 || v < 0 || u + v > 1) continue;
+          float z = a.Z + u * b.Z + v * c.Z; int k = y * W + x;
+          if (z <= depth[k]) continue;
+          depth[k] = z; color[k] = col; normals[k] = n;
+        }
+    }
+    var planes = new[] { f, f * (W * .5f / F) + right, f * (W * .5f / F) - right, f * (H * .5f / F) + up, f * (H * .5f / F) - up };
+    var clipped = new V[4]; var local = new V[3];
+    foreach (var s in solids)
+    {
+      V delta = s.Center - frame.Pos;
+      if (planes.Any(p => V.Dot(p, delta) + V.Dot(V.Abs(p), s.Half) < 0)) continue;
+      var cam = Array.ConvertAll(s.Vertices, p => Camera(p - frame.Pos));
+      for (int j = 0; j < s.Indices.Length; j += 3)
+      {
+        for (int k = 0; k < 3; k++) local[k] = cam[s.Indices[j + k]];
+        int count = 0; var prev = local[2];
+        foreach (var point in local)
+        {
+          if ((prev.Z >= near) != (point.Z >= near)) clipped[count++] = V.Lerp(prev, point, (near - prev.Z) / (point.Z - prev.Z));
+          if (point.Z >= near) clipped[count++] = point;
+          prev = point;
+        }
+        if (count < 3) continue;
+        V n = V.Normalize(V.Cross(local[1] - local[0], local[2] - local[0]));
+        if (V.Dot(n, local[0]) > 0) n = -n;
+        for (int k = 2; k < count; k++) Triangle(clipped[0], clipped[k - 1], clipped[k], n, s.Color);
+      }
+    }
+    int[] pixels = new int[W * H];
+    int Byte(float v) => System.Math.Clamp((int)v, 0, 255);
+    float closest = 1 / System.Math.Max(.001f, depth[(H / 2) * W + W / 2]);
+    if (closest < .16f) Console.WriteLine($"Tight view {frame.Label} {closest:F2}");
+
+    int[] steps = [-1, 1, -W, W], radii = [1, 5, 15, 32];
+    for (int y = 0, k = 0; y < H; y++)
+      for (int x = 0; x < W; x++, k++)
+      {
+        if (depth[k] <= 0) { pixels[k] = unchecked((int)0xff203546); continue; }
+        float z = 1 / depth[k], dx = (x - W * .5f) / F, dy = (y - H * .5f) / F;
+        var n = normals[k]; V ray = new(dx, dy, 1);
+        // Resolve the surface normal in world coordinates so lighting stays put during turns.
+        V world = right * n.X - up * n.Y + f * n.Z;
+        float light = .70f + .13f * Abs(n.Z) + .19f * world.Y + .04f * world.X - .04f * world.Z;
+        float edge = 0, ao = 0;
+        foreach (int dist in radii)
+          foreach (int step in steps)
+          {
+            int t = k + step * dist;
+            if (t < 0 || t >= depth.Length || depth[t] <= 0 || Abs(step) == 1 && t / W != y) continue;
+            float dz = z - 1 / depth[t];
+            if (dist == 1 && (Abs(dz) > .036f * z || V.Dot(normals[t], n) < .85f)) edge = .28f;
+            if (dz > .004f * z && dz < 1.4f)
+            {
+              V q = new((t % W - x) * (z - dz) / F, (t / W - y) * (z - dz) / F, 0);
+              ao += Max(0, V.Dot(n, V.Normalize(q - ray * dz)) - .04f) * (.10f - .05f * dz);
+            }
+          }
+        light *= 1 - Min(.48f, ao) - edge;
+        float fog = Min(.75f, z * .035f);
+        float lamp = 1 + .063f * Cos((frame.Pos.Z + z * (f.Z + dx * right.Z - dy * up.Z)) * 1.9f);
+        if (color[k].X > 240 && color[k].Y > 220) light = 1.23f;
+        var rgb = V.Lerp(color[k] * (light * lamp) + new V(11, 16, 18), new V(20, 41, 58), fog);
+        rgb *= 1 - .12f * (dx * dx + dy * dy);
+        pixels[k] = unchecked((int)0xff000000) | (Byte(rgb.X) << 16) | (Byte(rgb.Y) << 8) | Byte(rgb.Z);
+      }
+    using var bitmap = new SKBitmap(W, H, SKColorType.Bgra8888, SKAlphaType.Opaque);
+    Marshal.Copy(pixels, 0, bitmap.GetPixels(), pixels.Length);
+    using var canvas = new SKCanvas(bitmap);
+
+    overlay?.Invoke(canvas);
+    Save(bitmap, output);
+  }
+
+  public static void Overlay(string output, Action<SKCanvas> draw)
+  {
+    using var bitmap = SKBitmap.Decode(output) ?? throw new InvalidDataException(output);
+    using (var canvas = new SKCanvas(bitmap)) draw(canvas);
+    Save(bitmap, output);
+  }
+
+  private static void Save(SKBitmap bitmap, string output)
+  {
+    using var image = SKImage.FromBitmap(bitmap); using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+
+    using var file = File.Create(output);
+    data.SaveTo(file);
+  }
+
+  /// <summary>Encode a bounded sequence of numbered PNGs in two passes without buffering the tour.</summary>
+  public static void Gif(string dir, string output, int start, int count, int fps, int colors = 256, string dither = "sierra2_4a")
+  {
+    ArgumentOutOfRangeException.ThrowIfNegative(start);
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fps);
+    for (int i = start; i < checked(start + count); i++)
+      if (!File.Exists(Path.Combine(dir, $"{i:0000}.png"))) throw new FileNotFoundException($"Missing frame {i}");
+    string palette = Guid.NewGuid() + ".png";
+    void Run(params string[] args)
+    {
+      var info = new ProcessStartInfo("ffmpeg") { WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true };
+      foreach (var arg in new[] { "-loglevel", "error", "-y", "-framerate", fps.ToString(), "-start_number", start.ToString(), "-t", (count / (double)fps).ToString(System.Globalization.CultureInfo.InvariantCulture), "-i", "%04d.png" }.Concat(args)) info.ArgumentList.Add(arg);
+      using var process = Process.Start(info)!;
+      process.WaitForExit();
+      if (process.ExitCode != 0) throw new IOException("GIF encoding failed");
+    }
+    try
+    {
+      Run("-vf", $"palettegen=max_colors={colors}:stats_mode=full", "-frames:v", "1", palette);
+      Run("-i", palette, "-frames:v", count.ToString(), "-filter_complex", $"paletteuse=dither={dither}", "-loop", "-1", output);
+    }
+    finally { File.Delete(Path.Combine(dir, palette)); }
+  }
+}
