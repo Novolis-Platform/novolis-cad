@@ -7,6 +7,25 @@ namespace Novolis.Cad.Unit;
 public sealed class CadWalkthroughTests
 {
     [Test]
+    public async Task PreviewSamplesVisibleSurfaceInWorldSpace()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.png");
+        var panel = Panel();
+        var view = new CadTourFrame("", "", new V(-1, 0, 0), 90, 0);
+        try
+        {
+            V Sample(V p) => MathF.Abs(p.X - 1) > .001f ? V.Zero :
+                p.Y > 0 ? new V(0, 200, 0) : new V(0, 0, 200);
+            CadWalkthrough.Preview([panel], view, file, 64, 36, 30, null, 0, 0,
+                new Dictionary<Guid, Func<V, V>> { [panel.EntityId] = Sample });
+            using var image = SKBitmap.Decode(file);
+            await Assert.That(image.GetPixel(32, 15).Green).IsGreaterThan((byte)100);
+            await Assert.That(image.GetPixel(32, 21).Blue).IsGreaterThan((byte)100);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Test]
     public async Task PoseAndPreviewUseTheSameForwardAxis()
     {
         var view = new CadTourFrame("", "", V.Zero, 90, 0);

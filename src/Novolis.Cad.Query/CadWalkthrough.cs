@@ -80,6 +80,12 @@ public static class CadWalkthrough
   }
 
   public static void Preview(IReadOnlyList<CadTourSolid> solids, CadTourFrame frame, string output, int W, int H, float focalPixels, Action<SKCanvas>? overlay = null, float ambientFill = 0, float fogDensity = .035f)
+    => Preview(solids, frame, output, W, H, focalPixels, overlay, ambientFill, fogDensity, null);
+
+  /// <summary>Optional per-entity samplers receive world-space surface points and return RGB values in the range 0..255.</summary>
+  public static void Preview(IReadOnlyList<CadTourSolid> solids, CadTourFrame frame, string output, int W, int H,
+    float focalPixels, Action<SKCanvas>? overlay, float ambientFill, float fogDensity,
+    IReadOnlyDictionary<Guid, Func<V, V>>? samplers)
   {
     if (!float.IsFinite(ambientFill) || ambientFill < 0 || !float.IsFinite(fogDensity) || fogDensity < 0)
       throw new ArgumentOutOfRangeException(nameof(ambientFill), "Fill and fog must be finite and nonnegative.");
@@ -89,7 +95,7 @@ public static class CadWalkthrough
     V right = new(Cos(yaw), 0, -Sin(yaw)), up = V.Cross(f, right);
     V Camera(V p) => new(V.Dot(p, right), -V.Dot(p, up), V.Dot(p, f));
     var depth = new float[W * H]; var color = new V[W * H]; var normals = new V[W * H];
-    void Triangle(V a, V b, V c, V n, V col)
+    void Triangle(V a, V b, V c, V n, V col, Func<V, V>? sample)
     {
       V Project(V p) => new(W * .5f + F * p.X / p.Z, H * .5f + F * p.Y / p.Z, 1 / p.Z);
       a = Project(a); b = Project(b); c = Project(c);
@@ -107,7 +113,10 @@ public static class CadWalkthrough
           if (u < 0 || v < 0 || u + v > 1) continue;
           float z = a.Z + u * b.Z + v * c.Z; int k = y * W + x;
           if (z <= depth[k]) continue;
-          depth[k] = z; color[k] = col; normals[k] = n;
+          depth[k] = z; normals[k] = n;
+          // z is reciprocal camera depth. Reconstruct after clipping and depth testing.
+          color[k] = sample == null ? col : sample(frame.Pos +
+            (f + right * ((x - W * .5f) / F) - up * ((y - H * .5f) / F)) / z);
         }
     }
     var planes = new[] { f, f * (W * .5f / F) + right, f * (W * .5f / F) - right, f * (H * .5f / F) + up, f * (H * .5f / F) - up };
@@ -116,6 +125,7 @@ public static class CadWalkthrough
     {
       V delta = s.Center - frame.Pos;
       if (planes.Any(p => V.Dot(p, delta) + V.Dot(V.Abs(p), s.Half) < 0)) continue;
+      var sample = samplers?.GetValueOrDefault(s.EntityId);
       var cam = Array.ConvertAll(s.Vertices, p => Camera(p - frame.Pos));
       for (int j = 0; j < s.Indices.Length; j += 3)
       {
@@ -130,7 +140,7 @@ public static class CadWalkthrough
         if (count < 3) continue;
         V n = V.Normalize(V.Cross(local[1] - local[0], local[2] - local[0]));
         if (V.Dot(n, local[0]) > 0) n = -n;
-        for (int k = 2; k < count; k++) Triangle(clipped[0], clipped[k - 1], clipped[k], n, s.Color);
+        for (int k = 2; k < count; k++) Triangle(clipped[0], clipped[k - 1], clipped[k], n, s.Color, sample);
       }
     }
     int[] pixels = new int[W * H];
