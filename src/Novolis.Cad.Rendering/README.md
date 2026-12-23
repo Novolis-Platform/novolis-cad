@@ -31,4 +31,6 @@ Each worker loads one persistent scene and uses all enabled devices of the selec
 
 To divide a batch between machines, run the same ordered views with Shards set to the machine count and distinct zero-based Shard values. Use separate output folders, identical textures and a shared CacheDirectory. Reissue the complete unsharded job to collect the images and render any missing frames. Scheduling is manual. No remote daemon or network service is required.
 
+Each camera keeps only the solids in its expanded frustum that survive a coarse occlusion test, plus a 3.2 m halo for bounce light and the lights that reach that set. Hidden solids and lights stay out of that frame. Set `RenderOptions.Cull` to false to send the complete scene.
+
 The cache fingerprints the embedded script, Blender build, render settings, backend, geometry, finishes, texture contents, lights and individual camera pose. Cache files have SHA-256 sidecars. A changed scene conservatively invalidates all views. Overlays and output names are excluded. Remove old cache files when space is needed. Camera and scene data must come from trusted sources.

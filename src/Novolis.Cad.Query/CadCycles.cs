@@ -49,13 +49,33 @@ public static class CadCycles
       throw new ArgumentException("Expected unique valid camera names and nondegenerate views.", nameof(views));
     folder = Directory.CreateDirectory(folder).FullName;
     static float[] XYZ(V v) => [v.X, v.Z, v.Y];
+    var geometry = solids as CadTourSolid[] ?? solids.ToArray();
+    var rig = lights as CadAreaLight[] ?? lights.ToArray();
+    var keep = new CadRenderKeep[views.Count];
+    Parallel.For(0, views.Count, i => keep[i] = options.Cull
+        ? CadRenderCull.ForView(geometry, rig, views[i], options.Width, options.Height)
+        : new CadRenderKeep(Enumerable.Range(0, geometry.Length).ToArray(), Enumerable.Range(0, rig.Length).ToArray()));
+    var objectMap = Map(keep.SelectMany(item => item.Objects), geometry.Length);
+    var lightMap = Map(keep.SelectMany(item => item.Lights), rig.Length);
+    foreach (var (view, item) in views.Zip(keep))
+      Console.WriteLine($"CAD_CULL {view.Name} {item.Objects.Length}/{geometry.Length} {item.Lights.Length}/{rig.Length}");
     var scene = new
     {
-      lights = lights.Select(l => new object[] { XYZ(l.Eye), XYZ(l.Target), l.Watts, l.Width, l.Height, new[] { l.Tint.X, l.Tint.Y, l.Tint.Z } }),
+      lights = lightMap.Order.Select(i => rig[i]).Select(l => new object[] { XYZ(l.Eye), XYZ(l.Target), l.Watts, l.Width, l.Height, new[] { l.Tint.X, l.Tint.Y, l.Tint.Z } }),
       views = views.Select(v => new object[] { v.Name, XYZ(v.Eye), XYZ(v.Target), v.LensMm, v.FillWatts }),
-      objects = solids.Select(o => new { n = o.Name, v = o.Vertices.Select(XYZ), ix = o.Indices, rgb = (int)o.Color.X << 16 | (int)o.Color.Y << 8 | (int)o.Color.Z, material = finish(o) })
+      objects = objectMap.Order.Select(i => geometry[i]).Select(o => new { n = o.Name, v = o.Vertices.Select(XYZ), ix = o.Indices, rgb = (int)o.Color.X << 16 | (int)o.Color.Y << 8 | (int)o.Color.Z, material = finish(o) }),
+      keep = keep.Select(item => item.Objects.Select(i => objectMap.Index[i]).ToArray()).ToArray(),
+      lightKeep = keep.Select(item => item.Lights.Select(i => lightMap.Index[i]).ToArray()).ToArray()
     };
     CyclesBatch.Run(folder, options, scene, views.Select(v => v.Name).ToArray(), ready, cancellation);
+  }
+
+  static (int[] Order, int[] Index) Map(IEnumerable<int> used, int count)
+  {
+    var order = used.Distinct().Order().ToArray();
+    var index = Enumerable.Repeat(-1, count).ToArray();
+    for (int i = 0; i < order.Length; i++) index[order[i]] = i;
+    return (order, index);
   }
 
   /// <summary>Compare identical uncached batches with a repeated single-worker baseline.</summary>

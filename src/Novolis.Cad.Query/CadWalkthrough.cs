@@ -16,10 +16,11 @@ public static class CadWalkthrough
     var phys = Novolis.Cad.Evaluation.StaticColliders.Build(doc);
     var meshes = phys.Meshes.ToDictionary(m => m.Id);
     V Vec(float[] a) => new(a[0], a[1], a[2]);
-    var solids = new List<CadTourSolid>();
-    foreach (var c in phys.Colliders)
+    var built = new CadTourSolid?[phys.Colliders.Count];
+    Parallel.For(0, phys.Colliders.Count, i =>
     {
-      if (c.EntityId is not Guid id || !entities.TryGetValue(id, out var e)) continue;
+      var c = phys.Colliders[i];
+      if (c.EntityId is not Guid id || !entities.TryGetValue(id, out var e)) return;
       V[] v; int[] ix;
       if (c.MeshId is Guid mid)
       {
@@ -28,17 +29,16 @@ public static class CadWalkthrough
       else
       {
         var center = Vec(c.Center!); var h = Vec(c.HalfExtents!);
-        v = Enumerable.Range(0, 8).Select(i => center + h * new V((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)).ToArray();
+        v = Enumerable.Range(0, 8).Select(k => center + h * new V((k & 1) == 0 ? -1 : 1, (k & 2) == 0 ? -1 : 1, (k & 4) == 0 ? -1 : 1)).ToArray();
         ix = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5];
       }
 
       // The callback can pose this private vertex copy before bounds are computed.
-      if (style(e, v) is not int rgb) continue;
+      if (style(e, v) is not int rgb) return;
       var lo = v.Aggregate(V.Min); var hi = v.Aggregate(V.Max);
-      solids.Add(new(v, ix, (lo + hi) / 2, (hi - lo) / 2, new(rgb >> 16, (rgb >> 8) & 255, rgb & 255), e.Name ?? id.ToString(), id));
-    }
-
-    return solids;
+      built[i] = new(v, ix, (lo + hi) / 2, (hi - lo) / 2, new(rgb >> 16, (rgb >> 8) & 255, rgb & 255), e.Name ?? id.ToString(), id);
+    });
+    return built.Where(s => s is not null).Cast<CadTourSolid>().ToList();
   }
 
   public static void Check(IReadOnlyList<CadTourSolid> solids, IReadOnlyList<CadTourFrame> frames, params V[] offsets)

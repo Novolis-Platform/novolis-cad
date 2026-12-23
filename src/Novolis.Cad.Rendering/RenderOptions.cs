@@ -11,6 +11,7 @@ public sealed record RenderOptions(int Width, int Height, int Samples)
     public int Bounces { get; init; } = 5;
     public double NoiseThreshold { get; init; } = .04;
     public bool GpuDenoise { get; init; } = true;
+    public bool Cull { get; init; } = true;
     public string? CacheDirectory { get; init; }
 
     public static RenderOptions For(RenderPreset preset) => preset switch

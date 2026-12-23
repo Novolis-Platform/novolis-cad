@@ -180,6 +180,9 @@ else:
                 connect(noise.outputs["Fac"], bump.inputs["Height"])
                 connect(bump.outputs["Normal"], bs.inputs["Normal"])
 
+    keep = data.pop("keep", None)
+    light_keep = data.pop("lightKeep", None)
+    built = []
     for e in data.pop("objects"):
         n = e["n"]
         ix = e["ix"]
@@ -196,6 +199,8 @@ else:
             mod.segments = 4
             mod.limit_method = "ANGLE"
             o.modifiers.new("Normals", "WEIGHTED_NORMAL")
+        built.append(o)
+    lamps = []
     for pos, target, watts, w, h, tint in data["lights"]:
         name = "Area"
         l = bpy.data.lights.new(name, "AREA")
@@ -209,6 +214,7 @@ else:
         o.rotation_euler = (
             (Vector(target) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
         )
+        lamps.append(o)
     cam = bpy.data.cameras.new("Review")
     s.camera = link(bpy.data.objects.new("Review", cam))
     cam.clip_start = 0.025
@@ -219,6 +225,18 @@ else:
     lamp = link(bpy.data.objects.new("Fill", fill))
     for i, entry in pending:
         label, pos, aim, lens, watts = views[i]
+        if keep is not None:
+            visible = set(keep[i])
+            for j, obj in enumerate(built):
+                hidden = j not in visible
+                obj.hide_render = hidden
+                obj.hide_viewport = hidden
+        if light_keep is not None:
+            visible = set(light_keep[i])
+            for j, obj in enumerate(lamps):
+                hidden = j not in visible
+                obj.hide_render = hidden
+                obj.hide_viewport = hidden
         lamp.location = pos
         fill.energy = watts
         cam.lens = lens

@@ -143,6 +143,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `CadTourSolids.Remaining` | Tessellate remaining roots, including booleans, holes, and fillets |
 | `CadStillRig.DefaultViews` / `DefaultLights` | Bounds-scaled cameras and area lights for generic stills |
 | `CadCycles.Render` / `RenderDocument` / `Benchmark` | Blender 5 Cycles stills and worker benchmarks |
+| `CadRenderCull.ForView` | Per-camera frustum, occlusion, and bounce-halo keep lists |
 
 ## Related / dogfood
 
