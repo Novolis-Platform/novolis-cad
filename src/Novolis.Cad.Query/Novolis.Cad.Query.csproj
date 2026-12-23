@@ -2,7 +2,7 @@
   <PropertyGroup>
     <PackageId>Novolis.Cad.Query</PackageId>
     <IsPackable>true</IsPackable>
-    <Description>Avalonia-free fluent CAD authoring and compact document query over .cadjson, with STL, OBJ, STEP, PNG, and SVG export.</Description>
+    <Description>Avalonia-free fluent CAD authoring and compact document query over .cadjson, with STL, OBJ, STEP, PNG, SVG, walkthrough, and Cycles export.</Description>
     <RootNamespace>Novolis.Cad.Query</RootNamespace>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>

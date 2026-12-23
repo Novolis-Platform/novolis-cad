@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>Novolis.Cad.Rendering</PackageId>
+    <IsPackable>true</IsPackable>
     <Description>Headless Cycles scheduling and physically based rendering for CAD scenes.</Description>
+    <RootNamespace>Novolis.Cad.Rendering</RootNamespace>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>

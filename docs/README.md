@@ -20,6 +20,7 @@ Published docs: [https://novolis-platform.github.io/.github/novolis-cad/](https:
 | --- |
 | `Novolis.Cad.Primitives` |
 | `Novolis.Cad.Query` |
+| `Novolis.Cad.Rendering` |
 | `Novolis.Cad.Blueprint` |
 | `Novolis.Cad.Evaluation` |
 | `Novolis.Cad.SceneBridge` |

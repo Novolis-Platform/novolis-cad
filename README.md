@@ -35,20 +35,28 @@
 <!-- novolis-marketing:end -->
 <!-- novolis-package-index:start -->
 > **GitHub Packages shows this repository README on every package page** (upstream limitation).
-> Open the **package README** for install and quick start — embedded in each .nupkg and linked below.
+> Open the **package README** for install and quick start — embedded in each `.nupkg` and linked below.
 
 ## Published packages
 
 | Package | Install | Package README |
 |---------|---------|----------------|
 | `Novolis.Cad.Blueprint` | `dotnet add package Novolis.Cad.Blueprint` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Blueprint/README.md) |
+| `Novolis.Cad.Drawing` | `dotnet add package Novolis.Cad.Drawing` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Drawing/README.md) |
+| `Novolis.Cad.Dxf` | `dotnet add package Novolis.Cad.Dxf` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Dxf/README.md) |
 | `Novolis.Cad.Evaluation` | `dotnet add package Novolis.Cad.Evaluation` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Evaluation/README.md) |
+| `Novolis.Cad.Generation` | `dotnet add package Novolis.Cad.Generation` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Generation/README.md) |
+| `Novolis.Cad.Hierarchy` | `dotnet add package Novolis.Cad.Hierarchy` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Hierarchy/README.md) |
 | `Novolis.Cad.Primitives` | `dotnet add package Novolis.Cad.Primitives` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Primitives/README.md) |
+| `Novolis.Cad.Query` | `dotnet add package Novolis.Cad.Query` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Query/README.md) |
+| `Novolis.Cad.Rendering` | `dotnet add package Novolis.Cad.Rendering` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Rendering/README.md) |
 | `Novolis.Cad.SceneBridge` | `dotnet add package Novolis.Cad.SceneBridge` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.SceneBridge/README.md) |
+| `Novolis.Cad.Visibility` | `dotnet add package Novolis.Cad.Visibility` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Visibility/README.md) |
 
-For NuGet.org and Visual Studio, the **embedded** README.md inside each package is authoritative.
+For NuGet.org and Visual Studio, the **embedded** `README.md` inside each package is authoritative.
 
 <!-- novolis-package-index:end -->
+
 # novolis-cad
 
 Avalonia-free CAD interchange packages for Novolis. Mesh scene graphs (`.nov3djson`) live in [`Novolis.Modeling.Scene`](https://github.com/Novolis-Platform/novolis-modeling/tree/main/src/Novolis.Modeling.Scene) / [`Novolis.Modeling.Import.Assimp`](https://github.com/Novolis-Platform/novolis-modeling/tree/main/src/Novolis.Modeling.Import.Assimp).
@@ -61,7 +69,8 @@ Avalonia-free CAD interchange packages for Novolis. Mesh scene graphs (`.nov3djs
 | [`Novolis.Cad.Blueprint`](src/Novolis.Cad.Blueprint/README.md) | `CadBlueprint` companion — walls, interiors, exteriors, openings + smart sheets |
 | [`Novolis.Cad.Evaluation`](src/Novolis.Cad.Evaluation/README.md) | Staged CadDocument eval + phys export |
 | [`Novolis.Cad.SceneBridge`](src/Novolis.Cad.SceneBridge/README.md) | `CadDocument` → `SceneDocument` tessellation bridge |
-| [`Novolis.Cad.Query`](src/Novolis.Cad.Query/README.md) | Fluent Workplane authoring, `CadSession` edits, and compact `.cadjson` query |
+| [`Novolis.Cad.Query`](src/Novolis.Cad.Query/README.md) | Fluent Workplane authoring, `CadSession` edits, compact `.cadjson` query, walkthrough, and Cycles stills |
+| [`Novolis.Cad.Rendering`](src/Novolis.Cad.Rendering/README.md) | Headless Blender 5 Cycles workers for CAD stills and sequences |
 
 Schemas: [novolis-governance](https://github.com/Novolis-Platform/novolis-governance) (`schemas/cad`). UI editor: [Novolis.Avalonia.Cad](https://github.com/Novolis-Platform/novolis-avalonia/tree/main/src/Novolis.Avalonia.Cad).
 
@@ -73,6 +82,7 @@ dotnet add package Novolis.Cad.Blueprint
 dotnet add package Novolis.Cad.Evaluation
 dotnet add package Novolis.Cad.SceneBridge
 dotnet add package Novolis.Cad.Query
+dotnet add package Novolis.Cad.Rendering
 ```
 
 **Prerequisites:** [.NET 11 SDK](https://dotnet.microsoft.com/download) (`net11.0`); `Novolis.*` packages from GitHub Packages at `2027.0.*`.

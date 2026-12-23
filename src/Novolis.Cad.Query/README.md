@@ -6,7 +6,7 @@
 
 # Novolis.Cad.Query
 
-Typed fluent CAD authoring and compact `.cadjson` query. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, OBJ, STEP, PNG, and SVG.
+Typed fluent CAD authoring and compact `.cadjson` query. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, OBJ, STEP, PNG, SVG, walkthrough frames, and Cycles stills.
 
 Novolis frame is **+Y up**. Ground is `CadPlane.Xz`.
 
@@ -16,7 +16,7 @@ Novolis frame is **+Y up**. Ground is `CadPlane.Xz`.
 dotnet add package Novolis.Cad.Query
 ```
 
-**Prerequisites:** [.NET 11 SDK](https://dotnet.microsoft.com/download) (`net11.0`). References `Novolis.Cad.Primitives`, `Novolis.Cad.Evaluation`, and `Novolis.Cad.SceneBridge`.
+**Prerequisites:** [.NET 11 SDK](https://dotnet.microsoft.com/download) (`net11.0`). References `Novolis.Cad.Primitives`, `Novolis.Cad.Evaluation`, `Novolis.Cad.SceneBridge`, and `Novolis.Cad.Rendering`. Cycles stills need Blender 5 (`BLENDER_PATH` optional).
 
 ## Quick start
 
@@ -135,6 +135,8 @@ plate.Save(@"D:\out\plate.cadjson");
 | `CadSession` | Open an existing `.cadjson`, edit named solids, import/export STL, OBJ, and STEP, save |
 | `CadSession.Mannequin` / `Rig` / `Pose` | Insert a painter figure; typed pose, body-part, and joint enums with human clamps |
 | `Body` / `FaceRef` / `Sketch` | Named faces, face-local extrude, immutable booleans |
+| `CadWalkthrough.Scene` / `Preview` / `Check` / `Gif` | Collider scene, software preview, camera clearance, GIF encode |
+| `CadCycles.Render` / `Benchmark` | Blender 5 Cycles stills and worker benchmarks |
 
 ## Related / dogfood
 
@@ -142,7 +144,21 @@ plate.Save(@"D:\out\plate.cadjson");
 |---------------|-------|
 | [`Novolis.Cad.Primitives`](../Novolis.Cad.Primitives/README.md) | `.cadjson` DTOs |
 | [`Novolis.Cad.Evaluation`](../Novolis.Cad.Evaluation/README.md) | Mesh evaluation + phys |
+| [`Novolis.Cad.Rendering`](../Novolis.Cad.Rendering/README.md) | Headless Blender 5 Cycles workers |
 | `novolis-cad` tool (`Novolis.Cad.Cli`) | Conversational host: inspect, model, import, export, drawings |
+
+## Walkthrough and Cycles
+
+`CadWalkthrough.Scene` extracts static colliders. `CadWalkthrough.Preview` rasterizes a software still. `CadCycles.Render` writes photoreal PNGs through `Novolis.Cad.Rendering`. Y-up CAD is converted to Blender Z-up. Blender 5 is required; override the executable with `BLENDER_PATH`. Do not invoke the embedded worker from agent shells.
+
+```csharp
+using Novolis.Cad.Query;
+using Novolis.Cad.Rendering;
+
+var solids = CadWalkthrough.Scene(doc, (e, _) => 0xA4B7C0);
+var views = new[] { new CadRenderView("bow", new(18, 14, 48), new(0, 6, 20), 28, 40) };
+CadCycles.Render(@"D:\out\cycles", solids, _ => new CadFinish(), [], views, RenderOptions.For(RenderPreset.Preview));
+```
 
 ## Static mesh and joint checks
 

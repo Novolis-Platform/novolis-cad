@@ -10,6 +10,6 @@
 
 `Novolis.Cad.SceneBridge` projects `.cadjson` into `Novolis.Modeling.Scene` (`SceneDocument` / `.nov3djson`). Mesh scene authoring lives in **novolis-avalonia** (`Novolis.Modeling.Scene`, `Novolis.Modeling.Import.Assimp`), not in this repo.
 
-`Novolis.Cad.Query` is the typed Workplane authoring and compact query API over the same `.cadjson` documents, including STL, OBJ, STEP, PNG, and SVG export. `CadSession` opens an existing document so a host or the `novolis-cad` tool can inspect, edit, and save named solids.
+`Novolis.Cad.Query` is the typed Workplane authoring and compact query API over the same `.cadjson` documents, including STL, OBJ, STEP, PNG, SVG, walkthrough, and Cycles export. `CadSession` opens an existing document so a host or the `novolis-cad` tool can inspect, edit, and save named solids. `Novolis.Cad.Rendering` launches headless Blender 5 Cycles workers for photoreal stills.
 
 `Novolis.Cad.Dxf` imports architectural DXF into walls, spaces, and openings, and exports a `.cadjson` document back to DXF.
