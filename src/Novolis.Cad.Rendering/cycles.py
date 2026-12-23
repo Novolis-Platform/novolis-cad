@@ -1,0 +1,242 @@
+import bpy, json, sys, os, hashlib, time, shutil
+from mathutils import Vector
+
+start = time.monotonic()
+job, worker = sys.argv[-2:]
+folder = os.path.dirname(job)
+with open(job, encoding="utf8") as stream:
+    request = json.load(stream)
+data = request["scene"]
+options = request["options"]
+indices = request["batches"][int(worker)]
+views = data.pop("views")
+if [v[0] for v in views] != request["names"]:
+    raise ValueError("Unexpected frame names")
+cache = request["cache"]
+device = request["device"]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+s = bpy.context.scene
+s.render.engine = "CYCLES"
+s.cycles.samples = options["Samples"]
+s.render.use_persistent_data = True
+s.cycles.max_bounces = options["Bounces"]
+s.cycles.use_denoising = True
+s.cycles.use_adaptive_sampling = options["NoiseThreshold"] > 0
+s.cycles.adaptive_threshold = options["NoiseThreshold"]
+s.cycles.seed = 0
+s.cycles.use_animated_seed = False
+prefs = bpy.context.preferences.addons["cycles"].preferences
+gpu = False
+if device != "Cpu":
+    try:
+        prefs.compute_device_type = "OPTIX"
+        prefs.get_devices()
+        gpu = any(d.type == "OPTIX" for d in prefs.devices)
+    except TypeError:
+        pass
+    if not gpu and device != "Auto":
+        raise RuntimeError("OptiX requested but unavailable")
+if gpu:
+    for d in prefs.devices:
+        d.use = d.type == "OPTIX" or (device == "Hybrid" and d.type == "CPU")
+    s.cycles.device = "GPU"
+else:
+    s.cycles.device = "CPU"
+s.cycles.denoiser = "OPTIX" if gpu and options["GpuDenoise"] else "OPENIMAGEDENOISE"
+s.render.resolution_x = options["Width"]
+s.render.resolution_y = options["Height"]
+print(
+    "CAD_DEVICE",
+    worker,
+    s.cycles.device,
+    s.cycles.denoiser,
+    [d.name for d in prefs.devices if d.use] if gpu else ["CPU"],
+    flush=True,
+)
+
+
+def digest(path):
+    with open(path, "rb") as stream:
+        return hashlib.sha256(stream.read()).hexdigest()
+
+
+def key(value):
+    return hashlib.sha256(
+        json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
+    ).hexdigest()
+
+
+def deliver(i, source, status):
+    target = os.path.join(folder, views[i][0] + ".png")
+    tmp = target + "." + str(os.getpid()) + ".tmp"
+    try:
+        shutil.copyfile(source, tmp)
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    print(
+        "CAD_READY", i, status, worker, round(time.monotonic() - start, 3), flush=True
+    )
+
+
+pending = []
+if cache:
+    os.makedirs(cache, exist_ok=True)
+    quality = {
+        k: v
+        for k, v in options.items()
+        if k not in ("Workers", "Shard", "Shards", "CacheDirectory")
+    }
+    textures = {
+        o["material"]["Texture"] for o in data["objects"] if o["material"]["Texture"]
+    }
+    fingerprint = key(
+        [
+            digest(__file__),
+            bpy.app.version_string,
+            str(bpy.app.build_hash),
+            quality,
+            s.cycles.device,
+            s.cycles.denoiser,
+            data,
+            {t: digest(os.path.join(folder, t)) for t in textures},
+        ]
+    )
+for i in indices:
+    entry = None
+    if cache:
+        entry = os.path.join(cache, key([fingerprint, views[i][1:]]))
+        if os.path.isfile(entry + ".sha256") and os.path.isfile(entry + ".png"):
+            with open(entry + ".sha256") as meta:
+                if digest(entry + ".png") == meta.read():
+                    deliver(i, entry + ".png", "cached")
+                    continue
+    pending.append((i, entry))
+
+if not pending:
+    print("CAD_CACHE_COMPLETE", flush=True)
+else:
+    s.render.resolution_percentage = 100
+    s.render.image_settings.file_format = "PNG"
+    s.view_settings.view_transform = "AgX"
+    s.view_settings.look = "AgX - Medium High Contrast"
+    s.world = bpy.data.worlds.new("World")
+    s.world.color = (0.04, 0.05, 0.06)
+
+    def link(obj):
+        s.collection.objects.link(obj)
+        return obj
+
+    materials = {}
+
+    def paint(mesh, rgb, n, style):
+        key = (rgb, json.dumps(style, sort_keys=True))
+        if not style["Texture"] and key in materials:
+            mesh.materials.append(materials[key])
+            return
+        m = bpy.data.materials.new(style["Surface"] or n)
+        if m.node_tree is None:
+            m.use_nodes = True
+        mesh.materials.append(m)
+        bs = m.node_tree.nodes.get("Principled BSDF")
+        color = [((rgb >> k & 255) / 255) ** 2.2 for k in (16, 8, 0)] + [1]
+        bs.inputs["Base Color"].default_value = color
+        bs.inputs["Metallic"].default_value = style["Metallic"]
+        bs.inputs["Roughness"].default_value = style["Roughness"]
+        bs.inputs["Emission Color"].default_value = color
+        bs.inputs["Emission Strength"].default_value = style["Emission"]
+        if style["Texture"]:
+            t = m.node_tree.nodes.new("ShaderNodeTexImage")
+            t.image = bpy.data.images.load(
+                os.path.join(folder, style["Texture"]), check_existing=True
+            )
+            uv = mesh.uv_layers.new()
+            for loop in mesh.loops:
+                uv.data[loop.index].uv = style["UV"][loop.vertex_index]
+            for k in ("Emission Color", "Base Color"):
+                m.node_tree.links.new(t.outputs["Color"], bs.inputs[k])
+            bs.inputs["Specular IOR Level"].default_value = 0.09
+        else:
+            materials[key] = m
+            bs.inputs["Coat Weight"].default_value = style["Coat"]
+            bs.inputs["Sheen Weight"].default_value = style["Sheen"]
+            if style["GrainMm"] > 0:
+                nodes = m.node_tree.nodes
+                connect = m.node_tree.links.new
+                position = nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+                noise = nodes.new("ShaderNodeTexNoise")
+                noise.inputs["Scale"].default_value = 1000 / style["GrainMm"]
+                noise.inputs["Detail"].default_value = 2
+                connect(position, noise.inputs["Vector"])
+                rough = nodes.new("ShaderNodeMapRange")
+                rough.inputs["To Min"].default_value = max(0, style["Roughness"] - 0.12)
+                rough.inputs["To Max"].default_value = min(1, style["Roughness"] + 0.12)
+                connect(noise.outputs["Fac"], rough.inputs["Value"])
+                connect(rough.outputs["Result"], bs.inputs["Roughness"])
+                bump = nodes.new("ShaderNodeBump")
+                bump.inputs["Strength"].default_value = 0.32
+                bump.inputs["Distance"].default_value = style["ReliefMm"] / 1000
+                connect(noise.outputs["Fac"], bump.inputs["Height"])
+                connect(bump.outputs["Normal"], bs.inputs["Normal"])
+
+    for e in data.pop("objects"):
+        n = e["n"]
+        ix = e["ix"]
+        style = e["material"]
+        mesh = bpy.data.meshes.new(n)
+        mesh.from_pydata(
+            e["v"], [], [ix[j : j + 3][::-1] for j in range(0, len(ix), 3)]
+        )
+        o = link(bpy.data.objects.new(n, mesh))
+        paint(mesh, e["rgb"], n, style)
+        if style["Bevel"]:
+            mod = o.modifiers.new("Edge highlights", "BEVEL")
+            mod.width = style["Bevel"]
+            mod.segments = 4
+            mod.limit_method = "ANGLE"
+            o.modifiers.new("Normals", "WEIGHTED_NORMAL")
+    for pos, target, watts, w, h, tint in data["lights"]:
+        name = "Area"
+        l = bpy.data.lights.new(name, "AREA")
+        l.shape = "RECTANGLE"
+        l.size = w
+        l.size_y = h
+        l.energy = watts
+        l.color = tint
+        o = link(bpy.data.objects.new(name, l))
+        o.location = pos
+        o.rotation_euler = (
+            (Vector(target) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
+        )
+    cam = bpy.data.cameras.new("Review")
+    s.camera = link(bpy.data.objects.new("Review", cam))
+    cam.clip_start = 0.025
+    cam.sensor_fit = "HORIZONTAL"
+    cam.sensor_width = 36
+    fill = bpy.data.lights.new("Fill", "POINT")
+    fill.shadow_soft_size = 0.24
+    lamp = link(bpy.data.objects.new("Fill", fill))
+    for i, entry in pending:
+        label, pos, aim, lens, watts = views[i]
+        lamp.location = pos
+        fill.energy = watts
+        cam.lens = lens
+        s.camera.location = pos
+        s.camera.rotation_euler = (
+            (Vector(aim) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
+        )
+        temp = (entry or job) + "." + str(os.getpid())
+        s.render.filepath = temp + ".png"
+        try:
+            bpy.ops.render.render(write_still=True)
+            if entry:
+                with open(temp + ".sha256", "w") as meta:
+                    meta.write(digest(temp + ".png"))
+                os.replace(temp + ".png", entry + ".png")
+                os.replace(temp + ".sha256", entry + ".sha256")
+            deliver(i, (entry or temp) + ".png", "rendered")
+        finally:
+            for ext in (".png", ".sha256"):
+                if os.path.exists(temp + ext):
+                    os.remove(temp + ext)

@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Novolis.Cad.Primitives/Novolis.Cad.Primitives.csproj" />
     <Project Path="src/Novolis.Cad.Blueprint/Novolis.Cad.Blueprint.csproj" />
+    <Project Path="src/Novolis.Cad.Rendering/Novolis.Cad.Rendering.csproj" />
     <Project Path="src/Novolis.Cad.SceneBridge/Novolis.Cad.SceneBridge.csproj" />
     <Project Path="src/Novolis.Cad.Evaluation/Novolis.Cad.Evaluation.csproj" />
     <Project Path="src/Novolis.Cad.Hierarchy/Novolis.Cad.Hierarchy.csproj" />

@@ -194,13 +194,16 @@ public static class CadWalkthrough
   }
 
   /// <summary>Encode a bounded sequence of numbered PNGs in two passes without buffering the tour.</summary>
-  public static void Gif(string dir, string output, int start, int count, int fps, int colors = 256, string dither = "sierra2_4a")
+  public static void Gif(string dir, string output, int start, int count, int fps, int colors = 256, string dither = "sierra2_4a",
+      Action<Action<int>>? produce = null)
   {
     ArgumentOutOfRangeException.ThrowIfNegative(start);
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
     ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fps);
-    for (int i = start; i < checked(start + count); i++)
-      if (!File.Exists(Path.Combine(dir, $"{i:0000}.png"))) throw new FileNotFoundException($"Missing frame {i}");
+    int end = checked(start + count);
+    if (produce is null)
+      for (int i = start; i < end; i++)
+        if (!File.Exists(Path.Combine(dir, $"{i:0000}.png"))) throw new FileNotFoundException($"Missing frame {i}");
     string palette = Guid.NewGuid() + ".png";
     void Run(params string[] args)
     {
@@ -212,9 +215,43 @@ public static class CadWalkthrough
     }
     try
     {
-      Run("-vf", $"palettegen=max_colors={colors}:stats_mode=full", "-frames:v", "1", palette);
+      if (produce != null) StreamPalette(dir, palette, start, end, colors, produce);
+      else Run("-vf", $"palettegen=max_colors={colors}:stats_mode=full", "-frames:v", "1", palette);
       Run("-i", palette, "-frames:v", count.ToString(), "-filter_complex", $"paletteuse=dither={dither}", "-loop", "-1", output);
     }
     finally { File.Delete(Path.Combine(dir, palette)); }
+  }
+
+  // The global palette is independent of delivery order. Only the second pass needs ordered frames.
+  private static void StreamPalette(string dir, string palette, int first, int end, int colors, Action<Action<int>> produce)
+  {
+    var info = new ProcessStartInfo("ffmpeg")
+    {
+      WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true
+    };
+    foreach (var arg in new[] { "-loglevel", "error", "-f", "image2pipe", "-c:v", "png", "-i", "pipe:0",
+        "-vf", $"palettegen=max_colors={colors}:stats_mode=full", "-frames:v", "1", palette })
+      info.ArgumentList.Add(arg);
+    using var process = Process.Start(info)!;
+    var pending = Enumerable.Range(first, end - first).ToHashSet();
+    try
+    {
+      produce(i =>
+      {
+        lock (pending)
+        {
+          if (!pending.Remove(i)) throw new InvalidDataException($"Unexpected frame {i}");
+          using var frame = File.OpenRead(Path.Combine(dir, $"{i:0000}.png"));
+          frame.CopyTo(process.StandardInput.BaseStream);
+        }
+      });
+      if (pending.Count != 0) throw new InvalidDataException($"Missing {pending.Count} frames");
+    }
+    finally
+    {
+      process.StandardInput.Close();
+      process.WaitForExit();
+    }
+    if (process.ExitCode != 0) throw new IOException("Palette generation failed");
   }
 }

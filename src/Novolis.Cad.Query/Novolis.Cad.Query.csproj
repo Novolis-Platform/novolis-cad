@@ -15,6 +15,7 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Novolis.Cad.Rendering\Novolis.Cad.Rendering.csproj" />
     <ProjectReference Include="..\Novolis.Cad.Primitives\Novolis.Cad.Primitives.csproj" />
     <ProjectReference Include="..\Novolis.Cad.Evaluation\Novolis.Cad.Evaluation.csproj" />
     <ProjectReference Include="..\Novolis.Cad.SceneBridge\Novolis.Cad.SceneBridge.csproj" />
