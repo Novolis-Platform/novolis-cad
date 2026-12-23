@@ -140,7 +140,9 @@ plate.Save(@"D:\out\plate.cadjson");
 | `CadSession.Mannequin` / `Rig` / `Pose` | Insert a painter figure; typed pose, body-part, and joint enums with human clamps |
 | `Body` / `FaceRef` / `Sketch` | Named faces, face-local extrude, immutable booleans |
 | `CadWalkthrough.Scene` / `Preview` / `Check` / `Gif` | Collider scene, software preview, camera clearance, GIF encode |
-| `CadCycles.Render` / `Benchmark` | Blender 5 Cycles stills and worker benchmarks |
+| `CadTourSolids.Remaining` | Tessellate remaining roots, including booleans, holes, and fillets |
+| `CadStillRig.DefaultViews` / `DefaultLights` | Bounds-scaled cameras and area lights for generic stills |
+| `CadCycles.Render` / `RenderDocument` / `Benchmark` | Blender 5 Cycles stills and worker benchmarks |
 
 ## Related / dogfood
 
@@ -149,19 +151,17 @@ plate.Save(@"D:\out\plate.cadjson");
 | [`Novolis.Cad.Primitives`](../Novolis.Cad.Primitives/README.md) | `.cadjson` DTOs |
 | [`Novolis.Cad.Evaluation`](../Novolis.Cad.Evaluation/README.md) | Mesh evaluation + phys |
 | [`Novolis.Cad.Rendering`](../Novolis.Cad.Rendering/README.md) | Headless Blender 5 Cycles workers |
-| `novolis-cad` tool (`Novolis.Cad.Cli`) | Conversational host: inspect, model, import, export, drawings |
+| `novolis-cad` tool (`Novolis.Cad.Cli`) | Conversational host: inspect, model, import, export, drawings, stills |
 
 ## Walkthrough and Cycles
 
-`CadWalkthrough.Scene` extracts static colliders. `CadWalkthrough.Preview` rasterizes a software still. `CadCycles.Render` writes photoreal PNGs through `Novolis.Cad.Rendering`. Y-up CAD is converted to Blender Z-up. Blender 5 is required; override the executable with `BLENDER_PATH`. Do not invoke the embedded worker from agent shells.
+`CadWalkthrough.Scene` extracts static colliders. Calypso documents that are mostly boxes and hull meshes can use it. Machined Query parts must use `CadTourSolids.Remaining`, which tessellates remaining roots and drops operand cutters. `CadWalkthrough.Preview` rasterizes a software still. `CadCycles.RenderDocument` writes photoreal PNGs through `Novolis.Cad.Rendering`. Y-up CAD is converted to Blender Z-up. Blender 5 is required; override the executable with `BLENDER_PATH`. Do not invoke the embedded worker from agent shells.
 
 ```csharp
 using Novolis.Cad.Query;
 using Novolis.Cad.Rendering;
 
-var solids = CadWalkthrough.Scene(doc, (e, _) => 0xA4B7C0);
-var views = new[] { new CadRenderView("bow", new(18, 14, 48), new(0, 6, 20), 28, 40) };
-CadCycles.Render(@"D:\out\cycles", solids, _ => new CadFinish(), [], views, RenderOptions.For(RenderPreset.Preview));
+CadCycles.RenderDocument(@"D:\out\cycles", doc, RenderPreset.Preview);
 ```
 
 ## Static mesh and joint checks

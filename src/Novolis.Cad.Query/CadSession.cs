@@ -309,6 +309,20 @@ public sealed class CadSession
     public void Snapshot(string path, string? name = null, CadClassificationFilter? classification = null) =>
         CadPreview.WriteContactSheet(Document, path, name is null ? null : RequireRoot(name).Id, classification);
 
+    public IReadOnlyList<string> RenderCycles(
+        string folder,
+        Novolis.Cad.Rendering.RenderPreset preset = Novolis.Cad.Rendering.RenderPreset.Preview,
+        string? name = null,
+        CadClassificationFilter? classification = null,
+        IReadOnlyList<string>? views = null) =>
+        CadCycles.RenderDocument(
+            folder,
+            Document,
+            preset,
+            name is null ? null : RequireRoot(name).Id,
+            classification,
+            views);
+
     public void ExportScene(string path, CadClassificationFilter? classification = null) =>
         CadSceneBridge.SaveNov3dJson(Document, path, new CadSceneBridgeOptions { Classification = classification });
 

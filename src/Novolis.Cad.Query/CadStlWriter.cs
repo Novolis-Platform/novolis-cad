@@ -35,21 +35,30 @@ public static class CadStlWriter
         CadDocument document,
         Guid? solidId = null,
         CadClassificationFilter? classification = null,
+        bool includeReferences = true) =>
+        CollectTourParts(document, solidId, classification, includeReferences)
+            .Select(part => (part.Name, part.Mesh, part.Color))
+            .ToList();
+
+    internal static List<(Guid Id, string Name, EditableMesh Mesh, float[]? Color)> CollectTourParts(
+        CadDocument document,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null,
         bool includeReferences = true)
     {
         var evaluator = new CadModelEvaluator();
         var cache = evaluator.Evaluate(document);
-        var parts = new List<(string Name, EditableMesh Mesh, float[]? Color)>();
+        var parts = new List<(Guid Id, string Name, EditableMesh Mesh, float[]? Color)>();
         if (solidId is { } id)
         {
             var entity = document.Entities.FirstOrDefault(item => item.Id == id);
             if (cache.CadMeshes.TryGetValue(id, out var solid) && solid.TriangleCount > 0)
-                parts.Add((NameOf(entity, parts.Count), solid, ColorOf(entity)));
+                parts.Add((id, NameOf(entity, parts.Count), solid, ColorOf(entity)));
             else
             {
                 var tess = entity is null ? null : CadEntityTessellator.TryTessellate(entity);
                 if (tess is { TriangleCount: > 0 })
-                    parts.Add((NameOf(entity, parts.Count), tess, ColorOf(entity)));
+                    parts.Add((id, NameOf(entity, parts.Count), tess, ColorOf(entity)));
             }
 
             return parts;
@@ -67,13 +76,13 @@ public static class CadStlWriter
                 continue;
             if (cache.CadMeshes.TryGetValue(entity.Id, out var mesh) && mesh.TriangleCount > 0)
             {
-                parts.Add((NameOf(entity, parts.Count), mesh, ColorOf(entity)));
+                parts.Add((entity.Id, NameOf(entity, parts.Count), mesh, ColorOf(entity)));
                 continue;
             }
 
             var tess = CadEntityTessellator.TryTessellate(entity);
             if (tess is { TriangleCount: > 0 })
-                parts.Add((NameOf(entity, parts.Count), tess, ColorOf(entity)));
+                parts.Add((entity.Id, NameOf(entity, parts.Count), tess, ColorOf(entity)));
         }
 
         return parts;

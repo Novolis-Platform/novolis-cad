@@ -1,3 +1,4 @@
+using Novolis.Cad.Primitives;
 using Novolis.Cad.Rendering;
 using V = System.Numerics.Vector3;
 
@@ -9,6 +10,35 @@ public static class CadCycles
   public static void Render(string folder, IEnumerable<CadTourSolid> solids, Func<CadTourSolid, CadFinish> finish,
       IEnumerable<CadAreaLight> lights, IReadOnlyList<CadRenderView> views, int width, int height, int samples)
     => Render(folder, solids, finish, lights, views, new RenderOptions(width, height, samples));
+
+  /// <summary>
+  /// Tessellates remaining roots, lights the subject from its bounds, and writes Cycles stills.
+  /// Default views are iso, front, and top. Default preset is Preview.
+  /// </summary>
+  public static IReadOnlyList<string> RenderDocument(
+      string folder,
+      CadDocument document,
+      RenderPreset preset = RenderPreset.Preview,
+      Guid? solidId = null,
+      CadClassificationFilter? classification = null,
+      IReadOnlyList<string>? views = null,
+      RenderOptions? options = null,
+      Action<string>? ready = null,
+      CancellationToken cancellation = default)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+    ArgumentNullException.ThrowIfNull(document);
+    var solids = CadTourSolids.Remaining(document, solidId, classification);
+    if (solids.Count == 0)
+      throw new InvalidOperationException("Document has no drawable mesh.");
+
+    var cameras = CadStillRig.DefaultViews(solids, views);
+    var lights = CadStillRig.DefaultLights(solids);
+    var quality = options ?? RenderOptions.For(preset);
+    quality = quality with { CacheDirectory = quality.CacheDirectory ?? Path.Combine(folder, "cache") };
+    Render(folder, solids, CadStillRig.DefaultFinish, lights, cameras, quality, ready, cancellation);
+    return cameras.Select(view => Path.Combine(Path.GetFullPath(folder), view.Name + ".png")).ToArray();
+  }
 
   public static void Render(string folder, IEnumerable<CadTourSolid> solids, Func<CadTourSolid, CadFinish> finish,
       IEnumerable<CadAreaLight> lights, IReadOnlyList<CadRenderView> views, RenderOptions options,

@@ -1,6 +1,6 @@
 # novolis-cad CLI
 
-`novolis-cad` is the conversational host for `Novolis.Cad.Query`. Scripts still create the first model. After that, the CLI opens the saved `.cadjson`, inspects it, edits named solids, imports other formats, and exports drawings.
+`novolis-cad` is the conversational host for `Novolis.Cad.Query`. Scripts still create the first model. After that, the CLI opens the saved `.cadjson`, inspects it, edits named solids, imports other formats, and exports drawings, blueprints, and stills.
 
 Install and the full command reference: [Novolis.Cad.Cli README](https://github.com/Novolis-Platform/novolis-tools/blob/main/src/Novolis.Cad.Cli/README.md) and [novolis-tools cad-cli.md](https://github.com/Novolis-Platform/novolis-tools/blob/main/docs/cad-cli.md).
 
@@ -51,7 +51,7 @@ session.Save(@"D:\parts\plate.cadjson");
 | --- | --- |
 | Document | `.cadjson` |
 | Import | `.cadjson`, `.dxf`, `.stl`, `.obj`, `.step`, `.stp` |
-| Export | `.stl`, `.obj`, `.step`, `.dxf`, BOM `.json` / `.csv`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg` |
+| Export | `.stl`, `.obj`, `.step`, `.dxf`, BOM `.json` / `.csv`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg`, Cycles / software stills |
 | Convert | any import format to `.cadjson`, `.stl`, `.obj`, `.step`, or `.dxf` |
 | Blueprint | companion JSON plus HTML / SVG / PDF sheets for wall documents |
 
@@ -70,7 +70,7 @@ A typical loop:
 1. Create, import, or open
 2. `describe --json` and `faces --json`
 3. One edit, or `apply`
-4. `export --png` and `draw`
+4. `export --png`, `render`, and `draw`
 5. `validate` to catch intersecting or empty colliders
 6. Repeat
 
