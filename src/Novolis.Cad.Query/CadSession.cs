@@ -430,5 +430,47 @@ public sealed class CadSession
         Touch();
     }
 
+    public IReadOnlyList<CadStateChannel> States() => CadStates.Discover(Document);
+
+    public float SetState(string id, float value)
+    {
+        var written = CadStates.Set(Document, id, value);
+        Touch();
+        return written;
+    }
+
+    public float SetState(CadEntity entity, CadStateKind kind, float value, int leafIndex = 0)
+    {
+        var written = CadStates.Set(Document, entity, kind, value, leafIndex);
+        Touch();
+        return written;
+    }
+
+    public float SetState(CadEntity entity, CadMannequinJoint joint, float degrees)
+    {
+        var written = CadStates.Set(Document, entity, joint, degrees);
+        Touch();
+        return written;
+    }
+
+    public void SetState(CadEntity entity, CadMannequinPose pose)
+    {
+        CadStates.Set(Document, entity, pose);
+        Touch();
+    }
+
+    public CadNamedState CaptureState(string name)
+    {
+        var snapshot = CadStates.Capture(Document, name);
+        Touch();
+        return snapshot;
+    }
+
+    public void ApplyState(string name)
+    {
+        CadStates.Apply(Document, name);
+        Touch();
+    }
+
     private void Touch() => Document.ModifiedAt = DateTime.UtcNow.ToString("O");
 }
