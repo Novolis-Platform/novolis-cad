@@ -1,3 +1,5 @@
+using Novolis.Cad.Primitives;
+
 namespace Novolis.Cad.Query;
 
 /// <summary>Compact entity hit from <see cref="CadQuery.Find"/>.</summary>

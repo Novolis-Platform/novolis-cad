@@ -44,5 +44,8 @@ public sealed class CadDocument
 
     public CadCamera Camera { get; set; } = new();
 
+    /// <summary>Named configurations and authored limits for movable CAD state.</summary>
+    public CadDocumentStates? States { get; set; }
+
     public Dictionary<string, JsonElement>? Properties { get; set; }
 }

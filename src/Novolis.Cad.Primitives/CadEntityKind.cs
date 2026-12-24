@@ -1,6 +1,6 @@
-namespace Novolis.Cad.Query;
+namespace Novolis.Cad.Primitives;
 
-/// <summary>Entity kinds authored or queried by <see cref="CadModel"/>.</summary>
+/// <summary>Known <see cref="CadEntity.Kind"/> values.</summary>
 public enum CadEntityKind
 {
     Box,
@@ -20,4 +20,8 @@ public enum CadEntityKind
     Chamfer,
     Mannequin,
     Insert,
+    Light,
+    Space,
+    Opening,
+    Elevator,
 }

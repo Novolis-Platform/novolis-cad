@@ -15,6 +15,7 @@ Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` document
 - Opening wall-split helper (`OpeningDerivation`)
 - Door assemblies (`CadDoors`, `CadLeaf`, `CadLeafSwing`, `CadLeafPose`): classic door, French door, bottom-hinged ramp, and single or double sliders
 - Elevator travel (`CadElevators`, `CadTravel`): car position as a percent of limited stops
+- Document states (`CadStates`, `CadStateKind`, `CadStateUnit`): discover limited channels for door open percent, slide, elevator travel, light intensity and dimming, space fill, visibility, layers, and mannequin pose; clamp writes; capture and apply named configurations
 - Painter mannequin (`CadMannequin*`): 1.80 m reference figure, pose enums, simplified body parts, and human joint limits
 - Unit inserts (`CadInsert`, `CadDocumentMerge`, `CadDocumentXform`, `CadDocumentResolve`): place a relative `.cadjson` unit, then flatten it into one self-contained document
 - Phys mesh / collider DTOs (`CadPhysDocument`)
@@ -62,6 +63,7 @@ var workspace = CadWorkspaceMapping.Parse("modeling");
 | `CadWorkspaceMapping` | `Parse`, `ToStorage`, `ToDisplay`, `FromViewMode`, `ToViewMode` |
 | `CadVec` | `Xz`, `Xyz`, `Plan`, elevation / optional ship deck helpers, `EnumerateWorldPoints`, `TranslateEntity` |
 | `CadShipGeometry.TryGetBox` | Extract box center/half-extents from entity |
+| `CadStates` | Discover, clamp, capture, and apply limited document state |
 | `CadInsert` | Create an `insert` placement with a relative unit path |
 | `CadDocumentMerge.Merge` | Copy a unit document in as ordinary entities |
 | `CadDocumentResolve.Resolve` | Flatten nested inserts; published file needs no siblings |

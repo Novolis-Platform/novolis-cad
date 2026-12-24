@@ -126,6 +126,39 @@ public static class CadDoors
         swing.Percent = swing.ClampPercent(percent);
     }
 
+    /// <summary>Open a leaf to a percent of its allowed sweep or slide. 0 is closed, 100 is the limit.</summary>
+    public static void SetOpenPercent(CadEntity door, float percent, int leafIndex = 0)
+    {
+        ArgumentNullException.ThrowIfNull(door);
+        if (door.Leaves is not { Count: > 0 } || leafIndex < 0 || leafIndex >= door.Leaves.Count)
+            throw new InvalidOperationException("Door has no leaf at that index.");
+        var swing = door.Leaves[leafIndex].Swing;
+        var open = percent < 0f ? 0f : percent > 100f ? 100f : percent;
+        if (swing.IsSlide)
+        {
+            var span = swing.MaxPercent - swing.MinPercent;
+            swing.Percent = swing.ClampPercent(swing.MinPercent + span * (open / 100f));
+            return;
+        }
+
+        var range = swing.MaxDegrees - swing.MinDegrees;
+        swing.Degrees = swing.Clamp(swing.MinDegrees + range * (open / 100f));
+    }
+
+    public static float OpenPercent(CadLeaf leaf)
+    {
+        ArgumentNullException.ThrowIfNull(leaf);
+        var swing = leaf.Swing;
+        if (swing.IsSlide)
+        {
+            var span = swing.MaxPercent - swing.MinPercent;
+            return span <= 1e-6f ? 0f : (swing.ClampPercent(swing.Percent) - swing.MinPercent) / span * 100f;
+        }
+
+        var range = swing.MaxDegrees - swing.MinDegrees;
+        return range <= 1e-6f ? 0f : (swing.Clamp(swing.Degrees) - swing.MinDegrees) / range * 100f;
+    }
+
     public static void Validate(CadEntity door)
     {
         ArgumentNullException.ThrowIfNull(door);
