@@ -11,6 +11,7 @@ public static class CadStateIds
         CadStateKind.Travel => "travel",
         CadStateKind.Intensity => "intensity",
         CadStateKind.Dim => "dim",
+        CadStateKind.Color => "color",
         CadStateKind.Visible => "visible",
         CadStateKind.Fill => "fill",
         CadStateKind.Pose => "pose",
@@ -36,4 +37,7 @@ public static class CadStateIds
 
     public static string Joint(string key, CadMannequinJoint joint) =>
         $"{key}/{Token(CadStateKind.Joint)}/{CadMannequinJointNames.ToSchema(joint)}";
+
+    public static string Color(string key, CadColorChannel channel) =>
+        $"{key}/{Token(CadStateKind.Color)}/{CadColorChannels.ToSchema(channel)}";
 }

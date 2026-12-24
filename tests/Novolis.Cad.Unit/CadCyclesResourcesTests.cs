@@ -15,6 +15,7 @@ public sealed class CadCyclesResourcesTests
         panel.Material = "diffuser";
         panel.Intensity = 48f;
         panel.LightType = "area";
+        panel.Color = [0.2f, 0.4f, 0.9f];
 
         var shapes = new CadShapesDocument
         {
@@ -45,6 +46,9 @@ public sealed class CadCyclesResourcesTests
         await Assert.That(resources.Solids.Count).IsEqualTo(1);
         await Assert.That(resources.Lights.Count).IsEqualTo(1);
         await Assert.That(resources.Lights[0].Watts).IsEqualTo(48d);
+        await Assert.That(resources.Lights[0].Tint.X).IsEqualTo(0.2f);
+        await Assert.That(resources.Lights[0].Tint.Y).IsEqualTo(0.4f);
+        await Assert.That(resources.Lights[0].Tint.Z).IsEqualTo(0.9f);
         var finish = resources.Finish(resources.Solids[0]);
         await Assert.That(finish.Emission).IsEqualTo(5d);
         await Assert.That(finish.Roughness).IsEqualTo((double)0.31f);

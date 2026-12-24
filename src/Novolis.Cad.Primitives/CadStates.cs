@@ -77,6 +77,18 @@ public static class CadStates
                     100f,
                     dim,
                     entity.Id));
+                foreach (CadColorChannel channel in Enum.GetValues<CadColorChannel>())
+                {
+                    channels.Add(Channel(
+                        CadStateIds.Color(key, channel),
+                        CadStateKind.Color,
+                        CadStateUnit.Fraction,
+                        0f,
+                        1f,
+                        CadColorChannels.Get(entity, channel),
+                        entity.Id,
+                        colorChannel: channel));
+                }
             }
 
             if (CadMannequin.Is(entity))
@@ -172,6 +184,13 @@ public static class CadStates
         return CadStateIds.Joint(UniqueNames(document)[entity.Id], joint);
     }
 
+    public static string Id(CadDocument document, CadEntity entity, CadColorChannel channel)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        return CadStateIds.Color(UniqueNames(document)[entity.Id], channel);
+    }
+
     public static string Id(CadLayer layer) => CadStateIds.Layer(layer);
 
     public static CadStateChannel Require(CadDocument document, string id)
@@ -192,6 +211,9 @@ public static class CadStates
     public static float Get(CadDocument document, CadEntity entity, CadMannequinJoint joint) =>
         Require(document, Id(document, entity, joint)).Value;
 
+    public static float Get(CadDocument document, CadEntity entity, CadColorChannel channel) =>
+        Require(document, Id(document, entity, channel)).Value;
+
     public static float Set(CadDocument document, string id, float value)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -210,6 +232,16 @@ public static class CadStates
 
     public static float Set(CadDocument document, CadEntity entity, CadMannequinJoint joint, float degrees) =>
         Set(document, Id(document, entity, joint), degrees);
+
+    public static float Set(CadDocument document, CadEntity entity, CadColorChannel channel, float value) =>
+        Set(document, Id(document, entity, channel), value);
+
+    public static void SetRgb(CadDocument document, CadEntity entity, float red, float green, float blue)
+    {
+        Set(document, entity, CadColorChannel.Red, red);
+        Set(document, entity, CadColorChannel.Green, green);
+        Set(document, entity, CadColorChannel.Blue, blue);
+    }
 
     public static void Set(CadDocument document, CadEntity entity, CadMannequinPose pose) =>
         Set(document, entity, CadStateKind.Pose, (float)pose);
@@ -290,6 +322,11 @@ public static class CadStates
             case CadStateKind.Dim:
                 var lamp = RequireEntity(document, channel);
                 lamp.Intensity = IntensityMax(lamp) * (value / 100f);
+                return;
+            case CadStateKind.Color:
+                if (channel.ColorChannel is not { } colorChannel)
+                    throw new InvalidOperationException($"State '{channel.Id}' has no color channel.");
+                CadColorChannels.Set(RequireEntity(document, channel), colorChannel, value);
                 return;
             case CadStateKind.Visible:
                 RequireEntity(document, channel).Visible = value >= 0.5f;
@@ -413,7 +450,8 @@ public static class CadStates
         Guid? layerId = null,
         int leafIndex = 0,
         CadMannequinJoint? joint = null,
-        CadMannequinPose[]? poseChoices = null) =>
+        CadMannequinPose[]? poseChoices = null,
+        CadColorChannel? colorChannel = null) =>
         new()
         {
             Id = id,
@@ -427,5 +465,6 @@ public static class CadStates
             LeafIndex = leafIndex,
             Joint = joint,
             PoseChoices = poseChoices,
+            ColorChannel = colorChannel,
         };
 }

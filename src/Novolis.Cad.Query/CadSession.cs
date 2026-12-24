@@ -453,6 +453,19 @@ public sealed class CadSession
         return written;
     }
 
+    public float SetState(CadEntity entity, CadColorChannel channel, float value)
+    {
+        var written = CadStates.Set(Document, entity, channel, value);
+        Touch();
+        return written;
+    }
+
+    public void SetRgb(CadEntity entity, float red, float green, float blue)
+    {
+        CadStates.SetRgb(Document, entity, red, green, blue);
+        Touch();
+    }
+
     public void SetState(CadEntity entity, CadMannequinPose pose)
     {
         CadStates.Set(Document, entity, pose);

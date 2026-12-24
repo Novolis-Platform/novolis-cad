@@ -9,4 +9,5 @@ public enum CadStateUnit
     Index,
     Meter,
     Degree,
+    Fraction,
 }

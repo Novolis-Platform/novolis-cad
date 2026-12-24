@@ -15,6 +15,8 @@ public sealed class CadStateChannel
 
     public CadMannequinJoint? Joint { get; set; }
 
+    public CadColorChannel? ColorChannel { get; set; }
+
     public CadStateUnit Unit { get; set; } = CadStateUnit.Percent;
 
     public float Min { get; set; }

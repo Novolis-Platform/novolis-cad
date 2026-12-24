@@ -101,7 +101,7 @@ public sealed class CadCyclesResources
         {
             if (seen.Contains(entity.Id) || entity.Intensity <= 0f)
                 continue;
-            if (!string.Equals(entity.Kind, "light", StringComparison.OrdinalIgnoreCase))
+            if (!CadEntityKinds.Is(entity, CadEntityKind.Light))
                 continue;
             var center = entity.Center is { Length: >= 3 }
                 ? new V(entity.Center[0], entity.Center[1], entity.Center[2])
@@ -131,10 +131,16 @@ public sealed class CadCyclesResources
         var target = eye + emit * 2f;
         double width = axis == 0 ? System.Math.Max(0.08, half.Z * 2) : System.Math.Max(0.08, half.X * 2);
         double height = axis == 1 ? System.Math.Max(0.08, half.Z * 2) : System.Math.Max(0.08, half.Y * 2);
-        var tint = new V(material.Albedo[0], material.Albedo[1], material.Albedo[2]);
-        if (tint.LengthSquared() < 1e-6f)
-            tint = new V(1f, 0.94f, 0.86f);
+        var tint = Tint(entity, material);
         return new CadAreaLight(eye, target, entity.Intensity, width, height, tint);
+    }
+
+    private static V Tint(CadEntity entity, CadResolvedMaterial material)
+    {
+        if (entity.Color is { Length: >= 3 } color)
+            return new V(CadColorChannels.Clamp(color[0]), CadColorChannels.Clamp(color[1]), CadColorChannels.Clamp(color[2]));
+        var tint = new V(material.Albedo[0], material.Albedo[1], material.Albedo[2]);
+        return tint.LengthSquared() < 1e-6f ? new V(1f, 0.94f, 0.86f) : tint;
     }
 
     private static V Rgb(float[] albedo) => new(

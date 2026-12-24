@@ -9,6 +9,7 @@ public enum CadStateKind
     Travel,
     Intensity,
     Dim,
+    Color,
     Visible,
     Fill,
     Pose,

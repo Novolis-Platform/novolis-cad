@@ -6,7 +6,7 @@
 
 # Novolis.Cad.Query
 
-Typed fluent CAD authoring and compact `.cadjson` query. `CadSession.States`, `SetState`, `CaptureState`, and `ApplyState` drive limited door, slide, elevator, light, space-fill, and mannequin channels through `CadStateKind`, `CadMannequinPose`, and `CadMannequinJoint`. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, OBJ, STEP, PNG, SVG, walkthrough frames, and Cycles stills.
+Typed fluent CAD authoring and compact `.cadjson` query. `CadSession.States`, `SetState`, `CaptureState`, and `ApplyState` drive limited door, slide, elevator, light, space-fill, and mannequin channels through `CadStateKind`, `CadColorChannel`, `CadMannequinPose`, and `CadMannequinJoint`. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, OBJ, STEP, PNG, SVG, walkthrough frames, and Cycles stills.
 
 Novolis frame is **+Y up**. Ground is `CadPlane.Xz`.
 

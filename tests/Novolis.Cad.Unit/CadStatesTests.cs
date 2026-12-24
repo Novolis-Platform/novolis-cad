@@ -76,6 +76,11 @@ public sealed class CadStatesTests
         await Assert.That(lamp.Intensity).IsEqualTo(20f);
         CadStates.Set(doc, lamp, CadStateKind.Intensity, 200f);
         await Assert.That(lamp.Intensity).IsEqualTo(80f);
+        CadStates.SetRgb(doc, lamp, 0.2f, 1.4f, -0.1f);
+        await Assert.That(lamp.Color![0]).IsEqualTo(0.2f);
+        await Assert.That(lamp.Color[1]).IsEqualTo(1f);
+        await Assert.That(lamp.Color[2]).IsEqualTo(0f);
+        await Assert.That(CadStates.Get(doc, lamp, CadColorChannel.Red)).IsEqualTo(0.2f);
 
         CadStates.Set(doc, space, CadStateKind.Fill, 50f);
         await Assert.That(itemA.Visible).IsTrue();
