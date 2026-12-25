@@ -6,6 +6,24 @@ namespace Novolis.Cad.Unit;
 public sealed class CadFingerprintTests
 {
     [Test]
+    public async Task SceneCacheReusesIdenticalSourcesAndRecomputesForChangedSidecars()
+    {
+        var source = Guid.NewGuid().ToString("N");
+        var calls = 0;
+        CadFingerprints Compute()
+        {
+            calls++;
+            return new("geometry", "physics", "groups", "paint", "light", "views", "document");
+        }
+        var first = CadFingerprints.Cached(source, Compute);
+        var second = CadFingerprints.Cached(source, Compute);
+        await Assert.That(second).IsEqualTo(first);
+        await Assert.That(calls).IsEqualTo(1);
+        CadFingerprints.Cached(source + "-changed", Compute);
+        await Assert.That(calls).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task GeometryAndAppearanceAreIndependent()
     {
         var box = new CadEntity { Kind = "box", Name = "sample", Points = [[0,0,0],[1,1,1]] };
