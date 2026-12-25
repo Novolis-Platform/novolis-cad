@@ -146,7 +146,7 @@ public sealed class CadSession
         var keepSpaces = root.SpaceIds?.ToList();
         var keepShape = root.ShapeId;
         var keepMaterial = root.Material;
-        var keepDeck = root.Deck;
+        var keepLevel = root.Level;
         var keepProperties = root.Properties;
         CadSolidCopy.RemoveGraph(Document, root.Id);
         var imported = CadSolidCopy.Import(Document, next.Document, next.RootId);
@@ -159,7 +159,7 @@ public sealed class CadSession
         replaced.SpaceIds = keepSpaces;
         replaced.ShapeId = keepShape ?? replaced.ShapeId;
         replaced.Material = keepMaterial ?? replaced.Material;
-        replaced.Deck = keepDeck;
+        replaced.Level = keepLevel;
         replaced.Properties = keepProperties ?? replaced.Properties;
         foreach (var entity in Document.Entities)
         {
@@ -600,9 +600,9 @@ public sealed class CadSession
         if (spaces.Count == 1)
             return spaces[0];
 
-        var onDeck = spaces.Where(space => space.Deck == entity.Deck).ToArray();
-        if (onDeck.Length == 1)
-            return onDeck[0];
+        var onLevel = spaces.Where(space => space.Level == entity.Level).ToArray();
+        if (onLevel.Length == 1)
+            return onLevel[0];
 
         throw new InvalidOperationException($"Space name '{spaceName}' is ambiguous.");
     }

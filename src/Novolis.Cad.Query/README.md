@@ -53,6 +53,8 @@ var tagged = CadQuery.Select(doc, new CadClassificationFilter
     IncludeTags = ["opening"],
     IncludeLayerNames = ["L0"],
 });
+var tree = CadQuery.Hierarchy(doc);
+var chair = CadQuery.Members(doc, "captain-chair");
 var plinth = CadQuery.Pick(doc, CadPick.Named("plinth"));
 var isolated = CadQuery.Isolate(doc, CadPick.Named("plinth"));
 var local = CadQuery.Isolate(doc, CadPick.Named("plinth").WithRelated(), local: true);

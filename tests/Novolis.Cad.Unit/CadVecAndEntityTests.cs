@@ -27,26 +27,26 @@ public sealed class CadVecAndEntityTests
     }
 
     [Test]
-    public async Task CadVec_LooksLikeShipDocument_UsesWallSpaceThreshold()
+    public async Task CadVec_LooksLikeStackedDocument_UsesWallSpaceThreshold()
     {
         var empty = new CadDocument();
-        await Assert.That(CadVec.LooksLikeShipDocument(empty)).IsFalse();
+        await Assert.That(CadVec.LooksLikeStackedDocument(empty)).IsFalse();
 
         var ship = new CadDocument();
         for (var i = 0; i < 8; i++)
             ship.Entities.Add(new CadEntity { Kind = i % 2 == 0 ? "wall" : "space" });
-        await Assert.That(CadVec.LooksLikeShipDocument(ship)).IsTrue();
+        await Assert.That(CadVec.LooksLikeStackedDocument(ship)).IsTrue();
 
         var few = new CadDocument();
         few.Entities.Add(new CadEntity { Kind = "wall" });
         few.Entities.Add(new CadEntity { Kind = "box" });
-        await Assert.That(CadVec.LooksLikeShipDocument(few)).IsFalse();
+        await Assert.That(CadVec.LooksLikeStackedDocument(few)).IsFalse();
     }
 
     [Test]
     public async Task CadVec_ElevationOf_CoversEntityKinds()
     {
-        await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "wall", Deck = 1 })).IsEqualTo(CadVec.DeckHeightMeters);
+        await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "wall", Level = 1 })).IsEqualTo(CadVec.LevelSpacingMeters);
         await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "line", A = [0, 2.5f, 0] })).IsEqualTo(2.5f);
         await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "circle", Center = [0, 1.2f, 0], Radius = 1 })).IsEqualTo(1.2f);
         await Assert.That(CadVec.ElevationOf(new CadEntity
@@ -58,10 +58,10 @@ public sealed class CadVecAndEntityTests
         var shipBox = new CadEntity
         {
             Kind = "box",
-            Deck = 2,
+            Level = 2,
             Points = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(1, 1, 1)],
         };
-        await Assert.That(CadVec.ElevationOf(shipBox)).IsEqualTo(2 * CadVec.DeckHeightMeters);
+        await Assert.That(CadVec.ElevationOf(shipBox)).IsEqualTo(2 * CadVec.LevelSpacingMeters);
 
         var analyticBox = new CadEntity
         {
@@ -75,39 +75,40 @@ public sealed class CadVecAndEntityTests
     [Test]
     public async Task CadVec_MatchesLevel_DeckedAndGeometric()
     {
-        var wall = new CadEntity { Kind = "wall", Deck = 1 };
-        await Assert.That(CadVec.MatchesLevel(wall, CadVec.DeckHeightMeters, 0.01f)).IsTrue();
+        var wall = new CadEntity { Kind = "wall", Level = 1 };
+        await Assert.That(CadVec.MatchesLevel(wall, CadVec.LevelSpacingMeters, 0.01f)).IsTrue();
         await Assert.That(CadVec.MatchesLevel(wall, 0, 0.01f)).IsFalse();
 
         var line = new CadEntity { Kind = "line", A = [0, 1f, 0], B = [1, 1f, 0] };
         await Assert.That(CadVec.MatchesLevel(line, 1f, 0.05f)).IsTrue();
         await Assert.That(CadVec.MatchesLevel(line, 2f, 0.05f)).IsFalse();
 
-        var opening = new CadEntity { Kind = "opening", Deck = 1 };
-        await Assert.That(CadVec.MatchesLevel(opening, CadVec.DeckHeightMeters, 0.01f)).IsTrue();
+        var opening = new CadEntity { Kind = "opening", Level = 1 };
+        await Assert.That(CadVec.MatchesLevel(opening, CadVec.LevelSpacingMeters, 0.01f)).IsTrue();
 
-        var space = new CadEntity { Kind = "space", Deck = 0 };
+        var space = new CadEntity { Kind = "space", Level = 0 };
         await Assert.That(CadVec.MatchesLevel(space, 0f, 0.01f)).IsTrue();
 
         var shipBox = new CadEntity
         {
             Kind = "box",
-            Deck = 1,
+            Level = 1,
             Points = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(1, 1, 1)],
         };
-        await Assert.That(CadVec.MatchesLevel(shipBox, CadVec.DeckHeightMeters, 0.01f)).IsTrue();
+        await Assert.That(CadVec.MatchesLevel(shipBox, CadVec.LevelSpacingMeters, 0.01f)).IsTrue();
 
-        // Deck-0 passage-style volume (center Y ≠ 0) must still match IsolateLevel at elevation 0.
-        var deck0Passage = new CadEntity
+        // Level-0 stacked volume (center Y ≠ 0) must still match IsolateLevel at elevation 0.
+        var level0Passage = new CadEntity
         {
             Kind = "box",
-            Deck = 0,
+            Level = 0,
             Center = [0f, 1.1f, 0f],
             HalfExtents = [0.6f, 1.1f, 10f],
             Points = [CadVec.Xyz(0, 0, -10f), CadVec.Xyz(0, 0, 10f)],
         };
-        await Assert.That(CadVec.MatchesLevel(deck0Passage, 0f, 0.05f)).IsTrue();
-        await Assert.That(CadVec.IsDeckBandedBox(deck0Passage)).IsTrue();
+        await Assert.That(CadVec.MatchesLevel(level0Passage, 0f, 0.05f)).IsTrue();
+        await Assert.That(CadVec.MatchesLevel(level0Passage, 1.1f, 0.05f)).IsTrue();
+        await Assert.That(CadVec.IsLevelBandedBox(level0Passage)).IsTrue();
     }
 
     [Test]
@@ -122,8 +123,8 @@ public sealed class CadVecAndEntityTests
     public async Task CadVec_ElevationOf_remaining_kinds()
     {
         await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "rect", A = [0, 3f, 0] })).IsEqualTo(3f);
-        await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "opening", Deck = 1 })).IsEqualTo(CadVec.DeckHeightMeters);
-        await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "space", Deck = 2 })).IsEqualTo(2 * CadVec.DeckHeightMeters);
+        await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "opening", Level = 1 })).IsEqualTo(CadVec.LevelSpacingMeters);
+        await Assert.That(CadVec.ElevationOf(new CadEntity { Kind = "space", Level = 2 })).IsEqualTo(2 * CadVec.LevelSpacingMeters);
         await Assert.That(CadVec.ElevationOf(new CadEntity
         {
             Kind = "spline",
@@ -290,7 +291,7 @@ public sealed class CadVecAndEntityTests
     [Test]
     public async Task CadEntity_SummaryAndIsSolid()
     {
-        var wall = new CadEntity { Kind = "wall", Name = "Bulkhead", Thickness = 0.2f, Height = 2.4f, Deck = 0 };
+        var wall = new CadEntity { Kind = "wall", Name = "Bulkhead", Thickness = 0.2f, Height = 2.4f, Level = 0 };
         await Assert.That(wall.Summary).Contains("Bulkhead");
         await Assert.That(wall.Summary).Contains("wall");
 
@@ -323,7 +324,7 @@ public sealed class CadVecAndEntityTests
         await Assert.That(new CadEntity { Kind = "cylinder", Radius = 1f, Height = 2f }.Summary).Contains("cylinder");
         await Assert.That(new CadEntity { Kind = "sphere", Radius = 0.5f }.Summary).Contains("sphere");
         await Assert.That(new CadEntity { Kind = "opening", OpeningType = "window" }.Summary).Contains("window");
-        await Assert.That(new CadEntity { Kind = "space", Height = 2.4f, Deck = 1 }.Summary).Contains("space");
+        await Assert.That(new CadEntity { Kind = "space", Height = 2.4f, Level = 1 }.Summary).Contains("space");
         await Assert.That(new CadEntity { Kind = "cone", Name = "K" }.Summary).Contains("cone");
     }
 

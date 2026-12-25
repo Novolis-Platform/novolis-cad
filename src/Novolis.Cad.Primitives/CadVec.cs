@@ -18,20 +18,20 @@ public static class CadVec
 
     public static Vector3 OnPlane(float x, float z, float elevation) => new(x, elevation, z);
 
-    public const float DeckHeightMeters = 3.6f;
+    public const float LevelSpacingMeters = 3.6f;
 
-    /// <summary>True when the document uses decked walls/spaces (ship CAD).</summary>
-    public static bool LooksLikeShipDocument(CadDocument document) =>
+    /// <summary>True when the document uses stacked walls and spaces.</summary>
+    public static bool LooksLikeStackedDocument(CadDocument document) =>
         document.Entities.Count > 0
         && document.Entities.Count(e => e.Kind is "wall" or "space") >= System.Math.Min(8, document.Entities.Count);
 
-    /// <summary>Deck index implied by drawing elevation (0, ±3.6, … → deck 0, ±1, …).</summary>
-    public static int DeckFromElevation(float elevation) =>
-        (int)MathF.Round(elevation / DeckHeightMeters);
+    /// <summary>Level index implied by drawing elevation (0, ±3.6, …).</summary>
+    public static int LevelFromElevation(float elevation) =>
+        (int)MathF.Round(elevation / LevelSpacingMeters);
 
     /// <summary>
     /// Extra Y applied when a wall, space, or opening is stored on the plan (Y ≈ 0)
-    /// and stacked by the ship <see cref="CadEntity.Deck"/> index. Geometry that already
+    /// and stacked by <see cref="CadEntity.Level"/>. Geometry that already
     /// carries world Y is left in place.
     /// </summary>
     public static float PlanLift(CadEntity entity)
@@ -39,16 +39,16 @@ public static class CadVec
         var kind = entity.Kind.ToLowerInvariant();
         if (kind is not ("wall" or "space" or "opening" or "elevator"))
             return 0f;
-        return HasWorldElevation(entity) ? 0f : entity.Deck * DeckHeightMeters;
+        return HasWorldElevation(entity) ? 0f : entity.Level * LevelSpacingMeters;
     }
 
-    /// <summary>Blueprint / isolate level: ship deck index, or elevation when geometry already has world Y.</summary>
+    /// <summary>Level index, or the elevation band when geometry already has world Y.</summary>
     public static int LevelIndexOf(CadEntity entity)
     {
         var kind = entity.Kind.ToLowerInvariant();
         if (kind is "wall" or "space" or "opening" or "elevator" && HasWorldElevation(entity))
-            return DeckFromElevation(GeometryElevation(entity));
-        return entity.Deck;
+            return LevelFromElevation(GeometryElevation(entity));
+        return entity.Level;
     }
 
     /// <summary>Representative elevation (world Y) for level filtering.</summary>
@@ -56,16 +56,15 @@ public static class CadVec
     {
         "wall" or "space" or "opening" or "elevator" => HasWorldElevation(entity)
             ? GeometryElevation(entity)
-            : entity.Deck * DeckHeightMeters,
+            : entity.Level * LevelSpacingMeters,
         "line" => To(entity.A).Y,
         "rect" => To(entity.A).Y,
         "circle" or "arc" => To(entity.Center).Y,
         "spline" when entity.FitPoints is { Count: > 0 } => To(entity.FitPoints[0]).Y,
         "spline" when entity.ControlPoints is { Count: > 0 } => To(entity.ControlPoints[0]).Y,
         "box" when CadShipGeometry.TryGetBox(entity, out var boxCenter, out _) =>
-            // Prefer deck banding for stamped ship boxes (incl. deck 0). Analytic CAD boxes keep geometric Y.
-            IsDeckBandedBox(entity)
-                ? entity.Deck * DeckHeightMeters
+            IsLevelBandedBox(entity)
+                ? entity.Level * LevelSpacingMeters
                 : boxCenter.Y,
         "box" or "wedge" or "cylinder" or "cone" or "sphere" => To(entity.Center).Y,
         _ => To(entity.Center).Y,
@@ -76,20 +75,27 @@ public static class CadVec
         var kind = entity.Kind.ToLowerInvariant();
         if (kind is "wall" or "space" or "opening" or "elevator")
         {
+            if (entity.Level == LevelFromElevation(elevation))
+                return true;
             if (HasWorldElevation(entity))
                 return MathF.Abs(ElevationOf(entity) - elevation) <= System.Math.Max(0.001f, tolerance);
-            return entity.Deck == DeckFromElevation(elevation);
+            return false;
         }
 
-        if (kind == "box" && IsDeckBandedBox(entity))
-            return entity.Deck == DeckFromElevation(elevation);
+        if (kind == "box" && IsLevelBandedBox(entity))
+        {
+            if (entity.Level == LevelFromElevation(elevation))
+                return true;
+            if (CadShipGeometry.TryGetBox(entity, out var boxCenter, out _))
+                return MathF.Abs(boxCenter.Y - elevation) <= System.Math.Max(0.001f, tolerance);
+            return false;
+        }
 
         return MathF.Abs(ElevationOf(entity) - elevation) <= System.Math.Max(0.001f, tolerance);
     }
 
     /// <summary>
-    /// Ship volumes stamp <see cref="CadEntity.Points"/> and/or opening metadata so deck 0 is not
-    /// mistaken for an unset deck (geometric center Y would fail IsolateLevel at elevation 0).
+    /// Stacked volumes stamp points so level 0 is not mistaken for an unset level.
     /// </summary>
     private static bool HasWorldElevation(CadEntity entity) =>
         MathF.Abs(GeometryElevation(entity)) > 0.001f;
@@ -116,10 +122,11 @@ public static class CadVec
         return 0f;
     }
 
-    public static bool IsDeckBandedBox(CadEntity entity) =>
+    public static bool IsLevelBandedBox(CadEntity entity) =>
         entity.Points is { Count: >= 2 }
         || !string.IsNullOrWhiteSpace(entity.OpeningType)
-        || (entity.Properties is not null && entity.Properties.ContainsKey("shipDeckBanded"));
+        || (entity.Properties is not null
+            && entity.Properties.ContainsKey("levelBanded"));
 
     public static void Translate(float[]? v, float dx, float dy, float dz)
     {

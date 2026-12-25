@@ -16,6 +16,13 @@ public static class CadWorkingSet
             throw new ArgumentException("Pick needs a name, kind, property, or classification.");
 
         var seeds = document.Entities.Where(entity => Matches(document, entity, pick)).ToList();
+        if (seeds.Count == 0 && !string.IsNullOrWhiteSpace(pick.Name))
+        {
+            seeds = CadDocumentHierarchy.Members(document, pick.Name)
+                .Where(entity => MatchesWithoutName(document, entity, pick))
+                .ToList();
+        }
+
         if (seeds.Count == 0)
             throw new InvalidOperationException("No entities matched the pick.");
 
@@ -55,6 +62,25 @@ public static class CadWorkingSet
             && !string.Equals(entity.Name, pick.Name, StringComparison.OrdinalIgnoreCase))
             return false;
 
+        if (!string.IsNullOrWhiteSpace(pick.NameContains)
+            && (entity.Name is null
+                || !entity.Name.Contains(pick.NameContains, StringComparison.OrdinalIgnoreCase)))
+            return false;
+
+        if (pick.Kind is { } kind && !CadEntityKinds.Is(entity, kind))
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(pick.Property) && !MatchesProperty(entity, pick.Property, pick.PropertyValue))
+            return false;
+
+        if (!pick.Classification.IsEmpty && !CadClassificationQuery.Matches(document, entity, pick.Classification))
+            return false;
+
+        return true;
+    }
+
+    private static bool MatchesWithoutName(CadDocument document, CadEntity entity, CadPick pick)
+    {
         if (!string.IsNullOrWhiteSpace(pick.NameContains)
             && (entity.Name is null
                 || !entity.Name.Contains(pick.NameContains, StringComparison.OrdinalIgnoreCase)))

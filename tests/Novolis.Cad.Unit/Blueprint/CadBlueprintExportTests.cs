@@ -151,7 +151,7 @@ public sealed class CadBlueprintExportTests
         {
             Kind = "space",
             Name = "BRIDGE",
-            Deck = 1,
+            Level = 1,
             Height = 2.5f,
             Footprint = [[-2, 0, 20], [2, 0, 20], [2, 0, 28], [-2, 0, 28]],
         });
@@ -186,7 +186,7 @@ public sealed class CadBlueprintExportTests
             Id = wallId,
             Kind = "wall",
             Name = "W1",
-            Deck = 0,
+            Level = 0,
             A = [0, 0, 0],
             B = [4, 0, 0],
             Thickness = 0.15f,
@@ -197,7 +197,7 @@ public sealed class CadBlueprintExportTests
         {
             Kind = "space",
             Name = "Living",
-            Deck = 0,
+            Level = 0,
             Height = 2.7f,
             Footprint = [[0, 0, 0], [4, 0, 0], [4, 0, 3], [0, 0, 3]],
         });
@@ -206,7 +206,7 @@ public sealed class CadBlueprintExportTests
             Kind = "opening",
             Name = "Front door",
             OpeningType = "door",
-            Deck = 0,
+            Level = 0,
             Height = 2.1f,
             HostWallId = wallId,
             Footprint = [[1, 0, -0.1f], [2, 0, -0.1f], [2, 0, 0.1f], [1, 0, 0.1f]],

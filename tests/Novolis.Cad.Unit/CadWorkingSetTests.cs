@@ -83,7 +83,7 @@ public sealed class CadWorkingSetTests
             Id = Guid.NewGuid(),
             Kind = "space",
             Name = "BRIDGE",
-            Deck = 0,
+            Level = 0,
         });
 
         ship.Tag(CadPick.Named("plinth"), "bridge", "captain-chair", "plinth");

@@ -21,7 +21,8 @@ internal static class CadVecWorldPoints
             "cylinder" or "cone" => CylinderConePoints(entity),
             "polyline" => PolylinePoints(entity),
             "mannequin" => MannequinPoints(entity),
-            _ => [],
+            "mesh" => MeshPoints(entity),
+            _ => FallbackPoints(entity),
         };
     }
 
@@ -208,5 +209,64 @@ internal static class CadVecWorldPoints
             yield break;
         foreach (var p in entity.Points)
             yield return CadVec.To(p);
+    }
+
+    private static IEnumerable<Vector3> MeshPoints(CadEntity entity)
+    {
+        if (entity.MeshVertices is { Count: > 0 })
+        {
+            foreach (var vertex in entity.MeshVertices)
+                yield return CadVec.To(vertex);
+            yield break;
+        }
+
+        foreach (var point in FallbackPoints(entity))
+            yield return point;
+    }
+
+    private static IEnumerable<Vector3> FallbackPoints(CadEntity entity)
+    {
+        if (entity.MeshVertices is { Count: > 0 })
+        {
+            foreach (var vertex in entity.MeshVertices)
+                yield return CadVec.To(vertex);
+            yield break;
+        }
+
+        if (entity.Min is { Length: >= 3 } && entity.Max is { Length: >= 3 })
+        {
+            yield return CadVec.To(entity.Min);
+            yield return CadVec.To(entity.Max);
+            yield break;
+        }
+
+        if (CadShipGeometry.TryGetBox(entity, out var center, out var halfExtents))
+        {
+            yield return center + halfExtents;
+            yield return center - halfExtents;
+            yield break;
+        }
+
+        if (entity.Points is { Count: > 0 })
+        {
+            foreach (var point in entity.Points)
+                yield return CadVec.To(point);
+            yield break;
+        }
+
+        if (entity.A is { Length: >= 3 })
+            yield return CadVec.To(entity.A);
+        if (entity.B is { Length: >= 3 })
+            yield return CadVec.To(entity.B);
+        if (entity.Center is { Length: >= 3 })
+            yield return CadVec.To(entity.Center);
+        if (entity.Hooks is { Count: > 0 })
+        {
+            foreach (var hook in entity.Hooks)
+            {
+                if (hook.Position is { Length: >= 3 })
+                    yield return CadVec.To(hook.Position);
+            }
+        }
     }
 }

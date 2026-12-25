@@ -106,7 +106,7 @@ public static class CadBlueprintDemoCottage
             Id = id,
             Kind = "wall",
             Name = name,
-            Deck = 0,
+            Level = 0,
             A = a,
             B = b,
             Thickness = 0.15f,
@@ -122,7 +122,7 @@ public static class CadBlueprintDemoCottage
         {
             Kind = "space",
             Name = name,
-            Deck = 0,
+            Level = 0,
             Height = 2.7f,
             Footprint = footprint.ToList(),
         });
@@ -142,7 +142,7 @@ public static class CadBlueprintDemoCottage
             Kind = "opening",
             Name = name,
             OpeningType = type,
-            Deck = 0,
+            Level = 0,
             Height = clearH,
             Thickness = clearW,
             HostWallId = hostWall,

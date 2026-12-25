@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Novolis.Cad.Primitives;
 
 /// <summary>
-/// Working-set isolate and commit. Document space is the parent ship frame.
+/// Working-set isolate and commit. Document space is the parent document frame.
 /// Local space rebases the working set so an assembly or named space sits near the origin.
 /// </summary>
 public static class CadWorkFrame

@@ -95,7 +95,7 @@ public sealed class PublicApiCoverageTests
             Points = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(2, 0, 0), CadVec.Xyz(2, 0, 2)],
             Height = 0,
             Thickness = 0,
-            Deck = 1,
+            Level = 1,
         });
         await Assert.That(poly).IsNotNull();
         await Assert.That(poly!.VertexCount).IsGreaterThan(8);

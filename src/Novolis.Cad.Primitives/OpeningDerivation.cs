@@ -144,7 +144,7 @@ public static class OpeningDerivation
             Kind = "wall",
             Name = name,
             LayerId = src.LayerId,
-            Deck = src.Deck,
+            Level = src.Level,
             Thickness = src.Thickness,
             Height = src.Height,
             A = CadVec.From(a),

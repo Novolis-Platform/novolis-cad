@@ -66,6 +66,14 @@ public static class CadQuery
     public static IReadOnlyList<CadEntity> Pick(CadDocument document, CadPick pick) =>
         CadWorkingSet.Pick(document, pick);
 
+    /// <summary>Document tree from semantic registry, parents, spaces, and layers.</summary>
+    public static CadHierarchyNode Hierarchy(CadDocument document) =>
+        CadDocumentHierarchy.Build(document);
+
+    /// <summary>Entities owned by a named assembly, part, space, or layer node.</summary>
+    public static IReadOnlyList<CadEntity> Members(CadDocument document, string nameOrId) =>
+        CadDocumentHierarchy.Members(document, nameOrId);
+
     /// <summary>Copy a working set into a small document that keeps entity IDs, layers, and units.</summary>
     public static CadDocument Isolate(CadDocument document, CadPick pick, bool local = false) =>
         CadWorkingSet.Isolate(document, pick, local);

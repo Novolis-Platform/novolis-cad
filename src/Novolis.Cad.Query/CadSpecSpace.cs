@@ -1,6 +1,6 @@
 namespace Novolis.Cad.Query;
 
-/// <summary>Required space, keyed by name and optional deck index.</summary>
+/// <summary>Required space, keyed by name and optional level index.</summary>
 public sealed class CadSpecSpace
 {
     public string Id { get; set; } = "";

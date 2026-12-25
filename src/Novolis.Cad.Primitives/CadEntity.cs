@@ -70,11 +70,11 @@ public sealed class CadEntity : IJsonOnDeserialized
     public float Thickness { get; set; }
 
     /// <summary>
-    /// Optional ship stacking index; 0 = mid, negative = lower.
-    /// Generic CAD uses layers for storeys and world Y for elevation.
+    /// Optional stacking index. 0 is the reference level; negative is below it.
+    /// Documents can also stack by layer and by world Y.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public int Deck { get; set; }
+    public int Level { get; set; }
 
     public float[]? HalfExtents { get; set; }
 
@@ -246,12 +246,12 @@ public sealed class CadEntity : IJsonOnDeserialized
                 "spline" => $"{name} — spline deg={Degree} cps={ControlPoints?.Count ?? 0}",
                 "box" when CadShipGeometry.TryGetBox(this, out _, out var he) =>
                     $"{name} — box {he.X * 2:0.##}×{he.Y * 2:0.##}×{he.Z * 2:0.##}",
-                "wall" => Deck == 0
+                "wall" => Level == 0
                     ? $"{name} — wall t={Thickness:0.##} h={Height:0.##}"
-                    : $"{name} — wall t={Thickness:0.##} h={Height:0.##} deck={Deck}",
-                "space" => Deck == 0
+                    : $"{name} — wall t={Thickness:0.##} h={Height:0.##} level={Level}",
+                "space" => Level == 0
                     ? $"{name} — space h={Height:0.##}"
-                    : $"{name} — space h={Height:0.##} deck={Deck}",
+                    : $"{name} — space h={Height:0.##} level={Level}",
                 "opening" => Leaves is { Count: > 0 }
                     ? $"{name} — {OpeningType ?? "door"} leaves={Leaves.Count}"
                     : $"{name} — opening {OpeningType ?? "door"}",

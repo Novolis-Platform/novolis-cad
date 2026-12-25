@@ -60,4 +60,22 @@ public sealed class CadJsonStorageTests
         await Assert.That(old.Entities.Single().Visible).IsTrue();
         await Assert.That(old.Entities.Single().Points![1][0]).IsEqualTo(1f);
     }
+
+    [Test]
+    public async Task Level_WritesCurrentKey_AndLoadsPreviousKey()
+    {
+        var entity = new CadEntity { Kind = "space", Name = "hold", Level = 2 };
+        var json = JsonSerializer.Serialize(entity, CadJson.Options);
+        await Assert.That(json).Contains("\"level\": 2");
+        await Assert.That(json).DoesNotContain("\"deck\"");
+
+        var loaded = JsonSerializer.Deserialize<CadEntity>(json, CadJson.Options)!;
+        await Assert.That(loaded.Level).IsEqualTo(2);
+
+        var previous = """
+        {"id":"2559af48-bd27-ef10-fbf7-cd9fcc423c23","name":"hold","kind":"space","deck":3}
+        """;
+        var old = JsonSerializer.Deserialize<CadEntity>(previous, CadJson.Options)!;
+        await Assert.That(old.Level).IsEqualTo(3);
+    }
 }

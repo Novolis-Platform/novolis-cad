@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Novolis.Cad.Primitives;
 
@@ -12,7 +13,7 @@ public sealed record CadInstanceFinish(Guid? ShapeId, string? Material, float[]?
 
 /// <summary>Translation and quarter turns about local Y. Member keys are local definition IDs.</summary>
 public sealed record CadInstance(Guid Id, Guid DefinitionId, string Name, float[] Translation,
-    Dictionary<Guid,Guid> Members, Guid? LayerId = null, int Deck = 0,
+    Dictionary<Guid,Guid> Members, Guid? LayerId = null, int Level = 0,
     Dictionary<Guid,CadInstanceFinish>? Finishes = null,
     Dictionary<Guid,Dictionary<string,JsonElement>>? Properties = null, Guid? RootMember = null, Dictionary<string,JsonElement>? CommonProperties = null, int QuarterTurns = 0);
 
@@ -88,7 +89,7 @@ public static class CadAssembly
         e.Id=instance.Members[part.Id];
         e.Name=instance.Name+(part.Id==instance.RootMember || string.IsNullOrEmpty(part.Name)?"":"-"+part.Name);
         e.LayerId=instance.LayerId??part.LayerId;
-        e.Deck=instance.Deck;
+        e.Level=instance.Level;
         if(part.ParentId is Guid parent)e.ParentId=instance.Members[parent];
         int turns=((instance.QuarterTurns%4)+4)%4;
         if(turns!=0 && e.RotationY!=0)throw new InvalidDataException("Use axis-aligned local stock");

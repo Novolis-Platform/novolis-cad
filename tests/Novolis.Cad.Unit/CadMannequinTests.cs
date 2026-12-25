@@ -13,7 +13,7 @@ public sealed class CadMannequinTests
     public async Task Stand_IsDefaultAdultHeightAndNotASolid()
     {
         var session = CadSession.Create("crew");
-        session.Add(Body.Box(0.8f, 0.8f, 0.1f, "deck"), "deck");
+        session.Add(Body.Box(0.8f, 0.8f, 0.1f, "plate"), "plate");
         var rig = session.Mannequin("Pilot");
         var figure = rig.Entity;
 
@@ -21,7 +21,7 @@ public sealed class CadMannequinTests
         await Assert.That(figure.IsSolid).IsFalse();
         await Assert.That(figure.MannequinPose()).IsEqualTo(CadMannequinPose.Stand);
         await Assert.That(CadMannequin.HeightOf(figure)).IsEqualTo(1.8f);
-        await Assert.That(session.RootNames()).Contains("deck");
+        await Assert.That(session.RootNames()).Contains("plate");
         await Assert.That(session.RootNames()).Contains("Pilot");
 
         var world = figure.SolveMannequin();

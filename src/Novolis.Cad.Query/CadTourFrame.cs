@@ -4,7 +4,7 @@ using V = System.Numerics.Vector3;
 namespace Novolis.Cad.Query;
 
 /// <summary>Y up, yaw from +Z toward +X, pitch up, angles in degrees.</summary>
-public sealed record CadTourFrame(string Label, string Deck, V Pos, float Yaw, float Pitch)
+public sealed record CadTourFrame(string Label, string Level, V Pos, float Yaw, float Pitch)
 {
   public V Forward
   {

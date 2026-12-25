@@ -47,11 +47,11 @@ public sealed class CadPrimitivesTests
     }
 
     [Test]
-    public async Task CadVec_DeckFromElevation()
+    public async Task CadVec_LevelFromElevation()
     {
-        await Assert.That(CadVec.DeckFromElevation(0f)).IsEqualTo(0);
-        await Assert.That(CadVec.DeckFromElevation(CadVec.DeckHeightMeters)).IsEqualTo(1);
-        await Assert.That(CadVec.DeckFromElevation(-CadVec.DeckHeightMeters)).IsEqualTo(-1);
+        await Assert.That(CadVec.LevelFromElevation(0f)).IsEqualTo(0);
+        await Assert.That(CadVec.LevelFromElevation(CadVec.LevelSpacingMeters)).IsEqualTo(1);
+        await Assert.That(CadVec.LevelFromElevation(-CadVec.LevelSpacingMeters)).IsEqualTo(-1);
     }
 
     [Test]

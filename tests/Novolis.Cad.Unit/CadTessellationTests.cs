@@ -14,7 +14,7 @@ public sealed class CadTessellationTests
         var space = new CadEntity
         {
             Kind = "space",
-            Deck = 1,
+            Level = 1,
             Height = 2.4f,
             Points = [CadVec.Xz(0, 0), CadVec.Xz(4, 0), CadVec.Xz(4, 3), CadVec.Xz(0, 3)],
         };
@@ -123,7 +123,7 @@ public sealed class CadTessellationTests
         var space = new CadEntity
         {
             Kind = "space",
-            Deck = 1,
+            Level = 1,
             Height = 2.6f,
             Points = [CadVec.Xyz(0, 3.6f, 0), CadVec.Xyz(4, 3.6f, 0), CadVec.Xyz(4, 3.6f, 3), CadVec.Xyz(0, 3.6f, 3)],
         };
@@ -140,7 +140,7 @@ public sealed class CadTessellationTests
         var space = new CadEntity
         {
             Kind = "space",
-            Deck = 1,
+            Level = 1,
             Height = 2.4f,
             Points = [CadVec.Xz(0, 0), CadVec.Xz(4, 0), CadVec.Xz(4, 3), CadVec.Xz(0, 3)],
         };

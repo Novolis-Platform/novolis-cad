@@ -4,7 +4,7 @@ using Novolis.Cad.Primitives;
 
 namespace Novolis.Cad.Blueprint;
 
-/// <summary>Interior compartment / room / cabin / zone.</summary>
+/// <summary>Named interior space.</summary>
 public sealed class CadBlueprintSpace
 {
     public Guid Id { get; set; } = Guid.NewGuid();

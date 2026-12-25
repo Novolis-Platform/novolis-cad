@@ -258,7 +258,7 @@ internal static class DxfOpeningFaceGaps
             Kind = "opening",
             Name = $"{kind}-{n}",
             OpeningType = kind,
-            Deck = 0,
+            Level = 0,
             Height = kind is "window" ? 1.2f : 2.1f,
             Thickness = glen,
             Footprint =

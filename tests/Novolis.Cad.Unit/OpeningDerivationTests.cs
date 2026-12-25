@@ -15,7 +15,7 @@ public sealed class OpeningDerivationTests
                 Id = wallId,
                 Kind = "wall",
                 Name = "Corridor",
-                Deck = 0,
+                Level = 0,
                 Thickness = 0.2f,
                 Height = 2.4f,
                 A = [0, 0, 0],
@@ -24,7 +24,7 @@ public sealed class OpeningDerivationTests
             new()
             {
                 Kind = "opening",
-                Deck = 0,
+                Level = 0,
                 Footprint =
                 [
                     [4.5f, 0, -0.5f],

@@ -885,7 +885,7 @@ public static class DxfCadImporter
         {
             Kind = "space",
             Name = InferSpaceName(layerName, doc.Entities.Count(e => e.Kind == "space") + 1),
-            Deck = 0,
+            Level = 0,
             Height = options.WallHeightMeters,
             Footprint = footprint,
             LayerId = layerId,

@@ -18,7 +18,7 @@ internal static class DxfWallEntityAdd
         {
             Kind = "wall",
             Name = $"W-{doc.Entities.Count(e => e.Kind == "wall") + 1}",
-            Deck = 0,
+            Level = 0,
             A = [ax, 0, az],
             B = [bx, 0, bz],
             Thickness = thickness,

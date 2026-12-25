@@ -6,7 +6,12 @@ namespace Novolis.Cad.Primitives;
 /// <summary>JSON options for .cadjson / sidecar interchange.</summary>
 public static class CadJson
 {
-    public static readonly JsonSerializerOptions Options = new()
+    /// <summary>Serializer options without stacking-index rewrite. Used by converters to avoid recursion.</summary>
+    public static readonly JsonSerializerOptions PlainOptions = CreatePlain();
+
+    public static readonly JsonSerializerOptions Options = Create();
+
+    private static JsonSerializerOptions CreatePlain() => new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
@@ -22,4 +27,13 @@ public static class CadJson
             new CadCompactJsonElementConverter(),
         },
     };
+
+    private static JsonSerializerOptions Create()
+    {
+        var options = new JsonSerializerOptions(PlainOptions);
+        options.Converters.Add(new CadDocumentLevelConverter());
+        options.Converters.Add(new CadEntityLevelConverter());
+        options.Converters.Add(new CadInstanceLevelConverter());
+        return options;
+    }
 }

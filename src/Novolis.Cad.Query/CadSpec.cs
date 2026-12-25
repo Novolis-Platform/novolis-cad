@@ -148,7 +148,7 @@ public static class CadSpec
         }
 
         var spaces = document.Entities.Where(e => Kind(e) == "space").ToArray();
-        foreach (var group in spaces.GroupBy(e => e.Deck).OrderBy(g => g.Key))
+        foreach (var group in spaces.GroupBy(e => e.Level).OrderBy(g => g.Key))
         {
             var floors = group
                 .Select(space => CadSpecMeasure.TryGet(document, space, out var box) ? box.Min.Y : float.NaN)
@@ -165,12 +165,12 @@ public static class CadSpec
             });
         }
 
-        foreach (var space in spaces.OrderBy(s => s.Name, StringComparer.Ordinal).ThenBy(s => s.Deck))
+        foreach (var space in spaces.OrderBy(s => s.Name, StringComparer.Ordinal).ThenBy(s => s.Level))
         {
             var item = new CadSpecSpace
             {
                 Id = space.Name ?? "",
-                Level = space.Deck,
+                Level = space.Level,
                 HeightM = space.Height > 0 ? space.Height : null,
             };
             if (CadSpecMeasure.TryGet(document, space, out var box))
@@ -187,7 +187,7 @@ public static class CadSpec
             var item = new CadSpecOpening
             {
                 Id = opening.Name ?? "",
-                Level = opening.Deck,
+                Level = opening.Level,
             };
             var connects = Connects(opening);
             if (connects.Length == 2)
@@ -312,19 +312,19 @@ public static class CadSpec
         var indexed = levels.Where(l => l.Index is not null).Select(l => l.Index!.Value).ToHashSet();
         foreach (var space in spaces)
         {
-            if (!indexed.Contains(space.Deck))
+            if (!indexed.Contains(space.Level))
                 continue;
             if (!CadSpecMeasure.TryGet(document, space, out var box))
                 continue;
             if (!elevations.Any(e => System.Math.Abs(box.Min.Y - e) <= tol))
-                findings.Add($"space {space.Name} level {space.Deck}: floor {Fmt(box.Min.Y)} matches no declared level");
+                findings.Add($"space {space.Name} level {space.Level}: floor {Fmt(box.Min.Y)} matches no declared level");
         }
     }
 
     static void CheckSpace(List<string> findings, CadDocument document, CadEntity[] spaces, CadSpecSpace want, double tol)
     {
         var id = want.Id;
-        var hits = spaces.Where(s => s.Name == id && (want.Level is null || s.Deck == want.Level)).ToArray();
+        var hits = spaces.Where(s => s.Name == id && (want.Level is null || s.Level == want.Level)).ToArray();
         if (hits.Length == 0)
         {
             findings.Add(want.Level is null ? $"space {id}: missing" : $"space {id} level {want.Level}: missing");
@@ -374,8 +374,8 @@ public static class CadSpec
         }
 
         var opening = hits[0];
-        if (want.Level is { } level && opening.Deck != level)
-            findings.Add($"opening {id}: level {opening.Deck} != {level}");
+        if (want.Level is { } level && opening.Level != level)
+            findings.Add($"opening {id}: level {opening.Level} != {level}");
         if (want.Connects is { Count: > 0 })
         {
             var expected = want.Connects.OrderBy(x => x, StringComparer.Ordinal).ToArray();

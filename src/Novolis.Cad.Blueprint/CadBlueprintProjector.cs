@@ -300,7 +300,7 @@ public static class CadBlueprintProjector
 
     private static string InferContext(CadDocument doc)
     {
-        if (CadVec.LooksLikeShipDocument(doc))
+        if (CadVec.LooksLikeStackedDocument(doc))
             return CadBlueprintContexts.SeagoingShip;
         return CadBlueprintContexts.Generic;
     }
@@ -309,7 +309,7 @@ public static class CadBlueprintProjector
         context is CadBlueprintContexts.Spaceship
             or CadBlueprintContexts.SpaceStation
             or CadBlueprintContexts.SeagoingShip
-            ? $"Deck {index}"
+            ? $"Level {index}"
             : index == 0 ? "Ground" : $"Level {index}";
 
     private static CadBlueprintWall ToWall(CadEntity e, Dictionary<Guid, string> layerName) => new()

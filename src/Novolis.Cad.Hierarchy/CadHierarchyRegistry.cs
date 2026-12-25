@@ -4,7 +4,7 @@ namespace Novolis.Cad.Hierarchy;
 /// In-memory semantic ownership registry for one document or generation context.
 /// Not process-global — callers own the instance (multi-document safe).
 /// </summary>
-public sealed class CadHierarchyRegistry : ICadHierarchySource
+public sealed partial class CadHierarchyRegistry : ICadHierarchySource
 {
     private readonly Dictionary<string, CadHierarchyAssembly> _assemblies = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CadHierarchyPart> _parts = new(StringComparer.OrdinalIgnoreCase);

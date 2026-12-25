@@ -117,7 +117,7 @@ public sealed class CadSpecTests
         {
             Name = "CABIN",
             Kind = "space",
-            Deck = 0,
+            Level = 0,
             Height = 2.4f,
             Points = [[0, 0, 0], [3, 0, 0], [3, 0, 4], [0, 0, 4]],
         });
@@ -125,7 +125,7 @@ public sealed class CadSpecTests
         {
             Name = "D1",
             Kind = "opening",
-            Deck = 0,
+            Level = 0,
             Height = 2.0f,
             Footprint = [[1.4f, 0, 0], [2.2f, 0, 0], [2.2f, 0, 0.1f], [1.4f, 0, 0.1f]],
             Properties = new Dictionary<string, JsonElement>

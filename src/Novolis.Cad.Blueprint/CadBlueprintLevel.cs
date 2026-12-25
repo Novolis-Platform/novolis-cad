@@ -4,17 +4,17 @@ using Novolis.Cad.Primitives;
 
 namespace Novolis.Cad.Blueprint;
 
-/// <summary>Deck / storey / level index used by walls, spaces, and openings.</summary>
+/// <summary>Stacked level used by walls, spaces, and openings.</summary>
 public sealed class CadBlueprintLevel
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
-    /// <summary>Stable index — ship deck (0 mid) or building storey (0 ground).</summary>
+    /// <summary>Stable index. 0 is the reference level.</summary>
     public int Index { get; set; }
 
     public string Name { get; set; } = "Level 0";
 
-    /// <summary>Elevation of finished floor / deck plate in document meters.</summary>
+    /// <summary>Finished-floor elevation in document meters.</summary>
     public float Elevation { get; set; }
 
     public float? ClearHeight { get; set; }
