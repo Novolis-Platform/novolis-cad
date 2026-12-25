@@ -27,6 +27,29 @@ public sealed class CadMaintenanceTests
         await Assert.That(checks[1].End).IsFalse();
     }
 
+    [Test]
+    public async Task ConcurrentPublicationPreservesBothUpdates()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        string root = Path.Combine(temp.FullName, "live");
+        try
+        {
+            using var entered = new ManualResetEventSlim();
+            var first = Task.Run(() => CadPublication.Update(root, stage =>
+            {
+                entered.Set();
+                Thread.Sleep(400);
+                File.WriteAllText(Path.Combine(stage, "first"), "1");
+            }));
+            if (!entered.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            var second = Task.Run(() => CadPublication.Update(root, stage =>
+                File.WriteAllText(Path.Combine(stage, "second"), "2")));
+            await Task.WhenAll(first, second);
+            await Assert.That(Directory.GetFiles(root).Length).IsEqualTo(2);
+        }
+        finally { temp.Delete(true); }
+    }
+
     static void Reject(Action action)
     {
         try { action(); }

@@ -51,12 +51,31 @@ public static class CadPublication
         File.WriteAllBytes(ledger, JsonSerializer.SerializeToUtf8Bytes(receipts, new JsonSerializerOptions { WriteIndented=true }));
     }
 
+    // Independent renderers can finish together. Wait only for the writer lock,
+    // never retry a failed prepare or swap operation.
+    private static FileStream AcquireWriter(string path)
+    {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 1,
+                    FileOptions.DeleteOnClose);
+            }
+            catch (IOException ex) when (elapsed.Elapsed < TimeSpan.FromMinutes(2) &&
+                (ex.HResult & 0xffff) is 32 or 33 or 11)
+            {
+                Thread.Sleep(200);
+            }
+        }
+    }
+
     public static void Update(string directory, Action<string> prepareAndVerify)
     {
         var live = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         Directory.CreateDirectory(Path.GetDirectoryName(live)!);
-        using var guard = new FileStream(live+".publish.lock",FileMode.OpenOrCreate,FileAccess.Write,
-            FileShare.None,1,FileOptions.DeleteOnClose);
+        using var guard = AcquireWriter(live+".publish.lock");
         string stage = live+".stage-"+Guid.NewGuid().ToString("N"), backup = live+".previous";
         if (Directory.Exists(backup)) throw new IOException("Recover previous publication first: "+backup);
         Directory.CreateDirectory(stage);
