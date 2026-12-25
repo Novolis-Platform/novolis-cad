@@ -1,0 +1,79 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace Novolis.Cad.Query;
+
+/// <summary>Content receipts and a recoverable directory swap. Only explicitly supplied outputs are certified.</summary>
+public static class CadPublication
+{
+    public sealed record Receipt(string Model, string Digest, string Product, DateTimeOffset Generated,
+        SortedDictionary<string,string> Inputs);
+    public static string Hash(string file)
+    {
+        using var input = File.OpenRead(file);
+        return Convert.ToHexString(SHA256.HashData(input));
+    }
+
+    public static string State(Receipt? item, string model, string digest, bool historical)
+    {
+        if (historical) return "historical";
+        if (item is null) return "unverified";
+        return item.Model.Equals(model, StringComparison.OrdinalIgnoreCase) &&
+            item.Digest.Equals(digest, StringComparison.OrdinalIgnoreCase) &&
+            item.Inputs.All(x => File.Exists(x.Key) && Hash(x.Key) == x.Value) ? "current" : "stale";
+    }
+
+    public static Dictionary<string,Receipt> Read(string file) => File.Exists(file)
+        ? JsonSerializer.Deserialize<Dictionary<string,Receipt>>(File.ReadAllBytes(file)) ?? throw new InvalidDataException(file)
+        : new();
+
+    public static void Record(string root, string ledger, string model, string product,
+        IEnumerable<string> outputs, SortedDictionary<string,string> inputs)
+    {
+        var receipts = Read(ledger);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var key in receipts.Keys.Where(k => !File.Exists(Path.Combine(root,k))).ToArray())
+            receipts.Remove(key);
+        foreach (var file in outputs)
+        {
+            var key = Path.GetRelativePath(root,file).Replace('\\','/');
+            if (key.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(key))
+                throw new InvalidDataException(key);
+            receipts[key] = new(model, Hash(file), product, now, inputs);
+        }
+        File.WriteAllBytes(ledger, JsonSerializer.SerializeToUtf8Bytes(receipts, new JsonSerializerOptions { WriteIndented=true }));
+    }
+
+    public static void Update(string directory, Action<string> prepareAndVerify)
+    {
+        var live = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        Directory.CreateDirectory(Path.GetDirectoryName(live)!);
+        using var guard = new FileStream(live+".publish.lock",FileMode.CreateNew,FileAccess.Write,
+            FileShare.None,1,FileOptions.DeleteOnClose);
+        string stage = live+".stage-"+Guid.NewGuid().ToString("N"), backup = live+".previous";
+        if (Directory.Exists(backup)) throw new IOException("Recover previous publication first: "+backup);
+        Directory.CreateDirectory(stage);
+        try
+        {
+            if (Directory.Exists(live))
+            {
+                foreach (var file in Directory.EnumerateFiles(live,"*",SearchOption.AllDirectories))
+                {
+                    string target = Path.Combine(stage,Path.GetRelativePath(live,file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Copy(file,target);
+                }
+            }
+            prepareAndVerify(stage);
+            if (Directory.Exists(live)) Directory.Move(live,backup);
+            try { Directory.Move(stage,live); }
+            catch
+            {
+                if (Directory.Exists(backup)) Directory.Move(backup,live);
+                throw;
+            }
+            if (Directory.Exists(backup)) Directory.Delete(backup,true);
+        }
+        finally { if (Directory.Exists(stage)) Directory.Delete(stage,true); }
+    }
+}
