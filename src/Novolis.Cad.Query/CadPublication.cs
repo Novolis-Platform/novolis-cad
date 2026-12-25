@@ -30,6 +30,14 @@ public static class CadPublication
             item.Inputs.All(x => File.Exists(x.Key) && (hashFile ?? Hash)(x.Key) == x.Value) ? "current" : "stale";
     }
 
+    /// <summary>Compare the entire declared input set, including added dependencies.
+    /// The producer includes the source digest when source identity is printed in the product.</summary>
+    public static string ResolvedState(Receipt? receipt, string digest,
+        IReadOnlyDictionary<string,string> inputs) =>
+        receipt is null ? "unverified" :
+        receipt.Digest.Equals(digest, StringComparison.OrdinalIgnoreCase)
+        && inputs.Count > 0 && CadFingerprints.Matches(receipt.Inputs, inputs) ? "current" : "stale";
+
     public static Dictionary<string,Receipt> Read(string file) => File.Exists(file)
         ? JsonSerializer.Deserialize<Dictionary<string,Receipt>>(File.ReadAllBytes(file)) ?? throw new InvalidDataException(file)
         : new();
