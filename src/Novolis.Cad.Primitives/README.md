@@ -8,7 +8,7 @@
 
 Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` documents.
 
-- Document / entity / layer DTOs (`CadDocument`, `CadEntity`, …)
+- Document / entity / layer DTOs (`CadDocument`, `CadEntity`, …). `CadJson.Options` writes LF, omits numeric defaults, and stores number arrays on one line.
 - Classification query over layers, spaces, and tags (`CadClassificationQuery`)
 - Workspace and selection enums (`CadWorkspace`, `CadSelectionMode`, …)
 - Vec / elevation / bounds helpers (`CadVec`, `CadShipGeometry`). Ship `deck` is optional stacking; generic documents use layers and world Y.
@@ -46,7 +46,7 @@ doc.Entities.Add(new CadEntity
     HalfExtents = [1f, 0.5f, 1f],
 });
 
-var json = JsonSerializer.Serialize(doc);
+var json = JsonSerializer.Serialize(doc, CadJson.Options);
 var workspace = CadWorkspaceMapping.Parse("modeling");
 ```
 

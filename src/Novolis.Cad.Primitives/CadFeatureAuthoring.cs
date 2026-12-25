@@ -165,6 +165,12 @@ public static class CadFeatureAuthoring
         var target = document.Entities.FirstOrDefault(e => e.Id == targetId);
         if (target?.Name is { } targetName)
             hole.Name = targetName;
+        if (target?.LayerId is { } layerId)
+            hole.LayerId = layerId;
+        if (target?.Material is { } material)
+            hole.Material = material;
+        if (target?.ShapeId is { } shapeId)
+            hole.ShapeId = shapeId;
         document.Entities.Add(hole);
         Touch(document);
         return hole;

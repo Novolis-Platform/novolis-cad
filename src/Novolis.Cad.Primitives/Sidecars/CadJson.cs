@@ -10,7 +10,16 @@ public static class CadJson
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
+        NewLine = "\n",
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         PropertyNameCaseInsensitive = true,
+        Converters =
+        {
+            new CadCompactFloatArrayConverter(),
+            new CadCompactPointsConverter(),
+            new CadCompactIntListConverter(),
+            new CadCompactIntArrayConverter(),
+            new CadCompactJsonElementConverter(),
+        },
     };
 }

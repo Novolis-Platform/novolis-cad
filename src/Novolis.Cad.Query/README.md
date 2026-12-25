@@ -6,7 +6,7 @@
 
 # Novolis.Cad.Query
 
-Typed fluent CAD authoring and compact `.cadjson` query. `CadSession.States`, `SetState`, `CaptureState`, and `ApplyState` drive limited door, slide, elevator, light, space-fill, and mannequin channels through `CadStateKind`, `CadColorChannel`, `CadMannequinPose`, and `CadMannequinJoint`. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, OBJ, STEP, PNG, SVG, walkthrough frames, and Cycles stills.
+Typed fluent CAD authoring and compact `.cadjson` query. `CadQuery.Save` and `CadSession.Save` write `CadJson.Options`: LF, omitted numeric defaults, and compact number arrays, including recipe bags. `CadSession.States`, `SetState`, `CaptureState`, and `ApplyState` drive limited door, slide, elevator, light, space-fill, and mannequin channels through `CadStateKind`, `CadColorChannel`, `CadMannequinPose`, and `CadMannequinJoint`. Scripts build a `CadDocument` with a workplane API, then save, evaluate, or export STL, OBJ, STEP, PNG, SVG, walkthrough frames, and Cycles stills.
 
 Novolis frame is **+Y up**. Ground is `CadPlane.Xz`.
 
@@ -53,6 +53,12 @@ var tagged = CadQuery.Select(doc, new CadClassificationFilter
     IncludeTags = ["opening"],
     IncludeLayerNames = ["L0"],
 });
+var plinth = CadQuery.Pick(doc, CadPick.Named("plinth"));
+var isolated = CadQuery.Isolate(doc, CadPick.Named("plinth"));
+CadQuery.Commit(doc, isolated);
+var session = CadSession.FromDocument(doc);
+session.Tag(CadPick.Named("plinth"), "bridge", "captain-chair", "plinth");
+session.AssignSpace(CadPick.Named("plinth"), "BRIDGE");
 var bounds = CadQuery.Bounds(doc);
 var mass = CadQuery.Measure(doc, "plate");
 CadQuery.Bom(doc);

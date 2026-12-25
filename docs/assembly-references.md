@@ -16,7 +16,7 @@ The orthogonal union removes interior faces, preserves open slots and evaluates 
 
 ## Feature storage
 
-Use CadDocumentFile or CadQuery to open and save documents. The file stores a solid with a solidKernel and one matching recipe in Properties. CadWeldment.Build creates a weldStock source. The other kernels take serialized CadGrating (grating), CadProfile (fittedProfile) or CadSection[] (sections). For a grating, only the dimensions, orientation, pitch and material persist. A section loft uses paired start and end curves for each span, with optional intermediate inner breaks.
+Use CadDocumentFile or CadQuery to open and save documents. Saves use `CadJson.Options`: LF, omitted numeric defaults, and compact number arrays. The file stores a solid with a solidKernel and one matching recipe in Properties. CadWeldment.Build creates a weldStock source. The other kernels take serialized CadGrating (grating), CadProfile (fittedProfile) or CadSection[] (sections). For a grating, only the dimensions, orientation, pitch and material persist. A section loft uses paired start and end curves for each span, with optional intermediate inner breaks. Authored meshes stay in the document. Repeated hardware stays as separate entities because hinge and grate motion edits those members directly.
 
 After changing a recipe call CadFeatureSolid.Rebuild. The editor, scene and collider APIs see the evaluated mesh. Use CadDocumentXform for translations and assembly instances for quarter turns. Saving rejects direct changes to derived triangles. Authored mesh entities without a kernel continue to store their vertices and indices.
 

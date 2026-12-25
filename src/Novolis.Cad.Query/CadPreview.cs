@@ -326,12 +326,12 @@ public static class CadPreview
                 boundsMax = Vector3.Max(boundsMax, vertex);
             }
         }
-        else if (!CadQuery.TryBounds(document, out var documentBounds))
+        else if (solidId is not { } id
+            || document.Entities.FirstOrDefault(entity => entity.Id == id) is not { } solid
+            || !CadSolidBounds.TryGet(document, solid, out boundsMin, out boundsMax))
         {
-            throw new InvalidOperationException("Document has no bounds for preview.");
-        }
-        else
-        {
+            if (!CadQuery.TryBounds(document, out var documentBounds))
+                throw new InvalidOperationException("Document has no bounds for preview.");
             boundsMin = documentBounds.Min;
             boundsMax = documentBounds.Max;
         }

@@ -55,20 +55,25 @@ public sealed class CadEntity : IJsonOnDeserialized
 
     public float[]? Center { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Radius { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Height { get; set; }
 
     /// <summary>Driving dimension value in meters, or other feature scalar.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Value { get; set; }
 
     /// <summary>Wall / extruded thickness (meters). Also used as box width fallback.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Thickness { get; set; }
 
     /// <summary>
     /// Optional ship stacking index; 0 = mid, negative = lower.
     /// Generic CAD uses layers for storeys and world Y for elevation.
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Deck { get; set; }
 
     public float[]? HalfExtents { get; set; }
@@ -79,10 +84,13 @@ public sealed class CadEntity : IJsonOnDeserialized
 
     public float[]? Normal { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float StartAngle { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float EndAngle { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float RotationY { get; set; }
 
     public List<float[]>? Points { get; set; }
@@ -153,8 +161,10 @@ public sealed class CadEntity : IJsonOnDeserialized
     /// <summary>Symmetry / split plane as point+normal (normal in <see cref="Normal"/>).</summary>
     public float[]? PlanePoint { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MergeAtPlane { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float MergeTolerance { get; set; }
 
     /// <summary>Inline baked mesh vertices (for mesh / baked MeshFromSolid).</summary>
@@ -163,11 +173,22 @@ public sealed class CadEntity : IJsonOnDeserialized
     public List<int>? MeshIndices { get; set; }
 
     /// <summary>Preview light intensity / type extras.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Intensity { get; set; }
 
     public string? LightType { get; set; }
 
+    /// <summary>True when the entity is drawn. Omitted from JSON when true.</summary>
+    [JsonIgnore]
     public bool Visible { get; set; } = true;
+
+    [JsonPropertyName("visible")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? VisibleStored
+    {
+        get => Visible ? null : false;
+        set => Visible = value ?? true;
+    }
 
     public CadTransform? Transform { get; set; }
 
@@ -184,8 +205,10 @@ public sealed class CadEntity : IJsonOnDeserialized
 
     public CadSpaceFlags? Flags { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Closed { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Degree { get; set; }
 
     public List<float[]>? ControlPoints { get; set; }
@@ -194,6 +217,7 @@ public sealed class CadEntity : IJsonOnDeserialized
 
     public float[]? Weights { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Periodic { get; set; }
 
     public List<float[]>? FitPoints { get; set; }

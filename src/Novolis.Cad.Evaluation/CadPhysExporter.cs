@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.SceneBridge;
 using Novolis.Math.Geometry;
@@ -10,12 +9,7 @@ namespace Novolis.Cad.Evaluation;
 /// <summary>Tessellates CAD solids into <c>novolis.cad.phys</c> with primitive or triangle-mesh colliders.</summary>
 public sealed class CadPhysExporter
 {
-    private readonly JsonSerializerOptions _json = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
+    private readonly JsonSerializerOptions _json = CadJson.Options;
 
     public CadPhysDocument Build(CadDocument document, string? baseDocumentRelative = "draft.cadjson")
     {

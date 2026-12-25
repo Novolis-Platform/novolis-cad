@@ -53,6 +53,38 @@ public sealed class CadSession
 
     public CadEntity RequireRoot(string name) => CadSolidCopy.RequireRoot(Document, name);
 
+    public IReadOnlyList<CadEntity> Pick(CadPick pick) => CadWorkingSet.Pick(Document, pick);
+
+    public CadSession Isolate(CadPick pick) => FromDocument(CadWorkingSet.Isolate(Document, pick));
+
+    public void Commit(CadSession isolated)
+    {
+        ArgumentNullException.ThrowIfNull(isolated);
+        CadWorkingSet.Commit(Document, isolated.Document);
+        Touch();
+    }
+
+    public void Commit(CadDocument isolated)
+    {
+        ArgumentNullException.ThrowIfNull(isolated);
+        CadWorkingSet.Commit(Document, isolated);
+        Touch();
+    }
+
+    /// <summary>Translate a named solid graph in place. IDs, layer, material, and properties stay.</summary>
+    public void Move(string name, float x, float y, float z)
+    {
+        var root = RequireRoot(name);
+        var delta = new Vector3(x, y, z);
+        foreach (var node in CadSolidGraph.RequireOrder(Document, root.Id))
+        {
+            CadDocumentXform.Apply(node.Entity, delta, 0f);
+            ShiftRelationshipOffset(node.Entity, x, y, z);
+        }
+
+        Touch();
+    }
+
     internal static CadEntity RequireRoot(CadDocument document, string name) =>
         CadSolidCopy.RequireRoot(document, name);
 
@@ -106,14 +138,38 @@ public sealed class CadSession
         ArgumentNullException.ThrowIfNull(next);
         var root = RequireRoot(name);
         var keep = root.Name ?? name;
+        var keepId = root.Id;
+        var keepLayer = root.LayerId;
+        var keepParent = root.ParentId;
+        var keepTags = root.Tags?.ToList();
+        var keepSpaces = root.SpaceIds?.ToList();
+        var keepShape = root.ShapeId;
+        var keepMaterial = root.Material;
+        var keepDeck = root.Deck;
+        var keepProperties = root.Properties;
         CadSolidCopy.RemoveGraph(Document, root.Id);
         var imported = CadSolidCopy.Import(Document, next.Document, next.RootId);
         var replaced = Document.Entities.First(entity => entity.Id == imported);
         replaced.Name = keep;
+        replaced.Id = keepId;
+        replaced.LayerId = keepLayer ?? replaced.LayerId;
+        replaced.ParentId = keepParent;
+        replaced.Tags = keepTags;
+        replaced.SpaceIds = keepSpaces;
+        replaced.ShapeId = keepShape ?? replaced.ShapeId;
+        replaced.Material = keepMaterial ?? replaced.Material;
+        replaced.Deck = keepDeck;
+        replaced.Properties = keepProperties ?? replaced.Properties;
         foreach (var entity in Document.Entities)
         {
-            if (entity.Id == imported)
+            if (entity.Id == keepId)
                 continue;
+            if (entity.TargetId == imported)
+                entity.TargetId = keepId;
+            if (entity.LeftId == imported)
+                entity.LeftId = keepId;
+            if (entity.SourceId == imported)
+                entity.SourceId = keepId;
             if (string.Equals(entity.Name, keep, StringComparison.OrdinalIgnoreCase))
                 entity.Name = CadSolidCopy.NextName(Document, keep + "Stock");
         }
@@ -191,6 +247,38 @@ public sealed class CadSession
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(material);
         RequireRoot(name).Material = material.Trim();
+        Touch();
+    }
+
+    /// <summary>Add tags to a named solid graph. Existing tags stay.</summary>
+    public void Tag(string name, params string[] tags) => Tag(CadPick.Named(name), tags);
+
+    /// <summary>Add tags to every entity in a pick. Existing tags stay.</summary>
+    public void Tag(CadPick pick, params string[] tags)
+    {
+        ArgumentNullException.ThrowIfNull(pick);
+        var wanted = NormalizeTags(tags);
+        foreach (var entity in CadWorkingSet.Pick(Document, pick))
+            AddTags(entity, wanted);
+        Touch();
+    }
+
+    /// <summary>Assign a named space to a named solid graph.</summary>
+    public void AssignSpace(string name, string spaceName) => AssignSpace(CadPick.Named(name), spaceName);
+
+    /// <summary>Assign a named space to every entity in a pick.</summary>
+    public void AssignSpace(CadPick pick, string spaceName)
+    {
+        ArgumentNullException.ThrowIfNull(pick);
+        ArgumentException.ThrowIfNullOrWhiteSpace(spaceName);
+        foreach (var entity in CadWorkingSet.Pick(Document, pick))
+        {
+            var space = ResolveSpace(entity, spaceName);
+            entity.SpaceIds ??= [];
+            if (!entity.SpaceIds.Contains(space.Id))
+                entity.SpaceIds.Add(space.Id);
+        }
+
         Touch();
     }
 
@@ -285,6 +373,24 @@ public sealed class CadSession
         IReadOnlyList<CadFaceInfo> faces = [];
         if (!string.IsNullOrWhiteSpace(selected))
             faces = Faces(selected);
+        if (!string.IsNullOrWhiteSpace(selected))
+        {
+            var root = RequireRoot(selected);
+            bounds = CadQuery.Bounds(Document, selected);
+            return new CadSessionReport
+            {
+                Name = Document.Name,
+                Summary = CadQuery.Describe(Document),
+                Roots = [root.Name ?? selected],
+                Entities = CadQuery.Find(Document, name: root.Name ?? selected)
+                    .Where(hit => hit.Id == root.Id || string.Equals(hit.Name, root.Name, StringComparison.OrdinalIgnoreCase))
+                    .ToArray(),
+                Bounds = bounds,
+                Selected = root.Name ?? selected,
+                Faces = faces,
+            };
+        }
+
         return new CadSessionReport
         {
             Name = Document.Name,
@@ -485,5 +591,62 @@ public sealed class CadSession
         Touch();
     }
 
+    private CadEntity ResolveSpace(CadEntity entity, string spaceName)
+    {
+        var spaces = CadClassification.SpacesNamed(Document, spaceName);
+        if (spaces.Count == 0)
+            throw new InvalidOperationException($"No space named '{spaceName}'.");
+        if (spaces.Count == 1)
+            return spaces[0];
+
+        var onDeck = spaces.Where(space => space.Deck == entity.Deck).ToArray();
+        if (onDeck.Length == 1)
+            return onDeck[0];
+
+        throw new InvalidOperationException($"Space name '{spaceName}' is ambiguous.");
+    }
+
+    private static string[] NormalizeTags(string[] tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        var wanted = tags
+            .Where(tag => !string.IsNullOrWhiteSpace(tag))
+            .Select(tag => tag.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (wanted.Length == 0)
+            throw new ArgumentException("Tag needs at least one tag.");
+        return wanted;
+    }
+
+    private static void AddTags(CadEntity entity, IReadOnlyList<string> tags)
+    {
+        entity.Tags ??= [];
+        foreach (var tag in tags)
+        {
+            if (!CadClassification.HasTag(entity, tag))
+                entity.Tags.Add(tag);
+        }
+    }
+
     private void Touch() => Document.ModifiedAt = DateTime.UtcNow.ToString("O");
+
+    private static void ShiftRelationshipOffset(CadEntity entity, float x, float y, float z)
+    {
+        if (entity.Properties is null
+            || !entity.Properties.TryGetValue("physicalRelationship", out var relationship)
+            || relationship.ValueKind != System.Text.Json.JsonValueKind.Object
+            || !relationship.TryGetProperty("offsetM", out var offset)
+            || offset.ValueKind != System.Text.Json.JsonValueKind.Array
+            || offset.GetArrayLength() < 3)
+            return;
+
+        var values = offset.EnumerateArray().Select(item => item.GetSingle()).ToArray();
+        values[0] += x;
+        values[1] += y;
+        values[2] += z;
+        var rewritten = System.Text.Json.Nodes.JsonNode.Parse(relationship.GetRawText())!.AsObject();
+        rewritten["offsetM"] = new System.Text.Json.Nodes.JsonArray(values[0], values[1], values[2]);
+        entity.Properties["physicalRelationship"] = System.Text.Json.JsonSerializer.SerializeToElement(rewritten);
+    }
 }

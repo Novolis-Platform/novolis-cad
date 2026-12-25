@@ -62,6 +62,18 @@ public static class CadQuery
     public static IReadOnlyList<CadEntity> Select(CadDocument document, CadClassificationFilter filter) =>
         CadClassificationQuery.Select(document, filter);
 
+    /// <summary>Select a working set by name, kind, property, classification, and optional related children.</summary>
+    public static IReadOnlyList<CadEntity> Pick(CadDocument document, CadPick pick) =>
+        CadWorkingSet.Pick(document, pick);
+
+    /// <summary>Copy a working set into a small document that keeps entity IDs, layers, and units.</summary>
+    public static CadDocument Isolate(CadDocument document, CadPick pick) =>
+        CadWorkingSet.Isolate(document, pick);
+
+    /// <summary>Write an isolated working set back into the parent document by entity ID.</summary>
+    public static void Commit(CadDocument parent, CadDocument isolated) =>
+        CadWorkingSet.Commit(parent, isolated);
+
     public static Novolis.Cad.Evaluation.CadMassReport Measure(
         CadDocument document,
         string? name = null,
@@ -89,10 +101,11 @@ public static class CadQuery
             return new CadQueryBounds(min, max);
         }
 
-        var entity = document.Entities.FirstOrDefault(e =>
-            string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (entity is null)
-            throw new InvalidOperationException($"No entity named '{name}'.");
+        // A named operand has its own bounds. Only resolve the graph root when
+        // an operation and its stock share the same name.
+        var matches = document.Entities.Where(e =>
+            string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        var entity = matches.Length == 1 ? matches[0] : CadSession.RequireRoot(document, name);
         if (!CadSolidBounds.TryGet(document, entity, out var emin, out var emax))
             throw new InvalidOperationException($"Entity '{name}' has no measurable bounds.");
         return new CadQueryBounds(emin, emax);

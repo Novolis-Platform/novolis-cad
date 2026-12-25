@@ -1,6 +1,6 @@
 # novolis-cad CLI
 
-`novolis-cad` is the conversational host for `Novolis.Cad.Query`. Scripts still create the first model. After that, the CLI opens the saved `.cadjson`, inspects it, edits named solids, imports other formats, and exports drawings, blueprints, and stills.
+`novolis-cad` is the conversational host for `Novolis.Cad.Query`. Scripts still create the first model. After that, the CLI opens the saved `.cadjson`, inspects it, edits named solids, imports other formats, and exports drawings, blueprints, and stills. Saves use `CadJson.Options`: LF, omitted numeric defaults, and compact number arrays.
 
 Install and the full command reference: [Novolis.Cad.Cli README](https://github.com/Novolis-Platform/novolis-tools/blob/main/src/Novolis.Cad.Cli/README.md) and [novolis-tools cad-cli.md](https://github.com/Novolis-Platform/novolis-tools/blob/main/docs/cad-cli.md).
 
@@ -21,6 +21,14 @@ Install and the full command reference: [Novolis.Cad.Cli README](https://github.
 var session = CadSession.Open(@"D:\parts\plate.cadjson");
 session.Hole("plate", "top", 0.008f);
 session.Save(@"D:\parts\plate.cadjson");
+
+var ship = CadSession.Open(@"D:\ship\vessel.cadjson");
+ship.Tag(new CadPick { NameContains = "captain-chair" }, "bridge", "captain-chair");
+ship.AssignSpace(new CadPick { NameContains = "captain-chair" }, "BRIDGE");
+var plinth = ship.Isolate(CadPick.Named("captain-chair-base"));
+plinth.Hole("captain-chair-base", "top", 0.020f, depth: 0.020f);
+ship.Commit(plinth);
+ship.Save(@"D:\ship\vessel.cadjson");
 ```
 
 | API | Purpose |
@@ -35,6 +43,8 @@ session.Save(@"D:\parts\plate.cadjson");
 | `ExportStl` / `ExportObj` / `ExportStep` / `ExportPng` / `ExportSvg` / `Snapshot` | Mesh and preview export; optional layer/space/tag classification |
 | `ExportScene` / `ExportPhys` | `.nov3djson` and `.cadphys.json`; phys writes primitive colliders for intact box/sphere/cylinder and `triangleMesh` colliders for cuts, cones, wedges, and stored meshes |
 | `CadQuery.Select` | Include/exclude by layer, space, and tag |
+| `CadQuery.Pick` / `CadSession.Isolate` / `Commit` | Select a named working set, edit it as a small document, write it back by ID |
+| `CadSession.Tag` / `AssignSpace` | Add tags and space membership so `select --tag` and `select --space` can isolate a part |
 | `insert` / `resolve` / `import --merge` | Place a unit file, flatten inserts, or copy a unit in raw |
 | `CadSession.Measure` / `CadQuery.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
 | `CadSession.ExportBom` / `CadQuery.Bom` | Bill of materials as JSON or CSV |
