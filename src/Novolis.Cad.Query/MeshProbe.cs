@@ -51,6 +51,47 @@ public sealed class MeshProbe
     return new(mesh);
   }
 
+  /// <summary>Test both end planes of each index-connected span against the supplied supports.
+  /// The span axis must be a Cartesian axis. Shared bounds or a point contact are insufficient.</summary>
+  public static IEnumerable<(int Vertex, bool Start, bool End)> EndBearings(
+      CadMesh mesh, IEnumerable<MeshProbe> supports, int axis, double tolerance = 1e-5)
+  {
+    if ((uint)axis > 2) throw new ArgumentOutOfRangeException(nameof(axis));
+    if (!double.IsFinite(tolerance) || tolerance <= 0) throw new ArgumentOutOfRangeException(nameof(tolerance));
+    if (mesh.Indices.Count == 0 || mesh.Indices.Count % 3 != 0 ||
+        mesh.Indices.Any(i => (uint)i >= mesh.Vertices.Count))
+      throw new ArgumentException("Expected indexed triangles", nameof(mesh));
+
+    var candidates = supports.ToArray();
+    var roots = Enumerable.Range(0, mesh.Vertices.Count).ToArray();
+    int Find(int i)
+    {
+      while (roots[i] != i)
+      {
+        roots[i] = roots[roots[i]];
+        i = roots[i];
+      }
+      return i;
+    }
+    var triangles = mesh.Indices.Chunk(3).ToArray();
+    foreach (var t in triangles)
+    {
+      roots[Find(t[1])] = Find(t[0]);
+      roots[Find(t[2])] = Find(t[0]);
+    }
+    foreach (var group in triangles.GroupBy(t => Find(t[0])))
+    {
+      var indices = group.SelectMany(t => t).ToList();
+      var span = new MeshProbe(new CadMesh { Vertices = mesh.Vertices, Indices = indices });
+      var contacts = candidates.Select(p => span.Compare(p, tolerance))
+          .Where(hit => hit.Relation == MeshRelation.Face && hit.Location != null)
+          .Select(hit => hit.Location![axis]).ToArray();
+      bool Bears(float end) => contacts.Any(x => M.Abs(x - end) <= tolerance);
+      yield return (group.Key, Bears(indices.Min(i => mesh.Vertices[i][axis])),
+          Bears(indices.Max(i => mesh.Vertices[i][axis])));
+    }
+  }
+
   public MeshProbe(CadMesh mesh)
   {
     if (mesh.Indices.Count == 0 || mesh.Indices.Count % 3 != 0)

@@ -7,6 +7,26 @@ namespace Novolis.Cad.Unit;
 
 public sealed class CadMaintenanceTests
 {
+    [Test]
+    public async Task SeparateSpansCannotBorrowAnEndBearing()
+    {
+        var mesh = new CadMesh();
+        foreach (float x in new[] { 0f, 2f })
+        {
+            int start = mesh.Vertices.Count;
+            for (int i = 0; i < 8; i++)
+                mesh.Vertices.Add([x + (i & 1), (i >> 1) & 1, (i >> 2) & 1]);
+            int[] faces = [0,2,3,0,3,1,4,5,7,4,7,6,0,1,5,0,5,4,2,6,7,2,7,3,0,4,6,0,6,2,1,3,7,1,7,5];
+            mesh.Indices.AddRange(faces.Select(i => i + start));
+        }
+        MeshProbe[] supports = [MeshProbe.Box([-1,0,0],[0,1,1]), MeshProbe.Box([1,0,0],[2,1,1]),
+            MeshProbe.Box([3,1,0],[4,2,1])]; // edge only at the last end
+        var checks = MeshProbe.EndBearings(mesh, supports, 0).ToArray();
+        await Assert.That(checks.Length).IsEqualTo(2);
+        await Assert.That(checks[0].Start && checks[0].End && checks[1].Start).IsTrue();
+        await Assert.That(checks[1].End).IsFalse();
+    }
+
     static void Reject(Action action)
     {
         try { action(); }
