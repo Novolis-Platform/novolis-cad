@@ -10,6 +10,7 @@ Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` document
 
 - Document / entity / layer DTOs (`CadDocument`, `CadEntity`, …). `CadJson.Options` writes LF, omits numeric defaults, and stores number arrays on one line.
 - Classification query over layers, spaces, and tags (`CadClassificationQuery`)
+- Working-set isolate and commit with local versus document space (`CadWorkFrame`)
 - Workspace and selection enums (`CadWorkspace`, `CadSelectionMode`, …)
 - Vec / elevation / bounds helpers (`CadVec`, `CadShipGeometry`). Ship `deck` is optional stacking; generic documents use layers and world Y.
 - Opening wall-split helper (`OpeningDerivation`)

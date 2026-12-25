@@ -67,8 +67,8 @@ public static class CadQuery
         CadWorkingSet.Pick(document, pick);
 
     /// <summary>Copy a working set into a small document that keeps entity IDs, layers, and units.</summary>
-    public static CadDocument Isolate(CadDocument document, CadPick pick) =>
-        CadWorkingSet.Isolate(document, pick);
+    public static CadDocument Isolate(CadDocument document, CadPick pick, bool local = false) =>
+        CadWorkingSet.Isolate(document, pick, local);
 
     /// <summary>Write an isolated working set back into the parent document by entity ID.</summary>
     public static void Commit(CadDocument parent, CadDocument isolated) =>

@@ -6,7 +6,7 @@ namespace Novolis.Cad.Query;
 /// <summary>Select, isolate, and commit a named working set without rewriting the parent document by hand.</summary>
 public static class CadWorkingSet
 {
-    public const string IdsProperty = "workingSetIds";
+    public const string IdsProperty = CadWorkFrame.IdsProperty;
 
     public static IReadOnlyList<CadEntity> Pick(CadDocument document, CadPick pick)
     {
@@ -30,71 +30,24 @@ public static class CadWorkingSet
         return document.Entities.Where(entity => ids.Contains(entity.Id)).ToArray();
     }
 
-    public static CadDocument Isolate(CadDocument document, CadPick pick)
+    public static CadDocument Isolate(CadDocument document, CadPick pick, bool local = false)
     {
         var selected = Pick(document, pick);
-        var isolated = new CadDocument
-        {
-            Format = document.Format,
-            SchemaVersion = document.SchemaVersion,
-            Name = IsolatedName(document, pick),
-            Generator = Clone(document.Generator),
-            CreatedAt = DateTime.UtcNow.ToString("O"),
-            ModifiedAt = DateTime.UtcNow.ToString("O"),
-            UnitScaleMeters = document.UnitScaleMeters,
-            LinearUnit = document.LinearUnit,
-            AngleUnit = document.AngleUnit,
-            CoordinateSystem = Clone(document.CoordinateSystem),
-            Layers = document.Layers.Select(Clone).ToList(),
-            Linetypes = document.Linetypes.Select(Clone).ToList(),
-            Shapes = document.Shapes?.Select(Clone).ToList(),
-            Camera = Clone(document.Camera),
-            Entities = selected.Select(Clone).ToList(),
-            Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
-            {
-                [IdsProperty] = JsonSerializer.SerializeToElement(
-                    selected.Select(entity => entity.Id).ToArray(),
-                    CadJson.Options),
-            },
-        };
-        CadVec.EnsureDefaultLayer(isolated);
-        return isolated;
+        var spaceName = pick.Classification.IncludeSpaceNames.Count == 1
+            ? pick.Classification.IncludeSpaceNames[0]
+            : null;
+        return CadWorkFrame.Isolate(
+            document,
+            selected.Select(entity => entity.Id),
+            IsolatedName(document, pick),
+            local,
+            origin: null,
+            spaceName,
+            related: false);
     }
 
-    public static void Commit(CadDocument parent, CadDocument isolated)
-    {
-        ArgumentNullException.ThrowIfNull(parent);
-        ArgumentNullException.ThrowIfNull(isolated);
-
-        var original = ReadIds(isolated);
-        var existing = parent.Entities.Select(e => e.Id).ToHashSet();
-        if (original.Count == 0 || !original.IsSubsetOf(existing))
-            throw new InvalidOperationException("Working set does not belong to this parent or its source entities have been removed.");
-
-        // Check IDs and finish cloning before changing any part of the parent.
-        var edits = new Dictionary<Guid, CadEntity>();
-        foreach (var entity in isolated.Entities)
-        {
-            if (entity.Id == Guid.Empty || (existing.Contains(entity.Id) && !original.Contains(entity.Id))
-                || !edits.TryAdd(entity.Id, Clone(entity)))
-                throw new InvalidOperationException($"Invalid or conflicting working-set ID {entity.Id}.");
-        }
-
-        var layers = isolated.Layers.Where(l => parent.Layers.All(p => p.Id != l.Id)).Select(Clone).ToArray();
-        var result = new List<CadEntity>();
-        foreach (var entity in parent.Entities)
-        {
-            if (!original.Contains(entity.Id))
-                result.Add(entity);
-            else if (edits.Remove(entity.Id, out var replacement))
-                result.Add(replacement);
-        }
-
-        result.AddRange(edits.Values);
-        parent.Entities = result;
-        parent.Layers.AddRange(layers);
-        parent.ModifiedAt = DateTime.UtcNow.ToString("O");
-    }
+    public static void Commit(CadDocument parent, CadDocument isolated) =>
+        CadWorkFrame.Commit(parent, isolated);
 
     private static bool Matches(CadDocument document, CadEntity entity, CadPick pick)
     {
@@ -189,30 +142,14 @@ public static class CadWorkingSet
         return null;
     }
 
-    private static HashSet<Guid> ReadIds(CadDocument isolated)
-    {
-        var ids = new HashSet<Guid>();
-        if (isolated.Properties is null
-            || !isolated.Properties.TryGetValue(IdsProperty, out var value)
-            || value.ValueKind != JsonValueKind.Array)
-            return ids;
-
-        foreach (var item in value.EnumerateArray())
-        {
-            if (item.ValueKind == JsonValueKind.String && Guid.TryParse(item.GetString(), out var id))
-                ids.Add(id);
-        }
-
-        return ids;
-    }
-
     private static string IsolatedName(CadDocument document, CadPick pick)
     {
-        var label = pick.Name ?? pick.NameContains ?? pick.PropertyValue ?? pick.Property ?? "selection";
-        return string.IsNullOrWhiteSpace(document.Name) ? label : document.Name + " / " + label;
+        return pick.Name
+            ?? pick.NameContains
+            ?? pick.PropertyValue
+            ?? pick.Property
+            ?? (pick.Classification.IncludeSpaceNames.Count == 1 ? pick.Classification.IncludeSpaceNames[0] : null)
+            ?? (pick.Classification.IncludeTags.Count == 1 ? pick.Classification.IncludeTags[0] : null)
+            ?? "selection";
     }
-
-    private static T Clone<T>(T value) =>
-        JsonSerializer.Deserialize<T>(JsonSerializer.SerializeToUtf8Bytes(value, CadJson.Options), CadJson.Options)
-        ?? throw new InvalidOperationException("Failed to clone CAD data.");
 }

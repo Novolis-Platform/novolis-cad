@@ -55,7 +55,8 @@ public sealed class CadSession
 
     public IReadOnlyList<CadEntity> Pick(CadPick pick) => CadWorkingSet.Pick(Document, pick);
 
-    public CadSession Isolate(CadPick pick) => FromDocument(CadWorkingSet.Isolate(Document, pick));
+    public CadSession Isolate(CadPick pick, bool local = false) =>
+        FromDocument(CadWorkingSet.Isolate(Document, pick, local));
 
     public void Commit(CadSession isolated)
     {

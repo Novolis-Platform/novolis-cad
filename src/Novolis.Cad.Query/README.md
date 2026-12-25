@@ -55,7 +55,9 @@ var tagged = CadQuery.Select(doc, new CadClassificationFilter
 });
 var plinth = CadQuery.Pick(doc, CadPick.Named("plinth"));
 var isolated = CadQuery.Isolate(doc, CadPick.Named("plinth"));
+var local = CadQuery.Isolate(doc, CadPick.Named("plinth").WithRelated(), local: true);
 CadQuery.Commit(doc, isolated);
+CadQuery.Commit(doc, local);
 var session = CadSession.FromDocument(doc);
 session.Tag(CadPick.Named("plinth"), "bridge", "captain-chair", "plinth");
 session.AssignSpace(CadPick.Named("plinth"), "BRIDGE");
