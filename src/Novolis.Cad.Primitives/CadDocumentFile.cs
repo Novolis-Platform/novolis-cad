@@ -16,6 +16,7 @@ public static class CadDocumentFile
         using var reader = new StreamReader(new MemoryStream(bytes));
         var doc = JsonSerializer.Deserialize<CadDocument>(reader.ReadToEnd(), CadJson.Options)
             ?? throw new InvalidDataException(path);
+        if(doc.Definitions!=null || doc.Instances!=null) CadAssembly.Refresh(doc,path);
         Versions.Add(doc, new(Path.GetFullPath(path), Convert.ToHexString(SHA256.HashData(bytes))));
         CadMaterialLibrary.BindFromFile(doc, path);
         return doc;
@@ -38,7 +39,7 @@ public static class CadDocumentFile
         try
         {
             doc.ModifiedAt = DateTime.UtcNow.ToString("O");
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(doc, CadJson.Options);
+            var bytes = CadAssembly.Serialize(doc,path);
             File.WriteAllBytes(temp, bytes);
             File.Move(temp, path, true);
             Versions.AddOrUpdate(doc, new(path, Convert.ToHexString(SHA256.HashData(bytes))));

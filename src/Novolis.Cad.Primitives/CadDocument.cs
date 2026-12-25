@@ -40,6 +40,10 @@ public sealed class CadDocument
     /// <summary>Optional inline shapes (may also use a sidecar).</summary>
     public List<CadShapeRef>? Shapes { get; set; }
 
+    /// <summary>Reusable local definitions or hash-pinned sibling documents.</summary>
+    public List<CadDefinition>? Definitions { get; set; }
+    public List<CadInstance>? Instances { get; set; }
+
     public List<CadEntity> Entities { get; set; } = [];
 
     public CadCamera Camera { get; set; } = new();

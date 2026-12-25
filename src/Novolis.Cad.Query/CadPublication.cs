@@ -14,13 +14,20 @@ public static class CadPublication
         return Convert.ToHexString(SHA256.HashData(input));
     }
 
-    public static string State(Receipt? item, string model, string digest, bool historical)
+    public static string Fingerprint(IEnumerable<string> files)
+    {
+        var inputs = files.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
+            .Select(f => new { File = f, Digest = Hash(f) });
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(inputs)));
+    }
+
+    public static string State(Receipt? item, string model, string digest, bool historical, Func<string,string>? hashFile = null)
     {
         if (historical) return "historical";
         if (item is null) return "unverified";
         return item.Model.Equals(model, StringComparison.OrdinalIgnoreCase) &&
             item.Digest.Equals(digest, StringComparison.OrdinalIgnoreCase) &&
-            item.Inputs.All(x => File.Exists(x.Key) && Hash(x.Key) == x.Value) ? "current" : "stale";
+            item.Inputs.All(x => File.Exists(x.Key) && (hashFile ?? Hash)(x.Key) == x.Value) ? "current" : "stale";
     }
 
     public static Dictionary<string,Receipt> Read(string file) => File.Exists(file)
@@ -48,7 +55,7 @@ public static class CadPublication
     {
         var live = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         Directory.CreateDirectory(Path.GetDirectoryName(live)!);
-        using var guard = new FileStream(live+".publish.lock",FileMode.CreateNew,FileAccess.Write,
+        using var guard = new FileStream(live+".publish.lock",FileMode.OpenOrCreate,FileAccess.Write,
             FileShare.None,1,FileOptions.DeleteOnClose);
         string stage = live+".stage-"+Guid.NewGuid().ToString("N"), backup = live+".previous";
         if (Directory.Exists(backup)) throw new IOException("Recover previous publication first: "+backup);

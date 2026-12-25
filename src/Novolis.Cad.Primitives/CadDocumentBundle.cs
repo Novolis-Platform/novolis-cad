@@ -15,7 +15,7 @@ public static class CadDocumentBundle
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, $"{fileStem}.cadlayers.json"), JsonSerializer.Serialize(layers, CadJson.Options));
         File.WriteAllText(Path.Combine(directory, $"{fileStem}.cadshapejson"), JsonSerializer.Serialize(shapes, CadJson.Options));
-        File.WriteAllText(Path.Combine(directory, $"{fileStem}.cadjson"), JsonSerializer.Serialize(cad, CadJson.Options));
+        File.WriteAllBytes(Path.Combine(directory, $"{fileStem}.cadjson"), CadAssembly.Serialize(cad, Path.Combine(directory, $"{fileStem}.cadjson")));
     }
 
     public static (CadLayersDocument Layers, CadShapesDocument Shapes, CadDocument Cad) Read(
@@ -28,9 +28,7 @@ public static class CadDocumentBundle
         var shapes = JsonSerializer.Deserialize<CadShapesDocument>(
             File.ReadAllText(Path.Combine(directory, $"{fileStem}.cadshapejson")), CadJson.Options)
             ?? throw new InvalidOperationException($"Failed to read {fileStem}.cadshapejson");
-        var cad = JsonSerializer.Deserialize<CadDocument>(
-            File.ReadAllText(Path.Combine(directory, $"{fileStem}.cadjson")), CadJson.Options)
-            ?? throw new InvalidOperationException($"Failed to read {fileStem}.cadjson");
+        var cad = CadDocumentFile.Open(Path.Combine(directory, $"{fileStem}.cadjson"));
         return (layers, shapes, cad);
     }
 }

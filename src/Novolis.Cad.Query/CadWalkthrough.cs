@@ -49,7 +49,7 @@ public static class CadWalkthrough
       // The callback can pose this private vertex copy before bounds are computed.
       if (style(e, v) is not int rgb) return;
       var lo = v.Aggregate(V.Min); var hi = v.Aggregate(V.Max);
-      built[i] = new(v, ix, (lo + hi) / 2, (hi - lo) / 2, new(rgb >> 16, (rgb >> 8) & 255, rgb & 255), e.Name ?? id.ToString(), id);
+      built[i] = new(v, ix, (lo + hi) / 2, (hi - lo) / 2, new(rgb >> 16, (rgb >> 8) & 255, rgb & 255), e.Name ?? id.ToString(), id) { Tags = e.Tags?.ToArray() ?? [] };
     });
     return built.Where(s => s is not null).Cast<CadTourSolid>().ToList();
   }
