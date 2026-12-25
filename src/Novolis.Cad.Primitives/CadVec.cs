@@ -165,6 +165,11 @@ public static class CadVec
 
     public static void TranslateEntity(CadEntity entity, float dx, float dy, float dz)
     {
+        if (entity.SolidKernel != null)
+        {
+            CadDocumentXform.Apply(entity, new(dx, dy, dz), 0);
+            return;
+        }
         Translate(entity.A, dx, dy, dz);
         Translate(entity.B, dx, dy, dz);
         Translate(entity.Center, dx, dy, dz);

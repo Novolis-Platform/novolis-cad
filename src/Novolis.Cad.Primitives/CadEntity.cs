@@ -5,8 +5,21 @@ using System.Text.Json.Serialization;
 namespace Novolis.Cad.Primitives;
 
 /// <summary>Single entity; unused fields stay null/default for the active <see cref="Kind"/>.</summary>
-public sealed class CadEntity
+public sealed class CadEntity : IJsonOnDeserialized
 {
+    public string? SolidKernel { get; set; }
+
+    public float[]? SolidOffset { get; set; }
+
+    internal CadEntity ShallowCopy() => (CadEntity)MemberwiseClone();
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if(Kind!="solid")return;
+        if(MeshVertices!=null || MeshIndices!=null)throw new InvalidDataException("Ambiguous solid source");
+        CadFeatureSolid.Rebuild(this);
+    }
+
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public string? Name { get; set; }

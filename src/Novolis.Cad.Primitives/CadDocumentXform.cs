@@ -34,7 +34,17 @@ public static class CadDocumentXform
             return;
         }
 
-        TransformWorldPoints(entity, origin, yawRadians);
+        if(entity.SolidKernel!=null)
+        {
+            if(yawRadians!=0)throw new InvalidOperationException("Rotate a feature solid through an assembly instance");
+            entity.SolidOffset=CadVec.From(origin+(entity.SolidOffset==null?Vector3.Zero:CadVec.To(entity.SolidOffset)));
+            if(entity.SolidKernel is not ("weldStock" or "grating") && entity.Points is {Count:>0})
+                TransformVec(entity.Points[0],origin,0,point:true);
+            TransformVec(entity.A,origin,0,point:true);
+            TransformVec(entity.B,origin,0,point:true);
+            CadFeatureSolid.Rebuild(entity);
+        }
+        else TransformWorldPoints(entity, origin, yawRadians);
         TransformShared(entity, origin, yawRadians);
         if (kind == "mannequin")
             entity.RotationY += yawRadians * (180f / MathF.PI);

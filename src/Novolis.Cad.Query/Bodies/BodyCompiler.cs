@@ -289,7 +289,7 @@ internal static class BodyCompiler
     private static void Translate(CadEntity entity, float x, float y, float z)
     {
         CadVec.TranslateEntity(entity, x, y, z);
-        if (CadKinds.Is(entity, CadEntityKind.Mesh))
+        if (entity.SolidKernel == null && CadKinds.Is(entity, CadEntityKind.Mesh))
             CadVec.TranslateAll(entity.MeshVertices, x, y, z);
     }
 

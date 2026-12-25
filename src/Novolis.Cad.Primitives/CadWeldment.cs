@@ -154,6 +154,8 @@ public static class CadWeldment
         }
         if(edges.Keys.Any(e=>!edges.ContainsKey((e.Item2,e.Item1))) || parent.Any(x=>Root(x)!=Root(0)))
             throw new InvalidDataException("Disconnected or open weldment "+body.Name);
+        body.SolidKernel="weldStock";
+        body.SolidOffset=null;
         body.Kind="mesh";
         body.MeshVertices=vertices;body.MeshIndices=triangles;
         body.Points=[axes.Select(a=>(a[0]+a[^1])/2).ToArray(),axes.Select(a=>(a[^1]-a[0])/2).ToArray()];

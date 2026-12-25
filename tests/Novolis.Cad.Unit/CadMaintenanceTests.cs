@@ -165,6 +165,66 @@ public sealed class CadMaintenanceTests
     }
 
     [Test]
+    public async Task FeatureSourceSurvivesEditsMovesAndCacheLoss()
+    {
+        var temp=Directory.CreateTempSubdirectory();
+        var prior=CadFeatureSolid.CacheOverride.Value;
+        try
+        {
+            string path=Path.Combine(temp.FullName,"part.cadjson");
+            CadFeatureSolid.CacheOverride.Value=temp.FullName;
+            string[] Files()=>Directory.GetFiles(temp.FullName,"*.bin",SearchOption.AllDirectories);
+            var part=new CadEntity();
+            var stock=new WeldStock("web","steel",[0,0,0],[1,1,1]);
+            CadWeldment.Build(part,[stock]);
+            var doc=new CadDocument{Entities=[part]};
+            CadQuery.Save(doc,path);
+            await Assert.That(File.ReadAllText(path).Contains("meshVertices")).IsFalse();
+            var cache=Files().Single();
+            var stamp=File.GetLastWriteTimeUtc(cache);
+            var loaded=CadQuery.Load(path).Entities.Single();
+            await Assert.That(loaded.MeshIndices!.SequenceEqual(part.MeshIndices!)).IsTrue();
+            await Assert.That(File.GetLastWriteTimeUtc(cache)).IsEqualTo(stamp);
+            File.WriteAllText(cache,"bad");
+            CadDocumentXform.Apply(part,new Vector3(5,0,0),0);
+            CadQuery.Save(doc,path);
+            await Assert.That(Files().Single()).IsEqualTo(cache);
+            await Assert.That(new FileInfo(cache).Length>32).IsTrue();
+            File.Delete(cache);
+            await Assert.That(CadQuery.Load(path).Entities.Single().Points![0][0]).IsEqualTo(5.5f);
+            part.Properties!["weldStock"]=JsonSerializer.SerializeToElement(new[]{stock with{High=[2,1,1]}});
+            CadFeatureSolid.Rebuild(part);
+            await Assert.That(Files().Length).IsEqualTo(2);
+            await Assert.That(part.Points![0][0]).IsEqualTo(6f);
+            part.MeshVertices![0][1]+=1;
+            Reject(()=>CadQuery.Save(doc,path));
+            CadFeatureSolid.CacheOverride.Value=path; // A file cannot contain cache entries.
+            await Assert.That(CadQuery.Load(path).Entities.Single().Points![0][0]).IsEqualTo(5.5f);
+        }
+        finally {CadFeatureSolid.CacheOverride.Value=prior;temp.Delete(true);}
+    }
+
+    [Test]
+    public async Task GratingAndExplicitMeshKeepDistinctSources()
+    {
+        var temp=Directory.CreateTempSubdirectory();
+        try
+        {
+            var grate=new CadEntity{SolidKernel="grating",Properties=new(){
+                ["grating"]=JsonSerializer.SerializeToElement(new CadGrating("steel",[0,0,0],2,3,.65f,.08f,.07f,.024f,.016f,.08f))}};
+            CadFeatureSolid.Rebuild(grate);
+            var mesh=new CadEntity{Kind="mesh",MeshVertices=[[0,0,0],[1,0,0],[1,1,0]],MeshIndices=[0,1,2]};
+            var path=Path.Combine(temp.FullName,"test.cadjson");
+            CadQuery.Save(new CadDocument{Entities=[grate,mesh]},path);
+            await Assert.That(File.ReadAllText(path).Contains("weldStock")).IsFalse();
+            var read=CadQuery.Load(path);
+            await Assert.That(read.Entities[0].MeshIndices!.SequenceEqual(grate.MeshIndices!)).IsTrue();
+            await Assert.That(read.Entities[1].MeshVertices!.Count).IsEqualTo(3);
+        }
+        finally {temp.Delete(true);}
+    }
+
+    [Test]
     public async Task PreviewTracksPoseAndVisiblePartsAndRecoversFromCorruptCache()
     {
         var temp=Directory.CreateTempSubdirectory();

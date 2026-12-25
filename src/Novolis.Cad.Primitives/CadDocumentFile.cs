@@ -13,9 +13,13 @@ public static class CadDocumentFile
     public static CadDocument Open(string path)
     {
         var bytes = File.ReadAllBytes(path);
+        var data = bytes.AsSpan();
+        if(data.StartsWith(System.Text.Encoding.UTF8.Preamble))data=data[3..];
+        // Retain BOM detection for older UTF-16/32 drawings.
         using var reader = new StreamReader(new MemoryStream(bytes));
-        var doc = JsonSerializer.Deserialize<CadDocument>(reader.ReadToEnd(), CadJson.Options)
-            ?? throw new InvalidDataException(path);
+        var doc = (data.Length>1 && (data[0] is 0xff or 0xfe or 0)
+            ? JsonSerializer.Deserialize<CadDocument>(reader.ReadToEnd(), CadJson.Options)
+            : JsonSerializer.Deserialize<CadDocument>(data, CadJson.Options)) ?? throw new InvalidDataException(path);
         if(doc.Definitions!=null || doc.Instances!=null) CadAssembly.Refresh(doc,path);
         Versions.Add(doc, new(Path.GetFullPath(path), Convert.ToHexString(SHA256.HashData(bytes))));
         CadMaterialLibrary.BindFromFile(doc, path);

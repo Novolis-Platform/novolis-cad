@@ -10,9 +10,17 @@ Use CadDocumentFile.Open and Save for the parent. Opening resolves members so ex
 
 Use `CadWeldment.Build(entity, stock)` for a single fabricated part. Each `WeldStock` provides the feature name, base material grade and opposite corners in metres. Use the entity material for the visible finish. Choose stock explicitly at the intended joints. Identical finishes alone do not establish material compatibility.
 
-The orthogonal union removes interior faces, preserves open slots and writes a closed mesh plus its `weldStock` construction features. It rejects disconnected boundaries, edge-only joints, isolated point contacts and mixed grades. Conversion from half extents can introduce up to 5 micrometres of noise at mating faces. Use separate bodies for independently moving parts, sealed internal cavities and mixed materials. Rebuild after changing the recipe. Geometry authored as curves or oblique profiles needs a different solid operation.
+The orthogonal union removes interior faces, preserves open slots and evaluates a closed mesh from its `weldStock` construction features. It rejects disconnected boundaries, edge-only joints, isolated point contacts and mixed grades. Conversion from half extents can introduce up to 5 micrometres of noise at mating faces. Use separate bodies for independently moving parts, sealed internal cavities and mixed materials. Rebuild after changing the recipe. Geometry authored as curves or oblique profiles needs a different solid operation.
 
 `CadWeldment.Grating` returns two webs and equally spaced crossbars in either horizontal direction. The run length determines the number of bars and the remaining clearance is divided between the ends.
+
+## Feature storage
+
+Use CadDocumentFile or CadQuery to open and save documents. The file stores a solid with a solidKernel and one matching recipe in Properties. CadWeldment.Build creates a weldStock source. The other kernels take serialized CadGrating (grating), CadProfile (fittedProfile) or CadSection[] (sections). For a grating, only the dimensions, orientation, pitch and material persist. A section loft uses paired start and end curves for each span, with optional intermediate inner breaks.
+
+After changing a recipe call CadFeatureSolid.Rebuild. The editor, scene and collider APIs see the evaluated mesh. Use CadDocumentXform for translations and assembly instances for quarter turns. Saving rejects direct changes to derived triangles. Authored mesh entities without a kernel continue to store their vertices and indices.
+
+The disposable geometry cache defaults to Novolis/Cad/geometry under local application data. NOVOLIS_CAD_CACHE overrides the directory and CadFeatureSolid.CacheOverride scopes it to an async flow. The key includes the kernel, versioned tolerance settings and geometry inputs. Translation and finish overrides reuse local geometry. Cache entries use a keyed checksum and atomic replacement. Missing, damaged and unwritable entries fall back to evaluation. Delete the cache at any time. Bump the cache version when changing evaluation rules.
 
 ## Rendering and publication
 

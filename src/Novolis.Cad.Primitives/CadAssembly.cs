@@ -83,6 +83,8 @@ public static class CadAssembly
             part.LeftId!=null || part.RightId!=null || part.TargetId!=null || part.CutterId!=null)
             throw new InvalidDataException("Unsupported placement geometry "+part.Name);
         var e=JsonSerializer.Deserialize<CadEntity>(JsonSerializer.SerializeToUtf8Bytes(part,CadJson.Options),CadJson.Options)!;
+        e.SolidOffset=null;
+        e.SolidKernel=null; // The definition owns the recipe. Only the copy moves.
         e.Id=instance.Members[part.Id];
         e.Name=instance.Name+(part.Id==instance.RootMember || string.IsNullOrEmpty(part.Name)?"":"-"+part.Name);
         e.LayerId=instance.LayerId??part.LayerId;
@@ -117,7 +119,7 @@ public static class CadAssembly
                 for(int i=0;i<3;i++)
                     if(bar.Low[i]>bar.High[i])(bar.Low[i],bar.High[i])=(bar.High[i],bar.Low[i]);
             }
-            CadWeldment.Build(e,stock);
+            CadFeatureSolid.Weld(e,stock);
         }
         if(instance.Finishes?.TryGetValue(part.Id,out var finish)==true)
         {
@@ -160,15 +162,15 @@ public static class CadAssembly
 
     internal static byte[] Serialize(CadDocument doc,string path)
     {
-        if(doc.Definitions==null && doc.Instances==null && !Expanded.TryGetValue(doc,out _))
-            return JsonSerializer.SerializeToUtf8Bytes(doc,CadJson.Options);
-        Refresh(doc,path);
+        if(doc.Definitions!=null || doc.Instances!=null || Expanded.TryGetValue(doc,out _))Refresh(doc,path);
         var saved=doc.Entities;
+        var definitions=doc.Definitions;
         try
         {
-            doc.Entities=Local(doc);
+            doc.Entities=Local(doc).Select(CadFeatureSolid.Source).ToList();
+            doc.Definitions=definitions?.Select(d=>d with { Entities=d.Entities?.Select(CadFeatureSolid.Source).ToList() }).ToList();
             return JsonSerializer.SerializeToUtf8Bytes(doc,CadJson.Options);
         }
-        finally {doc.Entities=saved;}
+        finally {doc.Entities=saved;doc.Definitions=definitions;}
     }
 }
