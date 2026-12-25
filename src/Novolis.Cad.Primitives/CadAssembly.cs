@@ -10,13 +10,13 @@ public sealed record CadDefinition(Guid Id, string Name, List<CadEntity>? Entiti
 
 public sealed record CadInstanceFinish(Guid? ShapeId, string? Material, float[]? Color);
 
-/// <summary>Fixed translation in parent coordinates. Member keys are local definition IDs.</summary>
+/// <summary>Translation and quarter turns about local Y. Member keys are local definition IDs.</summary>
 public sealed record CadInstance(Guid Id, Guid DefinitionId, string Name, float[] Translation,
     Dictionary<Guid,Guid> Members, Guid? LayerId = null, int Deck = 0,
     Dictionary<Guid,CadInstanceFinish>? Finishes = null,
-    Dictionary<Guid,Dictionary<string,JsonElement>>? Properties = null, Guid? RootMember = null, Dictionary<string,JsonElement>? CommonProperties = null);
+    Dictionary<Guid,Dictionary<string,JsonElement>>? Properties = null, Guid? RootMember = null, Dictionary<string,JsonElement>? CommonProperties = null, int QuarterTurns = 0);
 
-/// <summary>Expand one-level rigid mesh and box assemblies for ordinary editor, collider and rendering APIs.</summary>
+/// <summary>Expand nested rigid mesh and box assemblies for ordinary editor, collider and rendering APIs.</summary>
 public static class CadAssembly
 {
     private sealed record Snapshot(Dictionary<Guid,string> Members);
@@ -31,7 +31,7 @@ public static class CadAssembly
     private static CadDocument Parse(byte[] bytes) =>
         JsonSerializer.Deserialize<CadDocument>(bytes,CadJson.Options) ?? throw new InvalidDataException("Empty definition");
 
-    private static List<CadEntity> Read(CadDefinition definition,CadDocument owner,string path)
+    private static List<CadEntity> Read(CadDefinition definition,CadDocument owner,string path,HashSet<string> active)
     {
         if(definition.Import is not string file)
             return definition.Entities ?? throw new InvalidDataException("Missing local definition");
@@ -47,17 +47,19 @@ public static class CadAssembly
         if(child.Format!=owner.Format || child.SchemaVersion!=owner.SchemaVersion ||
             child.UnitScaleMeters!=owner.UnitScaleMeters || child.LinearUnit!=owner.LinearUnit ||
             JsonSerializer.Serialize(child.CoordinateSystem)!=JsonSerializer.Serialize(owner.CoordinateSystem) ||
-            child.Instances?.Count>0 || child.Definitions?.Count>0 || child.ShapesDocument!=null || child.LayersDocument!=null)
+            child.ShapesDocument!=null || child.LayersDocument!=null)
             throw new InvalidDataException("Expected a self-contained definition with matching units and axes: "+file);
-        return child.Entities;
+        if(active.Count>=16 || !active.Add(sibling))throw new InvalidDataException("Recursive or excessively deep assembly");
+        try {return [..child.Entities,..Resolve(child,sibling,active)];}
+        finally {active.Remove(sibling);}
     }
 
     private static string Signature(CadEntity e) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(e,CadJson.Options)));
 
-    private static IEnumerable<CadEntity> Resolve(CadDocument doc,string path)
+    private static IEnumerable<CadEntity> Resolve(CadDocument doc,string path,HashSet<string> active)
     {
-        var definitions=(doc.Definitions??[]).ToDictionary(d=>d.Id,d=>Read(d,doc,path));
+        var definitions=(doc.Definitions??[]).ToDictionary(d=>d.Id,d=>Read(d,doc,path,active));
         var ids=new HashSet<Guid>();
         foreach(var instance in doc.Instances??[])
         {
@@ -86,15 +88,37 @@ public static class CadAssembly
         e.LayerId=instance.LayerId??part.LayerId;
         e.Deck=instance.Deck;
         if(part.ParentId is Guid parent)e.ParentId=instance.Members[parent];
+        int turns=((instance.QuarterTurns%4)+4)%4;
+        if(turns!=0 && e.RotationY!=0)throw new InvalidDataException("Use axis-aligned local stock");
         void Move(float[] point)
         {
             if(point.Length!=3)throw new InvalidDataException("Invalid coordinate");
+            for(int k=0;k<turns;k++)(point[0],point[2])=(point[2],-point[0]);
             for(int axis=0;axis<3;axis++)point[axis]+=instance.Translation[axis];
         }
-        if(e.Points is {Count:2})Move(e.Points[0]);
+        var origin=e.Points?.FirstOrDefault()?.ToArray();
+        if(e.Points is {Count:2})
+        {
+            Move(e.Points[0]);
+            if(turns%2!=0)(e.Points[1][0],e.Points[1][2])=(e.Points[1][2],e.Points[1][0]);
+        }
         else if(e.Points!=null || e.Kind=="box")throw new InvalidDataException("Expected centre and half extents");
         if(e.Kind=="mesh" && e.MeshVertices is not {Count:>0})throw new InvalidDataException("Missing mesh");
         foreach(var v in e.MeshVertices??[])Move(v);
+        if(turns!=0 && e.Properties?.TryGetValue("weldStock",out var saved)==true)
+        {
+            // Rectangular stock can be rotated exactly. Rebuild its boundary in the new axes.
+            var stock=saved.Deserialize<WeldStock[]>()!;
+            var shift=Enumerable.Range(0,3).Select(i=>origin![i]-(stock.Min(b=>b.Low[i])+stock.Max(b=>b.High[i]))/2).ToArray();
+            foreach(var bar in stock)
+            {
+                for(int i=0;i<3;i++){bar.Low[i]+=shift[i];bar.High[i]+=shift[i];}
+                Move(bar.Low);Move(bar.High);
+                for(int i=0;i<3;i++)
+                    if(bar.Low[i]>bar.High[i])(bar.Low[i],bar.High[i])=(bar.High[i],bar.Low[i]);
+            }
+            CadWeldment.Build(e,stock);
+        }
         if(instance.Finishes?.TryGetValue(part.Id,out var finish)==true)
         {
             e.Material=finish.Material;
@@ -110,7 +134,7 @@ public static class CadAssembly
 
     public static void Refresh(CadDocument doc,string path)
     {
-        var members=Resolve(doc,path).ToList();
+        var members=Resolve(doc,path,new(StringComparer.OrdinalIgnoreCase){Path.GetFullPath(path)}).ToList();
         var originals=Local(doc);
         var ids=originals.Select(e=>e.Id).ToHashSet();
         if(members.Any(e=>e.Id==Guid.Empty || !ids.Add(e.Id)))throw new InvalidDataException("Duplicate assembly member ID");

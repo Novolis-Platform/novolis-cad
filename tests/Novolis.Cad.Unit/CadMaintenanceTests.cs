@@ -50,6 +50,52 @@ public sealed class CadMaintenanceTests
         finally { temp.Delete(true); }
     }
 
+    [Test]
+    public async Task WeldRequiresFaceConnectionAndCompatibleStock()
+    {
+        var solid=new CadEntity();
+        var a=new WeldStock("a","steel",[0,0,0],[1,1,1]);
+        var b=new WeldStock("b","steel",[1,0,0],[2,1,1]);
+        CadWeldment.Build(solid,[a,b]);
+        await Assert.That(solid.MeshIndices!.Count).IsEqualTo(36);
+        await Assert.That(solid.MeshVertices!.Count).IsEqualTo(8);
+        Reject(()=>CadWeldment.Build(solid,[a,b with { Grade="wood" }]));
+        Reject(()=>CadWeldment.Build(solid,[a,b with { Low=[1.001f,0,0] }]));
+        Reject(()=>CadWeldment.Build(solid,[a,b with { Low=[1,1,1],High=[2,2,2] }]));
+        var grate=CadWeldment.Grating("steel",[0,0,0],2,3,.65f,.08f,.07f,.024f,.016f,.08f);
+        CadWeldment.Build(solid,grate);
+        await Assert.That(grate.Count).IsEqualTo(40);
+        await Assert.That(solid.MeshIndices!.Count>36).IsTrue();
+    }
+
+    [Test]
+    public async Task NestedPlateRetainsOrientationAndIdentity()
+    {
+        var dir=Directory.CreateTempSubdirectory();
+        try
+        {
+            var plate=new CadEntity{Name="plate"};
+            CadWeldment.Build(plate,[new("plate","steel",[0,0,0],[1,1,2])]);
+            var local=new CadDefinition(Guid.NewGuid(),"unit",[plate]);
+            var member=Guid.NewGuid();
+            var child=new CadDocument {Definitions=[local],Instances=[new(Guid.NewGuid(),local.Id,"sub",
+                [1,0,0],new(){[plate.Id]=member})]};
+            string path=Path.Combine(dir.FullName,"sub.cadjson");
+            CadDocumentFile.Save(child,path);
+            var def=CadAssembly.Import(Guid.NewGuid(),path);
+            var placed=Guid.NewGuid();
+            var doc=new CadDocument{Definitions=[def],Instances=[new(Guid.NewGuid(),def.Id,"main",
+                [0,0,3],new(){[member]=placed},QuarterTurns:1)]};
+            string master=Path.Combine(dir.FullName,"main.cadjson");
+            CadDocumentFile.Save(doc,master);
+            var e=CadDocumentFile.Open(master).Entities.Single();
+            await Assert.That(e.Id).IsEqualTo(placed);
+            await Assert.That(e.Points![0][2]).IsEqualTo(1.5f);
+            await Assert.That(e.Points[1][0]).IsEqualTo(1f);
+        }
+        finally {dir.Delete(true);}
+    }
+
     static void Reject(Action action)
     {
         try { action(); }
