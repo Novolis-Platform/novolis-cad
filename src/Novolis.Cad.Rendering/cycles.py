@@ -89,7 +89,8 @@ if cache:
         if k not in ("Workers", "Shard", "Shards", "CacheDirectory")
     }
     textures = {
-        o["material"]["Texture"] for o in data["objects"] if o["material"]["Texture"]
+        path for o in data["objects"] for key, path in o["material"].items()
+        if path and (key == "Texture" or key.endswith("Map"))
     }
     fingerprint = key(
         [
@@ -130,6 +131,8 @@ else:
 
     materials = {}
 
+    images = {}
+
     def paint(mesh, rgb, n, style):
         key = (rgb, json.dumps(style, sort_keys=True))
         if not style["Texture"] and key in materials:
@@ -147,16 +150,45 @@ else:
         bs.inputs["Emission Color"].default_value = color
         bs.inputs["Emission Strength"].default_value = style["Emission"]
         if style["Texture"]:
-            t = m.node_tree.nodes.new("ShaderNodeTexImage")
-            t.image = bpy.data.images.load(
-                os.path.join(folder, style["Texture"]), check_existing=True
-            )
+            nodes = m.node_tree.nodes
+            wire = m.node_tree.links.new
+
+            def image(path, linear=False):
+                tag = (path, linear)
+                if tag not in images:
+                    img = bpy.data.images.load(os.path.join(folder, path))
+                    if linear:
+                        img.colorspace_settings.name = "Non-Color"
+                    images[tag] = img
+                t = nodes.new("ShaderNodeTexImage")
+                t.image = images[tag]
+                if style.get("Decal"):
+                    t.extension = "CLIP"
+                return t
+
             uv = mesh.uv_layers.new()
             for loop in mesh.loops:
                 uv.data[loop.index].uv = style["UV"][loop.vertex_index]
-            for k in ("Emission Color", "Base Color"):
-                m.node_tree.links.new(t.outputs["Color"], bs.inputs[k])
-            bs.inputs["Specular IOR Level"].default_value = 0.09
+            t = image(style["Texture"])
+            base = t.outputs["Color"]
+            if style.get("Decal"):
+                mix = nodes.new("ShaderNodeMixRGB")
+                wire(t.outputs["Alpha"], mix.inputs[0])
+                mix.inputs[1].default_value = color
+                wire(base, mix.inputs[2])
+                base = mix.outputs[0]
+            else:
+                bs.inputs["Specular IOR Level"].default_value = 0.09
+            wire(base, bs.inputs["Base Color"])
+            for prop in ("Metallic", "Roughness"):
+                if style.get(prop + "Map"):
+                    wire(image(style[prop + "Map"], True).outputs["Color"], bs.inputs[prop])
+            if style.get("NormalMap"):
+                normal = nodes.new("ShaderNodeNormalMap")
+                wire(image(style["NormalMap"], True).outputs["Color"], normal.inputs["Color"])
+                wire(normal.outputs[0], bs.inputs["Normal"])
+            glow = image(style["EmissionMap"]).outputs["Color"] if style.get("EmissionMap") else base
+            wire(glow, bs.inputs["Emission Color"])
         else:
             materials[key] = m
             bs.inputs["Coat Weight"].default_value = style["Coat"]
