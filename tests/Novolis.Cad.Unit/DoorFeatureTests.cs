@@ -16,6 +16,8 @@ public sealed class DoorFeatureTests
         CadDoors.Validate(door);
         await Assert.That(door.OpeningType).IsEqualTo("door");
         await Assert.That(door.Leaves!.Count).IsEqualTo(1);
+        await Assert.That(door.Properties!["clearWidth"].GetDouble()).IsEqualTo(0.9).Within(0.0001);
+        await Assert.That(door.Properties["clearHeight"].GetDouble()).IsEqualTo(2.1).Within(0.0001);
 
         var leaf = door.Leaves[0];
         await Assert.That(leaf.Hand).IsEqualTo("left");

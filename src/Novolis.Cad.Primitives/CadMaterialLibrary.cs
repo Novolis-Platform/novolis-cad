@@ -61,14 +61,15 @@ public sealed class CadMaterialLibrary
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(cadPath);
         var library = For(document);
-        if (!library.Dirty)
-            return;
-        if (library.Shapes.Shapes.Count == 0)
+        var named = !string.IsNullOrWhiteSpace(document.ShapesDocument);
+        if (!library.Dirty && library.Shapes.Shapes.Count == 0 && !named)
             return;
 
         var path = library.SidecarPath ?? ResolveSidecarPath(document, cadPath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        library.Shapes.BaseDocument ??= Path.GetFileName(cadPath);
+        if (!string.IsNullOrWhiteSpace(document.Name))
+            library.Shapes.Name = document.Name;
+        library.Shapes.BaseDocument = Path.GetFileName(cadPath);
         library.Shapes.ModifiedAt = DateTime.UtcNow.ToString("O");
         library.Shapes.CreatedAt ??= library.Shapes.ModifiedAt;
         File.WriteAllText(path, JsonSerializer.Serialize(library.Shapes, CadJson.Options));

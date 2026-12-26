@@ -151,4 +151,153 @@ public sealed class CadDocumentHierarchyTests
         var document = new CadDocument { Entities = [space] };
         await Assert.That(CadDocumentHierarchy.LevelIndexFromElevation(document, 4.4f)).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task Build_NestsPhysicalRelationshipParents()
+    {
+        var daisId = Guid.NewGuid();
+        var chairId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Bridge" };
+        document.Entities.Add(new CadEntity
+        {
+            Id = daisId,
+            Kind = "cylinder",
+            Name = "command-dais",
+            Center = CadVec.Xyz(0, 0.05f, 0),
+            Radius = 1.2f,
+            Height = 0.1f,
+        });
+        document.Entities.Add(new CadEntity
+        {
+            Id = chairId,
+            Kind = "box",
+            Name = "captain-chair",
+            Points = [CadVec.Xyz(0, 0.4f, 0), CadVec.Xyz(0.2f, 0.2f, 0.2f)],
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["physicalRelationship"] = JsonSerializer.SerializeToElement(new { parent = daisId }),
+            },
+        });
+
+        var tree = CadDocumentHierarchy.Build(document);
+        var dais = FindNode(tree, daisId);
+        await Assert.That(dais).IsNotNull();
+        await Assert.That(dais!.Children.Any(child => child.EntityId == chairId)).IsTrue();
+        await Assert.That(tree.Children.Any(child => child.Name is "Unplaced" or "Objects" or "Other assemblies")).IsFalse();
+    }
+
+    [Test]
+    public async Task Build_NestsUnregisteredChildrenUnderRegisteredParents()
+    {
+        var plateId = Guid.NewGuid();
+        var daisId = Guid.NewGuid();
+        var chairId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Cabin" };
+        document.Entities.Add(new CadEntity
+        {
+            Id = plateId,
+            Kind = "box",
+            Name = "deck-face",
+            Center = CadVec.Xyz(0, 0, 0),
+            HalfExtents = CadVec.Xyz(2, 0.05f, 2),
+        });
+        document.Entities.Add(new CadEntity
+        {
+            Id = daisId,
+            Kind = "cylinder",
+            Name = "command-dais",
+            Center = CadVec.Xyz(0, 0.1f, 0),
+            Radius = 1.2f,
+            Height = 0.1f,
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["physicalRelationship"] = JsonSerializer.SerializeToElement(new { parent = plateId }),
+                ["role"] = JsonSerializer.SerializeToElement("outfit"),
+            },
+        });
+        document.Entities.Add(new CadEntity
+        {
+            Id = chairId,
+            Kind = "box",
+            Name = "captain-chair",
+            Center = CadVec.Xyz(0, 0.4f, 0),
+            HalfExtents = CadVec.Xyz(0.2f, 0.2f, 0.2f),
+            ParentId = daisId,
+        });
+        document.Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+        {
+            [CadSemanticRegistry.DocumentPropertyKey] = JsonSerializer.SerializeToElement(
+                new CadSemanticRegistry
+                {
+                    Assemblies =
+                    [
+                        new CadSemanticAssembly { Id = "ROOT", DisplayName = "Model", Kind = "Root" },
+                        new CadSemanticAssembly
+                        {
+                            Id = "DECK",
+                            DisplayName = "Deck structure",
+                            ParentId = "ROOT",
+                            Kind = "PhysicalStructure",
+                        },
+                        new CadSemanticAssembly
+                        {
+                            Id = "FURNITURE",
+                            DisplayName = "Furniture and fixtures",
+                            ParentId = "ROOT",
+                            Kind = "OutfitGroup",
+                        },
+                    ],
+                    Parts =
+                    [
+                        new CadSemanticPart
+                        {
+                            Id = "PLATE",
+                            AssemblyId = "DECK",
+                            DisplayName = "deck-face",
+                            EntityId = plateId,
+                        },
+                    ],
+                },
+                CadJson.Options),
+        };
+
+        var tree = CadDocumentHierarchy.Build(document);
+        await Assert.That(FindNamed(tree, "Other assemblies")).IsNull();
+        await Assert.That(FindNamed(tree, "Objects")).IsNull();
+        await Assert.That(FindNamed(tree, "Unplaced")).IsNull();
+        var plate = FindNode(tree, plateId);
+        await Assert.That(plate).IsNotNull();
+        await Assert.That(plate!.Children.Any(child => child.EntityId == daisId)).IsFalse();
+        var furniture = FindNamed(tree, "Furniture and fixtures");
+        await Assert.That(furniture).IsNotNull();
+        await Assert.That(FindNode(furniture!, daisId)).IsNotNull();
+        var dais = FindNode(tree, daisId);
+        await Assert.That(dais!.Children.Any(child => child.EntityId == chairId)).IsTrue();
+    }
+
+    private static CadHierarchyNode? FindNamed(CadHierarchyNode node, string name)
+    {
+        if (string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase))
+            return node;
+        foreach (var child in node.Children)
+        {
+            if (FindNamed(child, name) is { } hit)
+                return hit;
+        }
+
+        return null;
+    }
+
+    private static CadHierarchyNode? FindNode(CadHierarchyNode node, Guid id)
+    {
+        if (node.EntityId == id)
+            return node;
+        foreach (var child in node.Children)
+        {
+            if (FindNode(child, id) is { } hit)
+                return hit;
+        }
+
+        return null;
+    }
 }

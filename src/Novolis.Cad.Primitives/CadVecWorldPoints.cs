@@ -21,7 +21,8 @@ internal static class CadVecWorldPoints
             "cylinder" or "cone" => CylinderConePoints(entity),
             "polyline" => PolylinePoints(entity),
             "mannequin" => MannequinPoints(entity),
-            "mesh" => MeshPoints(entity),
+            "mesh" or "extrude" or "revolve" or "sweep" or "loft" or "shell"
+                or "hole" or "fillet" or "chamfer" or "boolean" => MeshPoints(entity),
             _ => FallbackPoints(entity),
         };
     }
@@ -182,10 +183,15 @@ internal static class CadVecWorldPoints
     {
         if (entity.Center is null)
             yield break;
-        var center = CadVec.To(entity.Center);
-        var hy = entity.Height * 0.5f;
-        yield return center + new Vector3(entity.Radius, hy, entity.Radius);
-        yield return center - new Vector3(entity.Radius, hy, entity.Radius);
+        CadCylinderAxis.GetBounds(entity, out var min, out var max);
+        yield return min;
+        yield return new Vector3(min.X, min.Y, max.Z);
+        yield return new Vector3(min.X, max.Y, min.Z);
+        yield return new Vector3(min.X, max.Y, max.Z);
+        yield return new Vector3(max.X, min.Y, min.Z);
+        yield return new Vector3(max.X, min.Y, max.Z);
+        yield return new Vector3(max.X, max.Y, min.Z);
+        yield return max;
     }
 
     private static IEnumerable<Vector3> MannequinPoints(CadEntity entity)

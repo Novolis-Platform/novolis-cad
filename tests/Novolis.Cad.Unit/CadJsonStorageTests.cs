@@ -78,4 +78,35 @@ public sealed class CadJsonStorageTests
         var old = JsonSerializer.Deserialize<CadEntity>(previous, CadJson.Options)!;
         await Assert.That(old.Level).IsEqualTo(3);
     }
+
+    [Test]
+    public async Task LayersSidecar_LoadsOnOpen_AndWritesCompactColors()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "cad-layers-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "part.cadjson");
+        try
+        {
+            var layerId = Guid.Parse("a0000000-0000-4000-8000-000000000001");
+            var document = new CadDocument
+            {
+                Name = "part",
+                LayersDocument = "part.cadlayers.json",
+                Layers = [new CadLayer { Id = layerId, Name = "0", Color = [0.8f, 0.8f, 0.8f] }],
+            };
+            CadDocumentFile.Save(document, path);
+            var sidecar = Path.Combine(root, "part.cadlayers.json");
+            var text = await File.ReadAllTextAsync(sidecar);
+            await Assert.That(File.Exists(sidecar)).IsTrue();
+            await Assert.That(text).Contains("\"defaultColor\": [0.8,0.8,0.8]");
+
+            var opened = CadDocumentFile.Open(path);
+            await Assert.That(opened.Layers.Single().Name).IsEqualTo("0");
+            await Assert.That(opened.LayersDocument).IsEqualTo("part.cadlayers.json");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

@@ -61,6 +61,10 @@ public sealed class CadEntity : IJsonOnDeserialized
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Height { get; set; }
 
+    /// <summary>Top radius of a truncated cone. 0 keeps a pointed cone.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public float RadiusTop { get; set; }
+
     /// <summary>Driving dimension value in meters, or other feature scalar.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Value { get; set; }
@@ -229,7 +233,8 @@ public sealed class CadEntity : IJsonOnDeserialized
 
     [JsonIgnore]
     public bool IsSolid => Kind is "box" or "cylinder" or "sphere" or "cone" or "wedge"
-        or "mesh" or "extrude" or "revolve" or "hole" or "fillet" or "chamfer";
+        or "mesh" or "extrude" or "revolve" or "hole" or "fillet" or "chamfer"
+        or "sweep" or "loft" or "shell";
 
     [JsonIgnore]
     public string Summary
@@ -266,6 +271,9 @@ public sealed class CadEntity : IJsonOnDeserialized
                 "hole" => $"{name} — hole Ø={Radius * 2:0.##} {Mode ?? "through"}",
                 "fillet" => $"{name} — fillet r={Radius:0.##}",
                 "chamfer" => $"{name} — chamfer d={Thickness:0.##}",
+                "sweep" => $"{name} — sweep",
+                "loft" => $"{name} — loft",
+                "shell" => $"{name} — shell t={Thickness:0.##}",
                 "insert" => $"{name} — insert {Source}",
                 "mannequin" => $"{name} — mannequin {(Mode ?? "stand")} h={(Height > 0f ? Height : 1.8f):0.##}",
                 "dimension" => Value > 0f

@@ -19,6 +19,9 @@ public static class CadEntityKinds
         CadEntityKind.Hole => "hole",
         CadEntityKind.Fillet => "fillet",
         CadEntityKind.Chamfer => "chamfer",
+        CadEntityKind.Sweep => "sweep",
+        CadEntityKind.Loft => "loft",
+        CadEntityKind.Shell => "shell",
         CadEntityKind.Sketch => "sketch",
         CadEntityKind.Mannequin => "mannequin",
         CadEntityKind.Insert => "insert",
@@ -54,5 +57,6 @@ public static class CadEntityKinds
         && kind is CadEntityKind.Box or CadEntityKind.Cylinder or CadEntityKind.Sphere
             or CadEntityKind.Cone or CadEntityKind.Wedge or CadEntityKind.Boolean or CadEntityKind.Mesh
             or CadEntityKind.Extrude or CadEntityKind.Revolve or CadEntityKind.Hole
-            or CadEntityKind.Fillet or CadEntityKind.Chamfer;
+            or CadEntityKind.Fillet or CadEntityKind.Chamfer
+            or CadEntityKind.Sweep or CadEntityKind.Loft or CadEntityKind.Shell;
 }

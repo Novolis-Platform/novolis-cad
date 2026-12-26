@@ -23,6 +23,7 @@ public static class CadDocumentFile
         if(doc.Definitions!=null || doc.Instances!=null) CadAssembly.Refresh(doc,path);
         Versions.Add(doc, new(Path.GetFullPath(path), Convert.ToHexString(SHA256.HashData(bytes))));
         CadMaterialLibrary.BindFromFile(doc, path);
+        CadLayersSidecar.BindFromFile(doc, path);
         return doc;
     }
 
@@ -43,13 +44,16 @@ public static class CadDocumentFile
         try
         {
             doc.ModifiedAt = DateTime.UtcNow.ToString("O");
+            RetargetSidecars(doc, path);
             var library = CadMaterialLibrary.For(doc);
+            library.SidecarPath = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + ".cadshapejson");
             if (library.Dirty && library.Shapes.Shapes.Count > 0)
-                doc.ShapesDocument ??= Path.GetFileName(library.SidecarPath ?? Path.ChangeExtension(path, ".cadshapejson"));
+                doc.ShapesDocument ??= Path.GetFileName(library.SidecarPath);
             var bytes = CadAssembly.Serialize(doc,path);
             File.WriteAllBytes(temp, bytes);
             File.Move(temp, path, true);
             CadMaterialLibrary.SaveSidecar(doc, path);
+            CadLayersSidecar.Save(doc, path);
             Versions.AddOrUpdate(doc, new(path, Convert.ToHexString(SHA256.HashData(bytes))));
         }
         catch
@@ -58,5 +62,15 @@ public static class CadDocumentFile
             throw;
         }
         finally { File.Delete(temp); }
+    }
+
+    private static void RetargetSidecars(CadDocument doc, string path)
+    {
+        var stem = Path.GetFileNameWithoutExtension(path);
+        doc.LayersDocument = stem + ".cadlayers.json";
+        if (!string.IsNullOrWhiteSpace(doc.ShapesDocument))
+            doc.ShapesDocument = stem + ".cadshapejson";
+        if (string.IsNullOrWhiteSpace(doc.Name) || doc.Name.Equals("Untitled", StringComparison.OrdinalIgnoreCase))
+            doc.Name = stem;
     }
 }

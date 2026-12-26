@@ -73,6 +73,31 @@ public static class CadFeatureTessellator
         return mesh;
     }
 
+    public static EditableMesh Sweep(IReadOnlyList<Vector3> profile, IReadOnlyList<Vector3> path)
+    {
+        var loop = Open(profile);
+        var rail = OpenPath(path);
+        if (loop.Count < 3 || rail.Count < 2)
+            return new EditableMesh();
+        return Skin(PlaceSweepStations(loop, rail));
+    }
+
+    public static EditableMesh Loft(IReadOnlyList<IReadOnlyList<Vector3>> profiles)
+    {
+        var stations = SampleLoftStations(profiles);
+        return stations.Count < 2 ? new EditableMesh() : Skin(stations);
+    }
+
+    public static EditableMesh OffsetInward(EditableMesh source, float thickness)
+    {
+        var amount = MathF.Max(thickness, 1e-4f);
+        var normals = VertexNormals(source);
+        var mesh = source.Clone();
+        for (var i = 0; i < mesh.VertexCount; i++)
+            mesh.SetVertex(i, mesh.Vertices[i] - normals[i] * amount);
+        return mesh;
+    }
+
     public static EditableMesh HoleCutter(Vector3 center, Vector3 outwardNormal, float radius, float depth, EditableMesh target)
     {
         var n = outwardNormal.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(outwardNormal);
@@ -245,6 +270,194 @@ public static class CadFeatureTessellator
         var i3 = mesh.AddVertex(d);
         mesh.AddTriangle(i0, i1, i2);
         mesh.AddTriangle(i0, i2, i3);
+    }
+
+    private static List<List<Vector3>> PlaceSweepStations(IReadOnlyList<Vector3> loop, IReadOnlyList<Vector3> rail)
+    {
+        var origin = Centroid(loop);
+        var profileNormal = RingNormal(loop);
+        PlaneAxes(profileNormal, out var profileU, out var profileV);
+        var localU = loop.Select(p => Vector3.Dot(p - origin, profileU)).ToArray();
+        var localV = loop.Select(p => Vector3.Dot(p - origin, profileV)).ToArray();
+        var stations = new List<List<Vector3>>(rail.Count);
+        var normal = profileU;
+        for (var s = 0; s < rail.Count; s++)
+        {
+            var tangent = PathTangent(rail, s);
+            normal = Orthogonal(normal, tangent);
+            var binormal = Vector3.Normalize(Vector3.Cross(tangent, normal));
+            normal = Vector3.Normalize(Vector3.Cross(binormal, tangent));
+            var station = new List<Vector3>(loop.Count);
+            for (var i = 0; i < loop.Count; i++)
+                station.Add(rail[s] + normal * localU[i] + binormal * localV[i]);
+            stations.Add(station);
+        }
+
+        return stations;
+    }
+
+    private static List<List<Vector3>> SampleLoftStations(IReadOnlyList<IReadOnlyList<Vector3>> profiles)
+    {
+        var rings = profiles.Select(Open).Where(r => r.Count >= 3).ToList();
+        if (rings.Count < 2)
+            return [];
+        var count = System.Math.Max(rings.Max(r => r.Count), 24);
+        var sampled = rings.Select(r => Resample(r, count)).ToList();
+        for (var i = 1; i < sampled.Count; i++)
+            sampled[i] = Align(sampled[i - 1], sampled[i]);
+        return sampled;
+    }
+
+    private static EditableMesh Skin(IReadOnlyList<List<Vector3>> stations)
+    {
+        var mesh = new EditableMesh();
+        var count = stations[0].Count;
+        var grid = new int[stations.Count, count];
+        for (var s = 0; s < stations.Count; s++)
+        for (var i = 0; i < count; i++)
+            grid[s, i] = mesh.AddVertex(stations[s][i]);
+
+        for (var s = 0; s < stations.Count - 1; s++)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var j = (i + 1) % count;
+                mesh.AddTriangle(grid[s, i], grid[s + 1, i], grid[s + 1, j]);
+                mesh.AddTriangle(grid[s, i], grid[s + 1, j], grid[s, j]);
+            }
+        }
+
+        Cap(mesh, Row(grid, 0, count), reverse: true);
+        Cap(mesh, Row(grid, stations.Count - 1, count), reverse: false);
+        return mesh;
+    }
+
+    private static List<Vector3> OpenPath(IReadOnlyList<Vector3> path)
+    {
+        var rail = new List<Vector3>();
+        foreach (var point in path)
+        {
+            if (rail.Count == 0 || (point - rail[^1]).LengthSquared() > 1e-12f)
+                rail.Add(point);
+        }
+
+        return rail;
+    }
+
+    private static Vector3 Centroid(IReadOnlyList<Vector3> loop)
+    {
+        var sum = Vector3.Zero;
+        foreach (var point in loop)
+            sum += point;
+        return sum / System.Math.Max(loop.Count, 1);
+    }
+
+    private static Vector3 RingNormal(IReadOnlyList<Vector3> loop)
+    {
+        var normal = Vector3.Zero;
+        for (var i = 0; i < loop.Count; i++)
+        {
+            var a = loop[i];
+            var b = loop[(i + 1) % loop.Count];
+            normal += Vector3.Cross(a, b);
+        }
+
+        return normal.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(normal);
+    }
+
+    private static void PlaneAxes(Vector3 normal, out Vector3 u, out Vector3 v)
+    {
+        var helper = MathF.Abs(normal.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX;
+        u = Vector3.Normalize(Vector3.Cross(helper, normal));
+        v = Vector3.Normalize(Vector3.Cross(normal, u));
+    }
+
+    private static Vector3 PathTangent(IReadOnlyList<Vector3> rail, int index)
+    {
+        var delta = index == 0
+            ? rail[1] - rail[0]
+            : index == rail.Count - 1
+                ? rail[^1] - rail[^2]
+                : rail[index + 1] - rail[index - 1];
+        return delta.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(delta);
+    }
+
+    private static Vector3 Orthogonal(Vector3 candidate, Vector3 tangent)
+    {
+        var projected = candidate - tangent * Vector3.Dot(candidate, tangent);
+        if (projected.LengthSquared() >= 1e-10f)
+            return Vector3.Normalize(projected);
+        PlaneAxes(tangent, out var u, out _);
+        return u;
+    }
+
+    private static int[] Row(int[,] grid, int row, int count)
+    {
+        var loop = new int[count];
+        for (var i = 0; i < count; i++)
+            loop[i] = grid[row, i];
+        return loop;
+    }
+
+    private static List<Vector3> Resample(IReadOnlyList<Vector3> ring, int count)
+    {
+        var lengths = new float[ring.Count + 1];
+        for (var i = 0; i < ring.Count; i++)
+            lengths[i + 1] = lengths[i] + (ring[(i + 1) % ring.Count] - ring[i]).Length();
+        var total = MathF.Max(lengths[^1], 1e-6f);
+        var sampled = new List<Vector3>(count);
+        var edge = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var target = total * (i / (float)count);
+            while (edge < ring.Count - 1 && lengths[edge + 1] < target)
+                edge++;
+            var span = MathF.Max(lengths[edge + 1] - lengths[edge], 1e-6f);
+            var t = (target - lengths[edge]) / span;
+            sampled.Add(Vector3.Lerp(ring[edge], ring[(edge + 1) % ring.Count], t));
+        }
+
+        return sampled;
+    }
+
+    private static List<Vector3> Align(IReadOnlyList<Vector3> previous, List<Vector3> next)
+    {
+        var best = 0;
+        var bestDist = float.MaxValue;
+        for (var i = 0; i < next.Count; i++)
+        {
+            var dist = (next[i] - previous[0]).LengthSquared();
+            if (dist >= bestDist)
+                continue;
+            best = i;
+            bestDist = dist;
+        }
+
+        if (best == 0)
+            return next;
+        var aligned = new List<Vector3>(next.Count);
+        for (var i = 0; i < next.Count; i++)
+            aligned.Add(next[(i + best) % next.Count]);
+        return aligned;
+    }
+
+    private static Vector3[] VertexNormals(EditableMesh mesh)
+    {
+        var normals = new Vector3[mesh.VertexCount];
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            var a = mesh.Vertices[mesh.Indices[i]];
+            var b = mesh.Vertices[mesh.Indices[i + 1]];
+            var c = mesh.Vertices[mesh.Indices[i + 2]];
+            var face = Vector3.Cross(b - a, c - a);
+            normals[mesh.Indices[i]] += face;
+            normals[mesh.Indices[i + 1]] += face;
+            normals[mesh.Indices[i + 2]] += face;
+        }
+
+        for (var i = 0; i < normals.Length; i++)
+            normals[i] = normals[i].LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(normals[i]);
+        return normals;
     }
 
     private static void Cap(EditableMesh mesh, int[] loop, bool reverse)

@@ -126,6 +126,21 @@ public sealed class PublicApiCoverageTests
         await Assert.That(cyl).IsNotNull();
         await Assert.That(cyl!.VertexCount).IsGreaterThan(10);
 
+        var alongX = CadSolidTessellator.TryTessellate(new CadEntity
+        {
+            Kind = "cylinder",
+            Center = [0, 0, 0],
+            Radius = 0.25f,
+            Height = 2f,
+            Normal = [1, 0, 0],
+        });
+        await Assert.That(alongX).IsNotNull();
+        var minX = alongX!.Vertices.Min(v => v.X);
+        var maxX = alongX.Vertices.Max(v => v.X);
+        var minY = alongX.Vertices.Min(v => v.Y);
+        var maxY = alongX.Vertices.Max(v => v.Y);
+        await Assert.That(maxX - minX).IsGreaterThan(maxY - minY);
+
         await Assert.That(CadSolidTessellator.TryTessellate(new CadEntity { Kind = "cone" })).IsNull();
         await Assert.That(CadEntityTessellator.TryTessellate(new CadEntity
         {

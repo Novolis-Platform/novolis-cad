@@ -166,7 +166,8 @@ public static class CadGeometryValidator
         return kind is "box" or "cylinder" or "sphere" or "cone" or "wedge" or "mesh"
             or "boolean" or "meshfromsolid" or "wall" or "opening" or "elevator"
             or "weld" or "connect" or "symmetry" or "split"
-            or "extrude" or "revolve" or "hole" or "fillet" or "chamfer";
+            or "extrude" or "revolve" or "hole" or "fillet" or "chamfer"
+            or "sweep" or "loft" or "shell";
     }
 
     private static EditableMesh? MeshOf(CadEntity entity, CadEvaluationCache cache)

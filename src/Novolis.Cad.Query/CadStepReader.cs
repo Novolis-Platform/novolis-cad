@@ -19,7 +19,8 @@ public static class CadStepReader
     public static IReadOnlyList<CadNamedMesh> ReadText(string text, string fallbackName)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var entities = StepFile.Parse(text);
+        var model = StepFile.ParseModel(text);
+        var entities = model.Entities;
         var meshes = new List<CadNamedMesh>();
 
         foreach (var entity in entities.Values)
@@ -57,7 +58,7 @@ public static class CadStepReader
         if (meshes.Count == 0)
             throw new InvalidOperationException(
                 "STEP file has no tessellated or faceted faces. Export a mesh STEP, or convert analytic solids to STL first.");
-        return meshes;
+        return CadStepLengthScale.ToMetres(model, meshes);
     }
 
     private static void TryAddSolid(
@@ -389,28 +390,38 @@ public static class CadStepReader
             weld.Add(loop[0], loop[i], loop[i + 1]);
     }
 
-    private abstract record StepValue;
+    internal abstract record StepValue;
 
-    private sealed record StepRef(int Id) : StepValue;
+    internal sealed record StepRef(int Id) : StepValue;
 
-    private sealed record StepNumber(double Value) : StepValue;
+    internal sealed record StepNumber(double Value) : StepValue;
 
-    private sealed record StepString(string Value) : StepValue;
+    internal sealed record StepString(string Value) : StepValue;
 
-    private sealed record StepEnum(string Value) : StepValue;
+    internal sealed record StepEnum(string Value) : StepValue;
 
-    private sealed record StepList(List<StepValue> Items) : StepValue;
+    internal sealed record StepList(List<StepValue> Items) : StepValue;
 
-    private sealed record StepNull : StepValue;
+    internal sealed record StepNull : StepValue;
 
-    private sealed record StepEntity(int Id, string Type, List<StepValue> Args);
+    internal sealed record StepEntity(int Id, string Type, List<StepValue> Args);
 
-    private sealed class StepFile
+    internal sealed record StepPart(string Type, List<StepValue> Args);
+
+    internal sealed class StepModel
     {
-        public static Dictionary<int, StepEntity> Parse(string text)
+        public Dictionary<int, StepEntity> Entities { get; } = [];
+        public Dictionary<int, List<StepPart>> Complexes { get; } = [];
+    }
+
+    internal sealed class StepFile
+    {
+        public static Dictionary<int, StepEntity> Parse(string text) => ParseModel(text).Entities;
+
+        public static StepModel ParseModel(string text)
         {
             var data = ExtractData(text);
-            var entities = new Dictionary<int, StepEntity>();
+            var model = new StepModel();
             var i = 0;
             while (i < data.Length)
             {
@@ -432,20 +443,48 @@ public static class CadStepReader
                 Skip(data, ref i);
                 if (i < data.Length && data[i] == '(')
                 {
-                    SkipComplex(data, ref i);
+                    model.Complexes[id] = ReadComplex(data, ref i);
                     continue;
                 }
 
                 var type = ReadIdent(data, ref i);
                 Skip(data, ref i);
                 var args = ReadList(data, ref i);
-                entities[id] = new StepEntity(id, type, args);
+                model.Entities[id] = new StepEntity(id, type, args);
                 Skip(data, ref i);
                 if (i < data.Length && data[i] == ';')
                     i++;
             }
 
-            return entities;
+            return model;
+        }
+
+        private static List<StepPart> ReadComplex(string text, ref int i)
+        {
+            var parts = new List<StepPart>();
+            if (i < text.Length && text[i] == '(')
+                i++;
+            while (i < text.Length)
+            {
+                Skip(text, ref i);
+                if (i >= text.Length)
+                    break;
+                if (text[i] == ')')
+                {
+                    i++;
+                    break;
+                }
+
+                var type = ReadIdent(text, ref i);
+                Skip(text, ref i);
+                var args = i < text.Length && text[i] == '(' ? ReadList(text, ref i) : [];
+                parts.Add(new StepPart(type, args));
+            }
+
+            Skip(text, ref i);
+            if (i < text.Length && text[i] == ';')
+                i++;
+            return parts;
         }
 
         private static string ExtractData(string text)
@@ -521,36 +560,6 @@ public static class CadStepReader
 
             i++;
             return new StepNull();
-        }
-
-        private static void SkipComplex(string text, ref int i)
-        {
-            var depth = 0;
-            while (i < text.Length)
-            {
-                if (text[i] == '\'')
-                {
-                    ReadString(text, ref i);
-                    continue;
-                }
-
-                if (text[i] == '(')
-                    depth++;
-                else if (text[i] == ')')
-                {
-                    depth--;
-                    i++;
-                    if (depth <= 0)
-                        break;
-                    continue;
-                }
-
-                i++;
-            }
-
-            Skip(text, ref i);
-            if (i < text.Length && text[i] == ';')
-                i++;
         }
 
         private static void Skip(string text, ref int i)

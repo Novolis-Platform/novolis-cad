@@ -46,7 +46,11 @@ public sealed class CadExchangeTests
             fromStep.ImportStep(step, "box");
             var stepBounds = CadQuery.Bounds(fromStep.Document, "box");
             await Assert.That(stepBounds.Size.X).IsEqualTo(0.04f).Within(2e-4f);
-            await Assert.That(File.ReadAllText(step)).Contains("FACETED_BREP");
+            var stepText = await File.ReadAllTextAsync(step);
+            await Assert.That(stepText).Contains("FACETED_BREP");
+            await Assert.That(stepText).Contains("ISO-10303-21");
+            await Assert.That(stepText).Contains("SI_UNIT($,.METRE.)");
+            await Assert.That(stepText).Contains("GLOBAL_UNIT_ASSIGNED_CONTEXT");
         }
         finally
         {
@@ -74,6 +78,90 @@ public sealed class CadExchangeTests
             imported.ImportStep(step, "box");
             var bounds = CadQuery.Bounds(imported.Document, "box");
             await Assert.That(bounds.Size.X).IsGreaterThan(0.015f);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task StepMillimetreUnitsImportAsMetres()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "cad-exchange-mm-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var step = Path.Combine(dir, "plate-mm.step");
+            await File.WriteAllTextAsync(step, """
+                ISO-10303-21;
+                HEADER;
+                FILE_DESCRIPTION(('millimetre plate'),'2;1');
+                FILE_NAME('plate-mm.step','2026-12-26T00:00:00',('Novolis'),('Novolis'),'test','test','');
+                FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));
+                ENDSEC;
+                DATA;
+                #1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+                #2=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
+                #3=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());
+                #4=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-03),#1,'distance_accuracy_value','confusion accuracy');
+                #5=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#4))GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3))REPRESENTATION_CONTEXT('Context #1','3D'));
+                #10=CARTESIAN_POINT('',(0.,0.,0.));
+                #11=CARTESIAN_POINT('',(40.,0.,0.));
+                #12=CARTESIAN_POINT('',(40.,20.,0.));
+                #13=CARTESIAN_POINT('',(0.,20.,0.));
+                #14=CARTESIAN_POINT('',(0.,0.,30.));
+                #15=CARTESIAN_POINT('',(40.,0.,30.));
+                #16=CARTESIAN_POINT('',(40.,20.,30.));
+                #17=CARTESIAN_POINT('',(0.,20.,30.));
+                #20=POLY_LOOP('',(#10,#12,#11));
+                #21=FACE_OUTER_BOUND('',#20,.T.);
+                #22=FACE('',(#21));
+                #23=POLY_LOOP('',(#10,#13,#12));
+                #24=FACE_OUTER_BOUND('',#23,.T.);
+                #25=FACE('',(#24));
+                #26=POLY_LOOP('',(#14,#15,#16));
+                #27=FACE_OUTER_BOUND('',#26,.T.);
+                #28=FACE('',(#27));
+                #29=POLY_LOOP('',(#14,#16,#17));
+                #30=FACE_OUTER_BOUND('',#29,.T.);
+                #31=FACE('',(#30));
+                #32=POLY_LOOP('',(#10,#11,#15));
+                #33=FACE_OUTER_BOUND('',#32,.T.);
+                #34=FACE('',(#33));
+                #35=POLY_LOOP('',(#10,#15,#14));
+                #36=FACE_OUTER_BOUND('',#35,.T.);
+                #37=FACE('',(#36));
+                #38=POLY_LOOP('',(#11,#12,#16));
+                #39=FACE_OUTER_BOUND('',#38,.T.);
+                #40=FACE('',(#39));
+                #41=POLY_LOOP('',(#11,#16,#15));
+                #42=FACE_OUTER_BOUND('',#41,.T.);
+                #43=FACE('',(#42));
+                #44=POLY_LOOP('',(#12,#13,#17));
+                #45=FACE_OUTER_BOUND('',#44,.T.);
+                #46=FACE('',(#45));
+                #47=POLY_LOOP('',(#12,#17,#16));
+                #48=FACE_OUTER_BOUND('',#47,.T.);
+                #49=FACE('',(#48));
+                #50=POLY_LOOP('',(#13,#10,#14));
+                #51=FACE_OUTER_BOUND('',#50,.T.);
+                #52=FACE('',(#51));
+                #53=POLY_LOOP('',(#13,#14,#17));
+                #54=FACE_OUTER_BOUND('',#53,.T.);
+                #55=FACE('',(#54));
+                #60=CLOSED_SHELL('',(#22,#25,#28,#31,#34,#37,#40,#43,#46,#49,#52,#55));
+                #61=FACETED_BREP('plate',#60);
+                ENDSEC;
+                END-ISO-10303-21;
+                """);
+
+            var session = CadSession.Create("from-mm");
+            session.ImportStep(step, "plate");
+            var bounds = CadQuery.Bounds(session.Document, "plate");
+            await Assert.That(bounds.Size.X).IsEqualTo(0.04f).Within(2e-4f);
+            await Assert.That(bounds.Size.Y).IsEqualTo(0.02f).Within(2e-4f);
+            await Assert.That(bounds.Size.Z).IsEqualTo(0.03f).Within(2e-4f);
         }
         finally
         {

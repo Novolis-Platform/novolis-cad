@@ -210,6 +210,70 @@ public static class CadFeatureAuthoring
         return chamfer;
     }
 
+    public static CadEntity AddSweep(
+        CadDocument document,
+        Guid profileId,
+        Guid pathId,
+        bool cut = false,
+        Guid? targetId = null,
+        string? name = null)
+    {
+        var sweep = new CadEntity
+        {
+            Name = name ?? NextName(document, cut ? "Cut-Sweep" : "Sweep"),
+            Kind = CadFeatureKinds.Sweep,
+            SourceId = profileId,
+            TargetId = pathId,
+            LeftId = targetId,
+            Mode = cut ? "cut" : "boss",
+            LayerId = CadVec.EnsureDefaultLayer(document),
+        };
+        document.Entities.Add(sweep);
+        Touch(document);
+        return sweep;
+    }
+
+    public static CadEntity AddLoft(
+        CadDocument document,
+        IReadOnlyList<Guid> profileIds,
+        bool cut = false,
+        Guid? targetId = null,
+        string? name = null)
+    {
+        var loft = new CadEntity
+        {
+            Name = name ?? NextName(document, cut ? "Cut-Loft" : "Loft"),
+            Kind = CadFeatureKinds.Loft,
+            MemberIds = [.. profileIds],
+            SourceId = profileIds.Count > 0 ? profileIds[0] : null,
+            TargetId = profileIds.Count > 1 ? profileIds[^1] : null,
+            LeftId = targetId,
+            Mode = cut ? "cut" : "boss",
+            LayerId = CadVec.EnsureDefaultLayer(document),
+        };
+        document.Entities.Add(loft);
+        Touch(document);
+        return loft;
+    }
+
+    public static CadEntity AddShell(CadDocument document, Guid targetId, float thickness, string? name = null)
+    {
+        var shell = new CadEntity
+        {
+            Name = name ?? NextName(document, "Shell"),
+            Kind = CadFeatureKinds.Shell,
+            TargetId = targetId,
+            SourceId = targetId,
+            LeftId = targetId,
+            Thickness = thickness,
+            LayerId = CadVec.EnsureDefaultLayer(document),
+        };
+        CopyRootName(document, targetId, shell);
+        document.Entities.Add(shell);
+        Touch(document);
+        return shell;
+    }
+
     public static Guid? ActiveSketchId(CadDocument document)
     {
         if (document.Properties is null)

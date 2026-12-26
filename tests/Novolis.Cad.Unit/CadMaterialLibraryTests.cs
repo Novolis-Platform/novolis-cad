@@ -32,6 +32,17 @@ public sealed class CadMaterialLibraryTests
     }
 
     [Test]
+    public async Task Resolve_IndustrialYellow_IsPaintNotMetal()
+    {
+        var document = new CadDocument();
+        var yellow = CadMaterialLibrary.For(document).Resolve(new CadEntity { Material = "Industrial-yellow" });
+        await Assert.That(yellow.Name).IsEqualTo("Industrial-yellow");
+        await Assert.That(yellow.Metalness).IsLessThan(0.2f);
+        await Assert.That(yellow.Albedo[0]).IsGreaterThan(0.85f);
+        await Assert.That(yellow.Albedo[1]).IsGreaterThan(0.65f);
+    }
+
+    [Test]
     public async Task Resolve_CatalogOverridesPreset()
     {
         var document = new CadDocument();
@@ -90,6 +101,29 @@ public sealed class CadMaterialLibraryTests
             await Assert.That(File.Exists(sidecar)).IsTrue();
             var opened = CadDocumentFile.Open(path);
             await Assert.That(CadMaterialLibrary.For(opened).Names()).Contains("Steel");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Test]
+    public async Task Save_WritesNamedEmptyShapeSidecar()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "novolis-mat-empty-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var path = Path.Combine(root, "part.cadjson");
+        try
+        {
+            var document = new CadDocument { Name = "Untitled", ShapesDocument = "draft.cadshapejson" };
+            CadMaterialLibrary.Bind(document, null);
+            CadDocumentFile.Save(document, path);
+            var sidecar = Path.Combine(root, "part.cadshapejson");
+            await Assert.That(File.Exists(sidecar)).IsTrue();
+            await Assert.That(document.ShapesDocument).IsEqualTo("part.cadshapejson");
+            var opened = CadDocumentFile.Open(path);
+            await Assert.That(opened.ShapesDocument).IsEqualTo("part.cadshapejson");
         }
         finally
         {

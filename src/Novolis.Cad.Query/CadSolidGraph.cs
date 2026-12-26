@@ -45,15 +45,14 @@ internal static class CadSolidGraph
 
             if (!CadKinds.Is(entity, CadEntityKind.Boolean)
                 && !CadFeatureKinds.ConsumesTarget(entity)
-                && CadFeatureKinds.Normalize(entity.Kind) is not (CadFeatureKinds.Extrude or CadFeatureKinds.Revolve))
+                && !IsBossFeature(entity))
             {
                 order.Add(new Node(entity));
                 done.Add(id);
                 continue;
             }
 
-            if (CadFeatureKinds.Normalize(entity.Kind) is CadFeatureKinds.Extrude or CadFeatureKinds.Revolve
-                && !CadFeatureKinds.IsCut(entity))
+            if (IsBossFeature(entity) && !CadFeatureKinds.IsCut(entity))
             {
                 order.Add(new Node(entity));
                 done.Add(id);
@@ -61,10 +60,9 @@ internal static class CadSolidGraph
             }
 
             if (CadFeatureKinds.ConsumesTarget(entity)
-                || (CadFeatureKinds.Normalize(entity.Kind) is CadFeatureKinds.Extrude or CadFeatureKinds.Revolve
-                    && CadFeatureKinds.IsCut(entity)))
+                || (IsBossFeature(entity) && CadFeatureKinds.IsCut(entity)))
             {
-                if ((entity.TargetId ?? entity.LeftId ?? entity.SourceId) is not { } host)
+                if (HostId(entity) is not { } host)
                 {
                     error = $"Incomplete target on {entity.Kind} {id}.";
                     return false;
@@ -114,5 +112,17 @@ internal static class CadSolidGraph
         }
 
         return true;
+    }
+
+    private static bool IsBossFeature(CadEntity entity) =>
+        CadFeatureKinds.Normalize(entity.Kind) is CadFeatureKinds.Extrude or CadFeatureKinds.Revolve
+            or CadFeatureKinds.Sweep or CadFeatureKinds.Loft;
+
+    private static Guid? HostId(CadEntity entity)
+    {
+        var kind = CadFeatureKinds.Normalize(entity.Kind);
+        if (kind is CadFeatureKinds.Sweep or CadFeatureKinds.Loft && CadFeatureKinds.IsCut(entity))
+            return entity.LeftId;
+        return entity.TargetId ?? entity.LeftId ?? entity.SourceId;
     }
 }

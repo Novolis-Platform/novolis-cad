@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 
 namespace Novolis.Cad.Primitives;
 
@@ -318,6 +319,11 @@ public static class CadDoors
             ],
             Leaves = leaves,
             Tags = ["opening", openingType],
+            Properties = new Dictionary<string, JsonElement>
+            {
+                ["clearWidth"] = JsonSerializer.SerializeToElement(HorizontalDistance(a, b)),
+                ["clearHeight"] = JsonSerializer.SerializeToElement(height),
+            },
         };
     }
 

@@ -55,6 +55,69 @@ public sealed class CadSpecTests
     }
 
     [Test]
+    public async Task OpeningClearSizeFallsBackToHeightAndLeaves()
+    {
+        var document = new CadDocument { Name = "hatch" };
+        document.Entities.Add(new CadEntity
+        {
+            Name = "Aft hatch",
+            Kind = "opening",
+            Height = 1.985f,
+            Leaves =
+            [
+                new CadLeaf { Name = "LEFT", Width = 0.6f, Height = 1.985f },
+                new CadLeaf { Name = "RIGHT", Width = 0.6f, Height = 1.985f },
+            ],
+        });
+        var spec = new CadSpecDocument
+        {
+            Name = "hatch",
+            Document = "hatch.cadjson",
+            Openings =
+            [
+                new CadSpecOpening { Id = "Aft hatch", ClearWidthM = 1.2, ClearHeightM = 1.985 },
+            ],
+        };
+
+        var report = CadSpec.Check(spec, document);
+        await Assert.That(report.Ok).IsTrue();
+    }
+
+    [Test]
+    public async Task OrientedCylinderEnvelopeUsesAxis()
+    {
+        var document = new CadDocument { Name = "cyl" };
+        document.Entities.Add(new CadEntity
+        {
+            Name = "lateral",
+            Kind = "cylinder",
+            Center = [0, 0, 0],
+            Radius = 0.07f,
+            Height = 0.16f,
+            Normal = [1, 0, 0],
+        });
+        var spec = new CadSpecDocument
+        {
+            Name = "cyl",
+            Document = "cyl.cadjson",
+            Envelopes =
+            [
+                new CadSpecEnvelope
+                {
+                    Id = "body",
+                    Mode = "match",
+                    Scope = "all",
+                    Min = [-0.08, -0.07, -0.07],
+                    Max = [0.08, 0.07, 0.07],
+                },
+            ],
+        };
+
+        var report = CadSpec.Check(spec, document);
+        await Assert.That(report.Ok).IsTrue();
+    }
+
+    [Test]
     public async Task MeshLeftoverPointsDoNotMoveTheStation()
     {
         var document = new CadDocument { Name = "mesh" };

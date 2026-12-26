@@ -104,17 +104,24 @@ public sealed class CadPhysExporter
             }
             case "cylinder" when entity.Center is not null:
             {
-                var (mesh, _) = CylinderMeshLocal(entity.Radius, entity.Height, 24);
+                var (mesh, localVerts) = CylinderMeshLocal(entity.Radius, entity.Height, 24);
+                var rotation = CadCylinderAxis.RotationFromUnitY(CadCylinderAxis.Of(entity));
+                for (var i = 0; i < mesh.Vertices.Count; i++)
+                    mesh.Vertices[i] = CadVec.From(Vector3.Transform(localVerts[i], rotation));
+
                 mesh.EntityId = entity.Id;
                 mesh.Name = (entity.Name ?? "cylinder") + "-mesh";
                 mesh.Material = entity.Material;
                 phys.Meshes.Add(mesh);
+                var axis = CadCylinderAxis.Of(entity);
+                var center = CadVec.To(entity.Center);
+                var half = axis * (entity.Height * 0.5f);
                 phys.Colliders.Add(new CadCollider
                 {
                     EntityId = entity.Id,
                     Kind = "capsule",
-                    A = CadVec.Xyz(entity.Center[0], entity.Center[1] - entity.Height * 0.5f, entity.Center[2]),
-                    B = CadVec.Xyz(entity.Center[0], entity.Center[1] + entity.Height * 0.5f, entity.Center[2]),
+                    A = CadVec.From(center - half),
+                    B = CadVec.From(center + half),
                     Radius = entity.Radius,
                     Body = BodyOf(document, entity, MathF.PI * entity.Radius * entity.Radius * entity.Height, inertia: null),
                 });

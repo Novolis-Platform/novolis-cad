@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Novolis.Cad.Primitives;
 
 /// <summary>
@@ -45,4 +47,153 @@ public static class CadClassification
                 string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase)
                 && string.Equals(entity.Name, name, StringComparison.OrdinalIgnoreCase))
             .ToArray();
+
+    /// <summary>
+    /// Space isolate contents: tagged members, solids whose center sits in the space volume,
+    /// and ownership descendants. Large hull plates that only graze the volume stay out.
+    /// Untagged bars and hollow rings that only pass through the volume stay out.
+    /// </summary>
+    public static HashSet<Guid> ContentsOfSpace(CadDocument document, CadEntity space)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(space);
+
+        var ids = new HashSet<Guid> { space.Id };
+        AddTaggedMembers(document, space, ids);
+        AddVolumeMembers(document, space, ids);
+        AddOwnedDescendants(document, ids);
+        return ids;
+    }
+
+    static void AddTaggedMembers(CadDocument document, CadEntity space, HashSet<Guid> ids)
+    {
+        foreach (var entity in document.Entities)
+        {
+            if (SpaceMembership(entity).Contains(space.Id))
+                ids.Add(entity.Id);
+        }
+    }
+
+    static void AddVolumeMembers(CadDocument document, CadEntity space, HashSet<Guid> ids)
+    {
+        if (!TryBounds(space, out var min, out var max))
+            return;
+
+        var spaceDiag = (max - min).Length();
+        const float margin = 0.45f;
+        min -= new Vector3(margin);
+        max += new Vector3(margin);
+        foreach (var entity in document.Entities)
+        {
+            if (!CanJoinVolume(entity, ids, spaceDiag, min, max))
+                continue;
+            ids.Add(entity.Id);
+        }
+    }
+
+    static bool CanJoinVolume(
+        CadEntity entity,
+        HashSet<Guid> ids,
+        float spaceDiag,
+        Vector3 min,
+        Vector3 max)
+    {
+        if (ids.Contains(entity.Id))
+            return false;
+        if (string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!TryBounds(entity, out var emin, out var emax))
+            return false;
+        if ((emax - emin).Length() > spaceDiag * 1.35f)
+            return false;
+        if (IsPassingMember(entity, emin, emax))
+            return false;
+        var center = (emin + emax) * 0.5f;
+        return center.X >= min.X && center.X <= max.X
+            && center.Y >= min.Y && center.Y <= max.Y
+            && center.Z >= min.Z && center.Z <= max.Z;
+    }
+
+    static bool IsPassingMember(CadEntity entity, Vector3 min, Vector3 max)
+    {
+        var kind = entity.Kind.ToLowerInvariant();
+        if (kind is not ("box" or "mesh"))
+            return false;
+        var size = max - min;
+        var dims = new[] { size.X, size.Y, size.Z };
+        Array.Sort(dims);
+        if (dims[0] < 0.22f && dims[1] < 0.40f && dims[2] > 0.9f)
+            return true;
+        return kind == "mesh" && dims[0] < 0.28f && MeshFill(entity) is { } fill && fill < 0.28f;
+    }
+
+    static float? MeshFill(CadEntity entity)
+    {
+        if (entity.MeshVertices is not { Count: > 0 } vertices
+            || entity.MeshIndices is not { Count: >= 3 } indices)
+            return null;
+        if (!TryBounds(entity, out var min, out var max))
+            return null;
+        var size = max - min;
+        var aabb = MathF.Max(1e-9f, size.X * size.Y * size.Z);
+        return MathF.Abs(MeshVolume(vertices, indices)) / aabb;
+    }
+
+    static float MeshVolume(List<float[]> vertices, List<int> indices)
+    {
+        double volume = 0;
+        for (var i = 0; i + 2 < indices.Count; i += 3)
+        {
+            var a = Point(vertices, indices[i]);
+            var b = Point(vertices, indices[i + 1]);
+            var c = Point(vertices, indices[i + 2]);
+            volume += Vector3.Dot(a, Vector3.Cross(b, c));
+        }
+
+        return (float)volume / 6f;
+    }
+
+    static Vector3 Point(List<float[]> vertices, int index)
+    {
+        if (index < 0 || index >= vertices.Count || vertices[index] is not { Length: >= 3 } point)
+            return Vector3.Zero;
+        return new Vector3(point[0], point[1], point[2]);
+    }
+
+    static void AddOwnedDescendants(CadDocument document, HashSet<Guid> ids)
+    {
+        var grew = true;
+        while (grew)
+        {
+            grew = false;
+            foreach (var entity in document.Entities)
+            {
+                if (ids.Contains(entity.Id))
+                    continue;
+                if (CadEntityOwnership.ParentOf(entity) is { } parent && ids.Contains(parent))
+                {
+                    ids.Add(entity.Id);
+                    grew = true;
+                }
+            }
+        }
+    }
+
+    private static bool TryBounds(CadEntity entity, out Vector3 min, out Vector3 max)
+    {
+        min = default;
+        max = default;
+        var points = CadVec.EnumerateWorldPoints(entity).ToArray();
+        if (points.Length == 0)
+            return false;
+        min = points[0];
+        max = points[0];
+        foreach (var point in points)
+        {
+            min = Vector3.Min(min, point);
+            max = Vector3.Max(max, point);
+        }
+
+        return true;
+    }
 }

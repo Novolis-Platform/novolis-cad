@@ -51,16 +51,66 @@ public static class CadStepWriter
         sb.AppendLine("DATA;");
 
         var next = 1;
+        next = WriteIsoSetup(sb, next, documentName, out var contextId, out var productShapeId);
         foreach (var part in parts)
-            next = WriteSolid(sb, next, part.Name, part.Mesh);
+        {
+            next = WriteSolid(sb, next, part.Name, part.Mesh, out var brepId);
+            sb.Append('#').Append(next).Append("=SHAPE_REPRESENTATION('").Append(Escape(part.Name))
+                .Append("',(#").Append(brepId).Append("),#").Append(contextId).AppendLine(");");
+            var shapeId = next++;
+            sb.Append('#').Append(next++).Append("=SHAPE_DEFINITION_REPRESENTATION(#")
+                .Append(productShapeId).Append(",#").Append(shapeId).AppendLine(");");
+        }
 
         sb.AppendLine("ENDSEC;");
         sb.AppendLine("END-ISO-10303-21;");
-        _ = documentName;
         return sb.ToString();
     }
 
-    private static int WriteSolid(StringBuilder sb, int next, string name, EditableMesh mesh)
+    private static int WriteIsoSetup(
+        StringBuilder sb,
+        int next,
+        string documentName,
+        out int contextId,
+        out int productShapeId)
+    {
+        var name = Escape(string.IsNullOrWhiteSpace(documentName) ? "Novolis" : documentName);
+        sb.Append('#').Append(next).AppendLine("=APPLICATION_CONTEXT('configuration controlled 3d designs of mechanical parts and assemblies');");
+        var app = next++;
+        sb.Append('#').Append(next++).Append("=APPLICATION_PROTOCOL_DEFINITION('international standard','config_control_design',1994,#")
+            .Append(app).AppendLine(");");
+        sb.Append('#').Append(next).Append("=PRODUCT_CONTEXT('',#").Append(app).AppendLine(",'mechanical');");
+        var productContext = next++;
+        sb.Append('#').Append(next).Append("=PRODUCT('").Append(name).Append("','").Append(name)
+            .Append("','',(#").Append(productContext).AppendLine("));");
+        var product = next++;
+        sb.Append('#').Append(next).Append("=PRODUCT_DEFINITION_FORMATION('','',#").Append(product).AppendLine(");");
+        var formation = next++;
+        sb.Append('#').Append(next).Append("=PRODUCT_DEFINITION_CONTEXT('part definition',#").Append(app).AppendLine(",'design');");
+        var definitionContext = next++;
+        sb.Append('#').Append(next).Append("=PRODUCT_DEFINITION('design','',#").Append(formation)
+            .Append(",#").Append(definitionContext).AppendLine(");");
+        var definition = next++;
+        sb.Append('#').Append(next).Append("=PRODUCT_DEFINITION_SHAPE('','',#").Append(definition).AppendLine(");");
+        productShapeId = next++;
+        sb.Append('#').Append(next).AppendLine("=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT($,.METRE.));");
+        var length = next++;
+        sb.Append('#').Append(next).AppendLine("=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));");
+        var angle = next++;
+        sb.Append('#').Append(next).AppendLine("=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());");
+        var solidAngle = next++;
+        sb.Append('#').Append(next).Append("=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),#")
+            .Append(length).AppendLine(",'distance_accuracy_value','confusion accuracy');");
+        var uncertainty = next++;
+        sb.Append('#').Append(next).Append("=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#")
+            .Append(uncertainty).Append("))GLOBAL_UNIT_ASSIGNED_CONTEXT((#").Append(length).Append(",#")
+            .Append(angle).Append(",#").Append(solidAngle)
+            .AppendLine("))REPRESENTATION_CONTEXT('Context #1','3D Context with metre units'));");
+        contextId = next++;
+        return next;
+    }
+
+    private static int WriteSolid(StringBuilder sb, int next, string name, EditableMesh mesh, out int brepId)
     {
         var weld = new CadMeshWeld();
         for (var i = 0; i + 2 < mesh.Indices.Count; i += 3)
@@ -99,6 +149,7 @@ public static class CadStepWriter
         sb.Append('#').Append(next++).Append("=CLOSED_SHELL('',(");
         sb.Append(string.Join(',', faceIds.Select(id => "#" + id)));
         sb.AppendLine("));");
+        brepId = next;
         sb.Append('#').Append(next++).Append("=FACETED_BREP('").Append(Escape(name)).Append("',#")
             .Append(shell).AppendLine(");");
         return next;

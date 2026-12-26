@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json;
 using Novolis.Cad.Primitives;
 
@@ -119,5 +120,26 @@ public sealed class CadPrimitivesTests
         await Assert.That(loaded!.Shapes![0].Name).IsEqualTo("ProfileA");
         await Assert.That(loaded.Entities[0].Hooks![0].Tag).IsEqualTo("hinge");
         await Assert.That(loaded.Entities[0].Swing!.EndAngle).IsEqualTo(90);
+    }
+
+    [Test]
+    public async Task CylinderAxis_DefaultsToYAndNormalizesStoredAxis()
+    {
+        var upright = new CadEntity { Kind = "cylinder", Center = [0, 0, 0] };
+        await Assert.That(CadCylinderAxis.Of(upright)).IsEqualTo(Vector3.UnitY);
+
+        var alongX = new CadEntity { Kind = "cylinder", Center = [1, 2, 3], Normal = [2, 0, 0] };
+        await Assert.That(CadCylinderAxis.Of(alongX)).IsEqualTo(Vector3.UnitX);
+        var placed = Vector3.Transform(new Vector3(0, 1, 0), CadCylinderAxis.Placement(alongX));
+        await Assert.That(placed.X).IsEqualTo(2f).Within(0.0001f);
+        await Assert.That(placed.Y).IsEqualTo(2f).Within(0.0001f);
+        await Assert.That(placed.Z).IsEqualTo(3f).Within(0.0001f);
+
+        alongX.Radius = 0.07f;
+        alongX.Height = 0.16f;
+        CadCylinderAxis.GetBounds(alongX, out var min, out var max);
+        await Assert.That(max.X - min.X).IsEqualTo(0.16f).Within(0.0001f);
+        await Assert.That(max.Y - min.Y).IsEqualTo(0.14f).Within(0.0001f);
+        await Assert.That(max.Z - min.Z).IsEqualTo(0.14f).Within(0.0001f);
     }
 }

@@ -36,6 +36,7 @@ public sealed class CadSceneBridgeTests
         await AssertOutward(cyl);
         await AssertOutward(sphere);
         await AssertOutward(CadSolidTessellator.Cone(0.5f, 2f, 24));
+        await AssertOutward(CadSolidTessellator.Cone(1.3f, 0.15f, 24, 0.9f));
         await AssertOutward(CadSolidTessellator.Wedge(new Vector3(1f, 0.5f, 1f)));
     }
 

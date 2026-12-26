@@ -17,6 +17,12 @@ public static class CadConsumedOperands
                 continue;
             }
 
+            if (kind is CadFeatureKinds.Sweep or CadFeatureKinds.Loft && CadFeatureKinds.IsCut(entity))
+            {
+                Add(ids, entity.LeftId);
+                continue;
+            }
+
             if (CadFeatureKinds.ConsumesTarget(entity))
                 Add(ids, entity.TargetId ?? entity.LeftId ?? entity.SourceId);
         }

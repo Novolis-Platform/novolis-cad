@@ -104,9 +104,7 @@ internal static class CadSolidBounds
 
         if (kind is "cylinder" or "cone")
         {
-            var hy = entity.Height * 0.5f;
-            min = c - new Vector3(entity.Radius, hy, entity.Radius);
-            max = c + new Vector3(entity.Radius, hy, entity.Radius);
+            CadCylinderAxis.GetBounds(entity, out min, out max);
             return true;
         }
 

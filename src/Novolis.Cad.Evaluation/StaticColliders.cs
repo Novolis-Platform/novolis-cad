@@ -1,3 +1,4 @@
+using System.Numerics;
 using Novolis.Cad.Primitives;
 
 namespace Novolis.Cad.Evaluation;
@@ -26,10 +27,13 @@ public static class StaticColliders
             else
             {
                 var ring = e.Kind == "wall" ? Wall(e) : Cylinder(e);
+                var lift = e.Kind == "wall"
+                    ? new Vector3(0, e.Height, 0)
+                    : CadCylinderAxis.Of(e) * e.Height;
                 foreach (var (x, y, z) in ring)
                 {
                     mesh.Vertices.Add([x, y, z]);
-                    mesh.Vertices.Add([x, y + e.Height, z]);
+                    mesh.Vertices.Add([x + lift.X, y + lift.Y, z + lift.Z]);
                 }
                 for (int i = 0; i < ring.Length; i++)
                 {
@@ -62,13 +66,17 @@ public static class StaticColliders
     // Circumscribed polygon bounds the curved surface conservatively.
     private static (float,float,float)[] Cylinder(CadEntity e)
     {
-        var c = e.Center!;
+        var c = CadVec.To(e.Center);
         if (e.Radius <= 0 || e.Height <= 0) throw new InvalidDataException(e.Name);
         float radius = e.Radius / MathF.Cos(MathF.PI / 128);
+        var axis = CadCylinderAxis.Of(e);
+        CadCylinderAxis.Basis(axis, out var u, out var v);
+        var bottom = c - axis * (e.Height * 0.5f);
         return Enumerable.Range(0, 128).Select(i =>
         {
             var (s, t) = MathF.SinCos(i * MathF.Tau / 128);
-            return (c[0] + radius * t, c[1] - e.Height / 2, c[2] + radius * s);
+            var p = bottom + (u * t + v * s) * radius;
+            return (p.X, p.Y, p.Z);
         }).ToArray();
     }
 }

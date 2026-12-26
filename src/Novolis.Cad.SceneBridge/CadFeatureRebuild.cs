@@ -66,7 +66,26 @@ public static class CadFeatureRebuild
                 if (CadFeatureKinds.IsCut(entity))
                     Add(entity.TargetId ?? entity.LeftId);
             }
-            else if (kind is CadFeatureKinds.Hole or CadFeatureKinds.Fillet or CadFeatureKinds.Chamfer)
+            else if (kind == CadFeatureKinds.Sweep)
+            {
+                Add(entity.SourceId);
+                Add(entity.TargetId);
+                if (CadFeatureKinds.IsCut(entity))
+                    Add(entity.LeftId);
+            }
+            else if (kind == CadFeatureKinds.Loft)
+            {
+                if (entity.MemberIds is { } members)
+                {
+                    foreach (var member in members)
+                        Add(member);
+                }
+                Add(entity.SourceId);
+                Add(entity.TargetId);
+                if (CadFeatureKinds.IsCut(entity))
+                    Add(entity.LeftId);
+            }
+            else if (kind is CadFeatureKinds.Hole or CadFeatureKinds.Fillet or CadFeatureKinds.Chamfer or CadFeatureKinds.Shell)
             {
                 Add(entity.TargetId ?? entity.LeftId ?? entity.SourceId);
             }
@@ -126,6 +145,9 @@ public static class CadFeatureRebuild
             CadFeatureKinds.Hole => Hole(entity, byId, meshes),
             CadFeatureKinds.Fillet => Dress(entity, byId, meshes, fillet: true),
             CadFeatureKinds.Chamfer => Dress(entity, byId, meshes, fillet: false),
+            CadFeatureKinds.Sweep => Sweep(entity, document, byId, meshes),
+            CadFeatureKinds.Loft => Loft(entity, document, byId, meshes),
+            CadFeatureKinds.Shell => Shell(entity, byId, meshes),
             _ => false,
         };
     }
@@ -274,6 +296,140 @@ public static class CadFeatureRebuild
 
         meshes[entity.Id] = CadMeshCsg.Apply(target, solid, MeshBooleanKind.Difference);
         return true;
+    }
+
+    private static bool Sweep(
+        CadEntity entity,
+        CadDocument document,
+        Dictionary<Guid, CadEntity> byId,
+        Dictionary<Guid, EditableMesh> meshes)
+    {
+        if (entity.SourceId is not { } profileId || !byId.TryGetValue(profileId, out var profileEntity))
+            return true;
+        if (!TryProfile(document, profileEntity, out var profile))
+            return true;
+        if (!TryPath(entity, byId, out var path))
+            return true;
+        var tool = CadFeatureTessellator.Sweep(profile, path);
+        if (tool.TriangleCount == 0)
+            return true;
+        meshes[entity.Id] = FinishBossOrCut(entity, tool, meshes, entity.LeftId);
+        return true;
+    }
+
+    private static bool Loft(
+        CadEntity entity,
+        CadDocument document,
+        Dictionary<Guid, CadEntity> byId,
+        Dictionary<Guid, EditableMesh> meshes)
+    {
+        var profiles = new List<IReadOnlyList<Vector3>>();
+        foreach (var id in LoftProfileIds(entity))
+        {
+            if (!byId.TryGetValue(id, out var profileEntity))
+                continue;
+            if (TryProfile(document, profileEntity, out var profile))
+                profiles.Add(profile);
+        }
+
+        if (profiles.Count < 2)
+            return true;
+        var tool = CadFeatureTessellator.Loft(profiles);
+        if (tool.TriangleCount == 0)
+            return true;
+        meshes[entity.Id] = FinishBossOrCut(entity, tool, meshes, entity.LeftId);
+        return true;
+    }
+
+    private static bool Shell(CadEntity entity, Dictionary<Guid, CadEntity> byId, Dictionary<Guid, EditableMesh> meshes)
+    {
+        var targetId = entity.TargetId ?? entity.LeftId ?? entity.SourceId;
+        if (targetId is null || !meshes.TryGetValue(targetId.Value, out var target))
+            return true;
+        var thickness = entity.Thickness > 1e-5f ? entity.Thickness : 0.01f;
+        var inner = CadFeatureTessellator.OffsetInward(target, thickness);
+        try
+        {
+            meshes[entity.Id] = CadMeshCsg.Apply(target, inner, MeshBooleanKind.Difference);
+        }
+        catch
+        {
+            meshes[entity.Id] = inner;
+        }
+
+        _ = byId;
+        return true;
+    }
+
+    private static EditableMesh FinishBossOrCut(
+        CadEntity entity,
+        EditableMesh tool,
+        Dictionary<Guid, EditableMesh> meshes,
+        Guid? cutTarget)
+    {
+        if (!CadFeatureKinds.IsCut(entity) || cutTarget is not { } targetId)
+            return tool;
+        if (!meshes.TryGetValue(targetId, out var target))
+            return tool;
+        return CadMeshCsg.Apply(target, tool, MeshBooleanKind.Difference);
+    }
+
+    private static bool TryProfile(CadDocument document, CadEntity entity, out List<Vector3> profile)
+    {
+        if (CadSketchProfile.TryGetClosedRing(document, entity, out profile))
+            return true;
+        return CadSketchProfile.TryRingFromEntity(entity, out profile);
+    }
+
+    private static IEnumerable<Guid> LoftProfileIds(CadEntity entity)
+    {
+        if (entity.MemberIds is { Count: > 0 })
+            return entity.MemberIds;
+        var ids = new List<Guid>();
+        if (entity.SourceId is { } source)
+            ids.Add(source);
+        if (entity.TargetId is { } target && target != entity.SourceId)
+            ids.Add(target);
+        return ids;
+    }
+
+    private static bool TryPath(
+        CadEntity sweep,
+        Dictionary<Guid, CadEntity> byId,
+        out List<Vector3> path)
+    {
+        path = [];
+        if (sweep.Points is { Count: >= 2 })
+        {
+            foreach (var point in sweep.Points)
+                path.Add(CadVec.To(point));
+            return true;
+        }
+
+        if (sweep.TargetId is not { } pathId || !byId.TryGetValue(pathId, out var pathEntity))
+            return false;
+        if (pathEntity.Points is { Count: >= 2 })
+        {
+            foreach (var point in pathEntity.Points)
+                path.Add(CadVec.To(point));
+            return true;
+        }
+
+        if (pathEntity.FitPoints is { Count: >= 2 })
+        {
+            foreach (var point in pathEntity.FitPoints)
+                path.Add(CadVec.To(point));
+            return true;
+        }
+
+        if (pathEntity.A is { Length: >= 3 } && pathEntity.B is { Length: >= 3 })
+        {
+            path.Add(CadVec.To(pathEntity.A));
+            path.Add(CadVec.To(pathEntity.B));
+            return true;
+        }
+
+        return false;
     }
 
     private static bool Hole(CadEntity entity, Dictionary<Guid, CadEntity> byId, Dictionary<Guid, EditableMesh> meshes)

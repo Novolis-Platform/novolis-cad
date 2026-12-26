@@ -13,6 +13,7 @@ public static class CadMaterialPresets
         new("Aluminium", [0.77f, 0.79f, 0.82f], 0.24f, 0.88f, 2700f, Surface: "Aluminium"),
         new("Copper", [0.72f, 0.45f, 0.28f], 0.26f, 0.95f, 8960f, Surface: "Copper"),
         new("Brass", [0.77f, 0.64f, 0.33f], 0.30f, 0.90f, 8500f, Surface: "Brass"),
+        new("Industrial-yellow", [0.93f, 0.74f, 0.12f], 0.46f, 0.08f, 1200f, Coat: 0.18f, Surface: "Industrial yellow paint"),
         new("Titanium", [0.62f, 0.60f, 0.58f], 0.32f, 0.86f, 4500f, Surface: "Titanium"),
         new("Plastic", [0.18f, 0.46f, 0.78f], 0.42f, 0.04f, 1040f, Coat: 0.12f, Surface: "Molded plastic"),
         new("ABS", [0.22f, 0.24f, 0.26f], 0.38f, 0.02f, 1040f, Surface: "ABS"),

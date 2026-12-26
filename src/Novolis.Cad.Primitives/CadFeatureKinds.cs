@@ -11,6 +11,9 @@ public static class CadFeatureKinds
     public const string Hole = "hole";
     public const string Fillet = "fillet";
     public const string Chamfer = "chamfer";
+    public const string Sweep = "sweep";
+    public const string Loft = "loft";
+    public const string Shell = "shell";
 
     public static bool IsSketch(string? kind) =>
         EqualsKind(kind, Sketch);
@@ -19,22 +22,24 @@ public static class CadFeatureKinds
     {
         var k = Normalize(kind);
         return k is "boolean" or "symmetry" or "split" or "connect"
-            or Extrude or Revolve or Hole or Fillet or Chamfer;
+            or Extrude or Revolve or Hole or Fillet or Chamfer
+            or Sweep or Loft or Shell;
     }
 
     public static bool IsFeatureSolid(string? kind)
     {
         var k = Normalize(kind);
-        return k is Extrude or Revolve or Hole or Fillet or Chamfer or "boolean" or "mesh"
+        return k is Extrude or Revolve or Hole or Fillet or Chamfer or Sweep or Loft or Shell
+            or "boolean" or "mesh"
             or "box" or "cylinder" or "sphere" or "cone" or "wedge" or "symmetry" or "split" or "connect";
     }
 
     public static bool ConsumesTarget(CadEntity entity)
     {
         var k = Normalize(entity.Kind);
-        if (k is Hole or Fillet or Chamfer)
+        if (k is Hole or Fillet or Chamfer or Shell)
             return true;
-        if (k is Extrude or Revolve)
+        if (k is Extrude or Revolve or Sweep or Loft)
             return IsCut(entity);
         return false;
     }

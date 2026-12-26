@@ -437,7 +437,7 @@ public static class CadSpec
     {
         if (expected is null)
             return;
-        if (!TryPropNumber(opening, cadKey, out var got))
+        if (!TryPropNumber(opening, cadKey, out var got) && !TryMeasureClear(opening, cadKey, out got))
         {
             findings.Add($"opening {opening.Name}: missing {cadKey}");
             return;
@@ -460,6 +460,27 @@ public static class CadSpec
         }
 
         return [];
+    }
+
+    static bool TryMeasureClear(CadEntity opening, string cadKey, out double value)
+    {
+        value = 0;
+        if (cadKey == "clearHeight" && opening.Height > 0)
+        {
+            value = opening.Height;
+            return true;
+        }
+
+        if (cadKey != "clearWidth")
+            return false;
+
+        if (opening.Leaves is { Count: > 0 })
+        {
+            value = opening.Leaves.Sum(leaf => leaf.Width);
+            return value > 0;
+        }
+
+        return false;
     }
 
     static bool TryPropNumber(CadEntity entity, string key, out double value)

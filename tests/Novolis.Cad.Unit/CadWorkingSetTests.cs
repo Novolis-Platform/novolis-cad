@@ -188,6 +188,71 @@ public sealed class CadWorkingSetTests
     }
 
     [Test]
+    public async Task Commit_AllowsWorkingSetDeletionsAlreadyFlushedToParent()
+    {
+        var dais = new CadEntity
+        {
+            Id = Guid.NewGuid(),
+            Name = "dais",
+            Kind = "box",
+            Center = CadVec.Xyz(0, 0.1f, 0),
+            HalfExtents = CadVec.Xyz(1f, 0.1f, 1f),
+        };
+        var top = new CadEntity
+        {
+            Id = Guid.NewGuid(),
+            Name = "dais-top",
+            Kind = "box",
+            Center = CadVec.Xyz(0, 0.25f, 0),
+            HalfExtents = CadVec.Xyz(0.7f, 0.05f, 0.7f),
+        };
+        var document = new CadDocument { Name = "pair", Entities = [dais, top] };
+        var isolated = CadWorkFrame.Isolate(document, [dais.Id, top.Id], "dais", local: false);
+        isolated.Entities.RemoveAll(entity => entity.Id == top.Id);
+        document.Entities.RemoveAll(entity => entity.Id == top.Id);
+
+        CadWorkFrame.Commit(document, isolated);
+        await Assert.That(document.Entities.Any(entity => entity.Id == dais.Id)).IsTrue();
+        await Assert.That(document.Entities.Any(entity => entity.Id == top.Id)).IsFalse();
+    }
+
+    [Test]
+    public async Task Isolate_KeepsDocumentRegistry()
+    {
+        var dais = new CadEntity
+        {
+            Id = Guid.NewGuid(),
+            Name = "command-dais",
+            Kind = "cylinder",
+            Center = CadVec.Xyz(0, 0.1f, 0),
+            Radius = 1.2f,
+            Height = 0.1f,
+        };
+        var document = new CadDocument
+        {
+            Name = "assembly",
+            Entities = [dais],
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>(StringComparer.Ordinal)
+            {
+                [CadSemanticRegistry.DocumentPropertyKey] = System.Text.Json.JsonSerializer.SerializeToElement(
+                    new CadSemanticRegistry
+                    {
+                        Assemblies =
+                        [
+                            new CadSemanticAssembly { Id = "root", DisplayName = "Root" },
+                        ],
+                    },
+                    CadJson.Options),
+            },
+        };
+
+        var isolated = CadWorkFrame.Isolate(document, [dais.Id], "dais", local: false);
+        await Assert.That(CadDocumentHierarchy.TryReadRegistry(isolated, out var registry)).IsTrue();
+        await Assert.That(registry.Assemblies.Count).IsEqualTo(1);
+        await Assert.That(isolated.Properties!.ContainsKey(CadWorkFrame.IdsProperty)).IsTrue();
+    }
+
+    [Test]
     public async Task NamedPreview_FitsTheSolid()
     {
         var session = CadSession.Create("pair");

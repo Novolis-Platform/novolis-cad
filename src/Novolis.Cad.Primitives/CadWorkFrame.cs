@@ -68,13 +68,13 @@ public static class CadWorkFrame
             Shapes = document.Shapes?.Select(Clone).ToList(),
             Camera = Clone(document.Camera),
             Entities = selected.Select(Clone).ToList(),
-            Properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
-            {
-                [IdsProperty] = JsonSerializer.SerializeToElement(selected.Select(entity => entity.Id).ToArray(), CadJson.Options),
-                [OriginProperty] = JsonSerializer.SerializeToElement(frameOrigin, CadJson.Options),
-                [ModeProperty] = JsonSerializer.SerializeToElement(local ? LocalMode : DocumentMode, CadJson.Options),
-            },
+            Properties = document.Properties is null
+                ? new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+                : new Dictionary<string, JsonElement>(document.Properties, StringComparer.Ordinal),
         };
+        isolated.Properties[IdsProperty] = JsonSerializer.SerializeToElement(selected.Select(entity => entity.Id).ToArray(), CadJson.Options);
+        isolated.Properties[OriginProperty] = JsonSerializer.SerializeToElement(frameOrigin, CadJson.Options);
+        isolated.Properties[ModeProperty] = JsonSerializer.SerializeToElement(local ? LocalMode : DocumentMode, CadJson.Options);
         if (!string.IsNullOrWhiteSpace(spaceName))
             isolated.Properties[SpaceProperty] = JsonSerializer.SerializeToElement(spaceName, CadJson.Options);
 
@@ -92,8 +92,16 @@ public static class CadWorkFrame
         var mapped = IsLocal(isolated) ? ToDocumentClone(isolated) : isolated;
         var original = ReadIds(mapped);
         var existing = parent.Entities.Select(entity => entity.Id).ToHashSet();
-        if (original.Count == 0 || !original.IsSubsetOf(existing))
+        var live = mapped.Entities.Select(entity => entity.Id).ToHashSet();
+        if (original.Count == 0)
             throw new InvalidOperationException("Working set does not belong to this parent or its source entities have been removed.");
+        foreach (var id in original)
+        {
+            // Save may already have flushed a deletion into the parent. Missing IDs are
+            // allowed only when the working set also dropped them.
+            if (!existing.Contains(id) && live.Contains(id))
+                throw new InvalidOperationException("Working set does not belong to this parent or its source entities have been removed.");
+        }
 
         var edits = new Dictionary<Guid, CadEntity>();
         foreach (var entity in mapped.Entities)
@@ -157,6 +165,64 @@ public static class CadWorkFrame
             && value.ValueKind == JsonValueKind.String)
             return value.GetString();
         return null;
+    }
+
+    /// <summary>
+    /// Add the bearing parents the current working set stands on.
+    /// Stops at spaces, walls, openings, and large floor plates.
+    /// Sibling parts on those supports stay out of the working set.
+    /// </summary>
+    public static int IncludeSupports(CadDocument parent, CadDocument isolated)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(isolated);
+        if (!IsWorkingSet(isolated))
+            throw new InvalidOperationException("Include support applies to an isolated working set.");
+
+        var ids = ReadIds(isolated);
+        if (ids.Count == 0)
+            ids = isolated.Entities.Select(entity => entity.Id).ToHashSet();
+
+        var parentIndex = Index(parent);
+        var setSpan = HorizontalSpan(ids.Select(id => parentIndex.TryGetValue(id, out var entity) ? entity : null));
+        var added = new List<CadEntity>();
+        var grew = true;
+        while (grew)
+        {
+            grew = false;
+            foreach (var id in ids.ToArray())
+            {
+                if (!parentIndex.TryGetValue(id, out var member))
+                    continue;
+                var parentId = member.ParentId ?? RelationshipParent(member);
+                if (parentId is not { } supportId || ids.Contains(supportId))
+                    continue;
+                if (!parentIndex.TryGetValue(supportId, out var support))
+                    continue;
+                if (IsSupportBoundary(support, setSpan))
+                    continue;
+
+                ids.Add(supportId);
+                added.Add(Clone(support));
+                grew = true;
+            }
+        }
+
+        if (added.Count == 0)
+            return 0;
+
+        if (IsLocal(isolated))
+        {
+            var delta = Negate(OriginOf(isolated));
+            foreach (var entity in added)
+                CadDocumentXform.Apply(entity, delta, 0f);
+        }
+
+        isolated.Entities.AddRange(added);
+        isolated.Properties ??= new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        isolated.Properties[IdsProperty] = JsonSerializer.SerializeToElement(ids.ToArray(), CadJson.Options);
+        isolated.ModifiedAt = DateTime.UtcNow.ToString("O");
+        return added.Count;
     }
 
     public static void SetMode(CadDocument document, bool local)
@@ -353,6 +419,61 @@ public static class CadWorkFrame
                 grew = true;
             }
         }
+    }
+
+    private static bool IsSupportBoundary(CadEntity entity, float setSpan)
+    {
+        var kind = entity.Kind.ToLowerInvariant();
+        if (kind is "space" or "wall" or "opening" or "elevator")
+            return true;
+
+        var span = HorizontalSpan(entity);
+        return span >= 4f && span >= MathF.Max(2.5f * setSpan, setSpan + 1f);
+    }
+
+    private static float HorizontalSpan(IEnumerable<CadEntity?> entities)
+    {
+        var span = 0f;
+        foreach (var entity in entities)
+        {
+            if (entity is null)
+                continue;
+            span = MathF.Max(span, HorizontalSpan(entity));
+        }
+
+        return span;
+    }
+
+    private static float HorizontalSpan(CadEntity entity)
+    {
+        if (CadBoxGeometry.TryGetBox(entity, out _, out var half))
+            return 2f * MathF.Max(half.X, half.Z);
+
+        var kind = entity.Kind.ToLowerInvariant();
+        if (kind is "cylinder" or "cone" or "sphere" or "circle" && entity.Radius > 0f)
+            return 2f * entity.Radius;
+
+        if (entity.Points is { Count: > 0 })
+        {
+            var minX = float.PositiveInfinity;
+            var maxX = float.NegativeInfinity;
+            var minZ = float.PositiveInfinity;
+            var maxZ = float.NegativeInfinity;
+            foreach (var point in entity.Points)
+            {
+                if (point is not { Length: >= 3 })
+                    continue;
+                minX = MathF.Min(minX, point[0]);
+                maxX = MathF.Max(maxX, point[0]);
+                minZ = MathF.Min(minZ, point[2]);
+                maxZ = MathF.Max(maxZ, point[2]);
+            }
+
+            if (minX < maxX || minZ < maxZ)
+                return MathF.Max(maxX - minX, maxZ - minZ);
+        }
+
+        return 0f;
     }
 
     private static Guid? RelationshipParent(CadEntity entity)

@@ -13,6 +13,8 @@ public static class EntityBounds
 
         foreach (var entity in document.Entities)
         {
+            if (!entity.Visible)
+                continue;
             foreach (var p in CadVec.EnumerateWorldPoints(entity))
             {
                 min = Vector3.Min(min, p);
