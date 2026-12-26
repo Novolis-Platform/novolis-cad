@@ -235,6 +235,8 @@ public sealed class CadMaintenanceTests
             var cache=new CadFrameCache(temp.FullName,[solid],"one");
             string Key(CadFrameCache c)=>c.Key(view,800,400,300,"overlay");
             string original=Key(cache);
+            await Assert.That(cache.RasterKey(view with{Label="new",Level="1"},800,400,300)).IsEqualTo(cache.RasterKey(view,800,400,300));
+            await Assert.That(Key(new(temp.FullName,[solid],"one",_=>"new texture"))==original).IsFalse();
             var behind=solid with{Center=new Vector3(0,0,-10)};
             await Assert.That(Key(new(temp.FullName,[solid,behind],"one"))).IsEqualTo(original);
             await Assert.That(Key(new(temp.FullName,[solid with{Color=Vector3.Zero}],"one"))==original).IsFalse();

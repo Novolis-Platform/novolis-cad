@@ -27,12 +27,16 @@ public sealed class CadFrameCache
     private readonly string _context;
     private static readonly JsonSerializerOptions Options=new(){IncludeFields=true};
 
-    public CadFrameCache(string root,IEnumerable<CadTourSolid> solids,string context)
+    public CadFrameCache(string root,IEnumerable<CadTourSolid> solids,string context,Func<CadTourSolid,string?>? texture=null)
     {
         _root=Directory.CreateDirectory(root).FullName;
         _context=context+"|"+typeof(CadWalkthrough).Assembly.ManifestModule.ModuleVersionId;
-        _solids=solids.Select(s=>(s,SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(s,Options)))).ToArray();
+        _solids=solids.Select(s=>(s,SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { solid=s, texture=texture?.Invoke(s) },Options)))).ToArray();
     }
+
+    // Labels and counters are composited after retrieving the clean raster.
+    public string RasterKey(CadTourFrame frame,int width,int height,float focal) =>
+        Key(frame with { Label="", Level="" },width,height,focal,"");
 
     public string Key(CadTourFrame frame,int width,int height,float focal,string overlay)
     {
