@@ -4,7 +4,7 @@ namespace Novolis.Cad.Query;
 
 /// <summary>
 /// Typesafe working-set query. Axes combine with AND.
-/// An empty pick is rejected so a ship document cannot be selected by accident.
+/// An empty pick is rejected so a whole document cannot be selected by accident.
 /// </summary>
 public sealed class CadPick
 {

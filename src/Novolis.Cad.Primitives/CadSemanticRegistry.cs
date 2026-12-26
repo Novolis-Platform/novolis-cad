@@ -69,7 +69,7 @@ public sealed class CadSemanticReference
     public Guid? EntityId { get; set; }
 }
 
-/// <summary>One node in the document ownership / space / layer tree.</summary>
+/// <summary>One node in the document ownership tree, or a space, layer, or tag axis entry.</summary>
 public sealed class CadHierarchyNode
 {
     public required string Id { get; init; }

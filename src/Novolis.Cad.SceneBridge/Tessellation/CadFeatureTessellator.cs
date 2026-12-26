@@ -89,7 +89,7 @@ public static class CadFeatureTessellator
     public static EditableMesh Fillet(CadEntity target, EditableMesh source, float radius)
     {
         if (CadFeatureKinds.Normalize(target.Kind) is "box"
-            && CadShipGeometry.TryGetBox(target, out var center, out var he))
+            && CadBoxGeometry.TryGetBox(target, out var center, out var he))
             return FilletBox(center, he, radius);
         return source.Clone();
     }
@@ -97,7 +97,7 @@ public static class CadFeatureTessellator
     public static EditableMesh Chamfer(CadEntity target, EditableMesh source, float distance)
     {
         if (CadFeatureKinds.Normalize(target.Kind) is "box"
-            && CadShipGeometry.TryGetBox(target, out var center, out var he))
+            && CadBoxGeometry.TryGetBox(target, out var center, out var he))
             return ChamferBox(center, he, distance);
         return source.Clone();
     }

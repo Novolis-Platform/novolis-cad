@@ -58,7 +58,7 @@ public sealed class CadPhysExporter
     {
         switch (entity.Kind.ToLowerInvariant())
         {
-            case "box" when CadShipGeometry.TryGetBox(entity, out var boxCenter, out var he):
+            case "box" when CadBoxGeometry.TryGetBox(entity, out var boxCenter, out var he):
             {
                 var (mesh, verts, inds) = BoxMeshLocal(he);
                 mesh.EntityId = entity.Id;

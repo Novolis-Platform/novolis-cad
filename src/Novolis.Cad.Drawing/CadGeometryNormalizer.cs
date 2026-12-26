@@ -33,7 +33,7 @@ public static class CadGeometryNormalizer
             };
         }
 
-        if (kind is "box" or "wedge" && CadShipGeometry.TryGetBox(entity, out var center, out var he))
+        if (kind is "box" or "wedge" && CadBoxGeometry.TryGetBox(entity, out var center, out var he))
         {
             var corners = BoxCorners(center, he);
             var indicesBox = BoxTriangleIndices();

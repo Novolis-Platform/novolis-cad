@@ -12,7 +12,7 @@ public static class CadSolidTessellator
         ArgumentNullException.ThrowIfNull(entity);
         switch (entity.Kind.ToLowerInvariant())
         {
-            case "box" when CadShipGeometry.TryGetBox(entity, out var center, out var he):
+            case "box" when CadBoxGeometry.TryGetBox(entity, out var center, out var he):
             {
                 var mesh = Box(he);
                 mesh.Transform(Matrix4x4.CreateTranslation(center));
@@ -36,7 +36,7 @@ public static class CadSolidTessellator
                 mesh.Transform(Matrix4x4.CreateTranslation(CadVec.To(entity.Center)));
                 return mesh;
             }
-            case "wedge" when CadShipGeometry.TryGetBox(entity, out var wedgeCenter, out var wedgeHe):
+            case "wedge" when CadBoxGeometry.TryGetBox(entity, out var wedgeCenter, out var wedgeHe):
             {
                 var mesh = Wedge(wedgeHe);
                 mesh.Transform(Matrix4x4.CreateTranslation(wedgeCenter));

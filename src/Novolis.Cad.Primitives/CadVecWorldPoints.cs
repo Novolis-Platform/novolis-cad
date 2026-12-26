@@ -95,7 +95,7 @@ internal static class CadVecWorldPoints
 
     private static IEnumerable<Vector3> BoxPoints(CadEntity entity)
     {
-        if (!CadShipGeometry.TryGetBox(entity, out var boxCenter, out var he))
+        if (!CadBoxGeometry.TryGetBox(entity, out var boxCenter, out var he))
             yield break;
         yield return boxCenter + he;
         yield return boxCenter - he;
@@ -240,7 +240,7 @@ internal static class CadVecWorldPoints
             yield break;
         }
 
-        if (CadShipGeometry.TryGetBox(entity, out var center, out var halfExtents))
+        if (CadBoxGeometry.TryGetBox(entity, out var center, out var halfExtents))
         {
             yield return center + halfExtents;
             yield return center - halfExtents;

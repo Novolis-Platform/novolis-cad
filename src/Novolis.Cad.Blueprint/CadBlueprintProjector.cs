@@ -414,7 +414,7 @@ public static class CadBlueprintProjector
 
     private static CadBlueprintShell ToShellFromBox(CadEntity e)
     {
-        if (!CadShipGeometry.TryGetBox(e, out var center, out var he))
+        if (!CadBoxGeometry.TryGetBox(e, out var center, out var he))
         {
             return new CadBlueprintShell
             {

@@ -224,7 +224,7 @@ public static class CadWorkFrame
     public static bool TryPose(CadEntity entity, out float[] pose)
     {
         pose = [0f, 0f, 0f];
-        if (CadShipGeometry.TryGetBox(entity, out var center, out _))
+        if (CadBoxGeometry.TryGetBox(entity, out var center, out _))
         {
             pose = CadVec.From(center);
             return true;

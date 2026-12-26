@@ -62,7 +62,7 @@ public static class CadVec
         "circle" or "arc" => To(entity.Center).Y,
         "spline" when entity.FitPoints is { Count: > 0 } => To(entity.FitPoints[0]).Y,
         "spline" when entity.ControlPoints is { Count: > 0 } => To(entity.ControlPoints[0]).Y,
-        "box" when CadShipGeometry.TryGetBox(entity, out var boxCenter, out _) =>
+        "box" when CadBoxGeometry.TryGetBox(entity, out var boxCenter, out _) =>
             IsLevelBandedBox(entity)
                 ? entity.Level * LevelSpacingMeters
                 : boxCenter.Y,
@@ -86,7 +86,7 @@ public static class CadVec
         {
             if (entity.Level == LevelFromElevation(elevation))
                 return true;
-            if (CadShipGeometry.TryGetBox(entity, out var boxCenter, out _))
+            if (CadBoxGeometry.TryGetBox(entity, out var boxCenter, out _))
                 return MathF.Abs(boxCenter.Y - elevation) <= System.Math.Max(0.001f, tolerance);
             return false;
         }

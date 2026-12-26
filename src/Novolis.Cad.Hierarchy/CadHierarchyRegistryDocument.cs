@@ -4,7 +4,7 @@ namespace Novolis.Cad.Hierarchy;
 
 public sealed partial class CadHierarchyRegistry
 {
-    /// <summary>Builds a registry from document hierarchy, spaces, parents, and layers.</summary>
+    /// <summary>Builds a registry from the document ownership hierarchy.</summary>
     public static CadHierarchyRegistry FromDocument(CadDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);

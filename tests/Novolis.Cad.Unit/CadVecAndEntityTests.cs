@@ -32,10 +32,10 @@ public sealed class CadVecAndEntityTests
         var empty = new CadDocument();
         await Assert.That(CadVec.LooksLikeStackedDocument(empty)).IsFalse();
 
-        var ship = new CadDocument();
+        var stacked = new CadDocument();
         for (var i = 0; i < 8; i++)
-            ship.Entities.Add(new CadEntity { Kind = i % 2 == 0 ? "wall" : "space" });
-        await Assert.That(CadVec.LooksLikeStackedDocument(ship)).IsTrue();
+            stacked.Entities.Add(new CadEntity { Kind = i % 2 == 0 ? "wall" : "space" });
+        await Assert.That(CadVec.LooksLikeStackedDocument(stacked)).IsTrue();
 
         var few = new CadDocument();
         few.Entities.Add(new CadEntity { Kind = "wall" });
@@ -329,7 +329,7 @@ public sealed class CadVecAndEntityTests
     }
 
     [Test]
-    public async Task CadShipGeometry_TryGetBox_AnalyticAndShipEncodings()
+    public async Task CadBoxGeometry_TryGetBox_AnalyticAndPointEncodings()
     {
         var analytic = new CadEntity
         {
@@ -337,22 +337,22 @@ public sealed class CadVecAndEntityTests
             Center = [1, 2, 3],
             HalfExtents = [0.5f, 0.5f, 0.5f],
         };
-        await Assert.That(CadShipGeometry.TryGetBox(analytic, out var c, out var he)).IsTrue();
+        await Assert.That(CadBoxGeometry.TryGetBox(analytic, out var c, out var he)).IsTrue();
         await Assert.That(c).IsEqualTo(new Vector3(1, 2, 3));
         await Assert.That(he).IsEqualTo(new Vector3(0.5f, 0.5f, 0.5f));
 
-        var ship = new CadEntity
+        var encoded = new CadEntity
         {
             Kind = "box",
             Points = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(0, 0, 0)],
             Thickness = 1f,
             Height = 2f,
         };
-        await Assert.That(CadShipGeometry.TryGetBox(ship, out c, out he)).IsTrue();
+        await Assert.That(CadBoxGeometry.TryGetBox(encoded, out c, out he)).IsTrue();
         await Assert.That(he.X).IsGreaterThan(0);
 
         var missing = new CadEntity { Kind = "box" };
-        await Assert.That(CadShipGeometry.TryGetBox(missing, out _, out _)).IsFalse();
+        await Assert.That(CadBoxGeometry.TryGetBox(missing, out _, out _)).IsFalse();
     }
 
     [Test]

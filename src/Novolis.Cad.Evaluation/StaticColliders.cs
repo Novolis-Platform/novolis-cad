@@ -10,7 +10,7 @@ public static class StaticColliders
         var result = new CadPhysDocument { Name = doc.Name, UnitScaleMeters = doc.UnitScaleMeters };
         foreach (var e in doc.Entities)
         {
-            if (e.Kind == "box" && e.RotationY == 0 && CadShipGeometry.TryGetBox(e, out var c, out var h))
+            if (e.Kind == "box" && e.RotationY == 0 && CadBoxGeometry.TryGetBox(e, out var c, out var h))
             {
                 if (h.X <= 0 || h.Y <= 0 || h.Z <= 0) throw new InvalidDataException(e.Name);
                 result.Colliders.Add(new() { Id = e.Id, EntityId = e.Id, Center = CadVec.From(c), HalfExtents = CadVec.From(h) });

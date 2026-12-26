@@ -3,14 +3,14 @@ using System.Text.Json;
 namespace Novolis.Cad.Primitives;
 
 /// <summary>
-/// Builds the document tree from <c>properties.semanticRegistry</c>,
-/// <see cref="CadEntity.ParentId"/>, spaces, and layers.
+/// Builds the ownership tree from <c>properties.semanticRegistry</c> and
+/// <see cref="CadEntity.ParentId"/>. Spaces, layers, and tags are independent
+/// classification axes and are resolved by <see cref="Find(CadDocument, string)"/>, not nested here.
 /// </summary>
 public static class CadDocumentHierarchy
 {
     public const string DocumentId = "document";
     public const string SpacesId = "spaces";
-    public const string LayersId = "layers";
     public const string UnclassifiedId = "unclassified";
 
     public static bool TryReadRegistry(CadDocument document, out CadSemanticRegistry registry)
@@ -47,16 +47,102 @@ public static class CadDocumentHierarchy
             Kind = "document",
         };
 
+        CadHierarchyNode? registryRoot = null;
         if (TryReadRegistry(document, out var registry))
-            root.Children.Add(BuildRegistry(registry, byId, byName, placed));
+        {
+            registryRoot = BuildRegistry(registry, byId, byName, placed);
+            root.Children.Add(registryRoot);
+        }
 
-        root.Children.Add(BuildSpaces(document, placed));
-        root.Children.Add(BuildParentLinks(document, placed));
-        root.Children.Add(BuildLayers(document, placed));
+        var nest = registryRoot is { Kind: "assembly" } ? registryRoot : root;
+        var leftovers = BuildParentLinks(document, placed).Children;
+        if (leftovers.Count > 0 && registryRoot is not null)
+        {
+            var other = new CadHierarchyNode
+            {
+                Id = "other-assemblies",
+                Name = "Other assemblies",
+                Kind = "group",
+            };
+            foreach (var parent in leftovers)
+                other.Children.Add(parent);
+            nest.Children.Add(other);
+        }
+        else
+        {
+            foreach (var parent in leftovers)
+                nest.Children.Add(parent);
+        }
+
+        var leftover = document.Entities
+            .Where(entity => !placed.Contains(entity.Id))
+            .OrderBy(entity => entity.Name ?? entity.Kind, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (leftover.Count > 0)
+        {
+            var unplaced = new CadHierarchyNode
+            {
+                Id = UnclassifiedId,
+                Name = "Unplaced",
+                Kind = "group",
+            };
+            foreach (var entity in leftover)
+            {
+                placed.Add(entity.Id);
+                unplaced.Children.Add(EntityNode(entity));
+            }
+
+            nest.Children.Add(unplaced);
+        }
 
         CollectIds(root);
         root.Children.RemoveAll(child => child.Children.Count == 0 && child.EntityIds.Count == 0);
         return root;
+    }
+
+    /// <summary>Named spaces as a classification axis. Members are not nested under the space.</summary>
+    public static IReadOnlyList<CadHierarchyNode> Spaces(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return BuildSpaces(document, []).Children;
+    }
+
+    /// <summary>Named layers as a classification axis.</summary>
+    public static IReadOnlyList<CadHierarchyNode> Layers(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return document.Layers
+            .OrderBy(layer => layer.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(layer => new CadHierarchyNode
+            {
+                Id = "layer:" + layer.Id.ToString("N"),
+                Name = string.IsNullOrWhiteSpace(layer.Name) ? layer.Id.ToString("N") : layer.Name,
+                Kind = "layer",
+                EntityIds = document.Entities.Where(entity => entity.LayerId == layer.Id).Select(entity => entity.Id).ToList(),
+            })
+            .ToArray();
+    }
+
+    /// <summary>Distinct tags as a classification axis.</summary>
+    public static IReadOnlyList<CadHierarchyNode> Tags(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return document.Entities
+            .SelectMany(entity => entity.Tags ?? [])
+            .Where(tag => !string.IsNullOrWhiteSpace(tag))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(tag => tag, StringComparer.OrdinalIgnoreCase)
+            .Select(tag => new CadHierarchyNode
+            {
+                Id = "tag:" + tag,
+                Name = tag,
+                Kind = "tag",
+                EntityIds = document.Entities
+                    .Where(entity => CadClassification.HasTag(entity, tag))
+                    .Select(entity => entity.Id)
+                    .ToList(),
+            })
+            .ToArray();
     }
 
     public static CadHierarchyNode? Find(CadDocument document, string nameOrId)
@@ -64,7 +150,14 @@ public static class CadDocumentHierarchy
         ArgumentNullException.ThrowIfNull(document);
         if (string.IsNullOrWhiteSpace(nameOrId))
             return null;
-        return Find(Build(document), nameOrId.Trim());
+        var key = nameOrId.Trim();
+        var treeHit = Find(Build(document), key);
+        if (treeHit is not null && treeHit.Kind is not "entity" and not "space")
+            return treeHit;
+        return FindAxis(Spaces(document), key)
+            ?? FindAxis(Layers(document), key)
+            ?? FindAxis(Tags(document), key)
+            ?? treeHit;
     }
 
     public static IReadOnlyList<CadEntity> Members(CadDocument document, string nameOrId)
@@ -227,13 +320,6 @@ public static class CadDocumentHierarchy
             if (!node.EntityIds.Contains(space.Id))
                 node.EntityIds.Insert(0, space.Id);
 
-            foreach (var member in members
-                         .Where(entity => entity.Id != space.Id)
-                         .OrderBy(entity => entity.Name ?? entity.Kind, StringComparer.OrdinalIgnoreCase))
-            {
-                node.Children.Add(EntityNode(member));
-            }
-
             spaces.Children.Add(node);
         }
 
@@ -286,57 +372,6 @@ public static class CadDocumentHierarchy
         return node;
     }
 
-    private static CadHierarchyNode BuildLayers(CadDocument document, HashSet<Guid> placed)
-    {
-        var layers = new CadHierarchyNode
-        {
-            Id = LayersId,
-            Name = "Layers",
-            Kind = "group",
-        };
-
-        var remaining = document.Entities.Where(entity => !placed.Contains(entity.Id)).ToList();
-        foreach (var layer in document.Layers.OrderBy(layer => layer.Name, StringComparer.OrdinalIgnoreCase))
-        {
-            var members = remaining.Where(entity => entity.LayerId == layer.Id).ToList();
-            if (members.Count == 0)
-                continue;
-            var node = new CadHierarchyNode
-            {
-                Id = "layer:" + layer.Id.ToString("N"),
-                Name = string.IsNullOrWhiteSpace(layer.Name) ? layer.Id.ToString("N") : layer.Name,
-                Kind = "layer",
-            };
-            foreach (var entity in members.OrderBy(candidate => candidate.Name ?? candidate.Kind, StringComparer.OrdinalIgnoreCase))
-            {
-                placed.Add(entity.Id);
-                node.Children.Add(EntityNode(entity));
-            }
-
-            layers.Children.Add(node);
-        }
-
-        var leftover = remaining.Where(entity => !placed.Contains(entity.Id)).ToList();
-        if (leftover.Count > 0)
-        {
-            var unclassified = new CadHierarchyNode
-            {
-                Id = UnclassifiedId,
-                Name = "Unclassified",
-                Kind = "group",
-            };
-            foreach (var entity in leftover.OrderBy(candidate => candidate.Name ?? candidate.Kind, StringComparer.OrdinalIgnoreCase))
-            {
-                placed.Add(entity.Id);
-                unclassified.Children.Add(EntityNode(entity));
-            }
-
-            layers.Children.Add(unclassified);
-        }
-
-        return layers;
-    }
-
     private static CadHierarchyNode EntityNode(CadEntity entity) => new()
     {
         Id = entity.Id.ToString("N"),
@@ -359,6 +394,12 @@ public static class CadDocumentHierarchy
             return byPart;
         return null;
     }
+
+    private static CadHierarchyNode? FindAxis(IReadOnlyList<CadHierarchyNode> axis, string nameOrId) =>
+        axis.FirstOrDefault(node =>
+            string.Equals(node.Id, nameOrId, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(node.Name, nameOrId, StringComparison.OrdinalIgnoreCase)
+            || node.Id.EndsWith(nameOrId, StringComparison.OrdinalIgnoreCase));
 
     private static CadHierarchyNode? Find(CadHierarchyNode node, string nameOrId)
     {
@@ -398,6 +439,6 @@ public static class CadDocumentHierarchy
     private static string SpaceLabel(CadEntity space)
     {
         var name = string.IsNullOrWhiteSpace(space.Name) ? "space" : space.Name;
-        return space.Level == 0 ? name : $"{name}  level {space.Level}";
+        return name;
     }
 }

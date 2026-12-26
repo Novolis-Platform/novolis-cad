@@ -324,7 +324,7 @@ public sealed class Workplane
         if ((CadKinds.Is(entity, CadEntityKind.Box) || CadKinds.Is(entity, CadEntityKind.Wedge))
             && entity.Points is { Count: >= 2 } points)
         {
-            // Ship boxes store center and half-extents, not two positions.
+            // Boxes store center and half-extents, not two positions.
             CadVec.Translate(points[0], x, y, z);
             if (!ReferenceEquals(entity.Center, points[0]))
                 CadVec.Translate(entity.Center, x, y, z);

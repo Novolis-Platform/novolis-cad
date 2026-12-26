@@ -25,7 +25,7 @@ internal static class CadSpecMeasure
                 box = box.Include(Lift(CadVec.To(point), lift));
         }
 
-        if (kind is "box" or "wedge" && CadShipGeometry.TryGetBox(entity, out var center, out var half))
+        if (kind is "box" or "wedge" && CadBoxGeometry.TryGetBox(entity, out var center, out var half))
             box = box.Union(Aabb(center, Abs(half)));
         else if (kind is "sphere" && entity.Center is not null)
         {

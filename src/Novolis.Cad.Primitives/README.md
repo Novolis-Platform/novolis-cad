@@ -13,7 +13,7 @@ Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` document
 - Document tree from `properties.semanticRegistry`, `parentId`, spaces, and layers (`CadDocumentHierarchy`)
 - Working-set isolate and commit with local versus document space (`CadWorkFrame`)
 - Workspace and selection enums (`CadWorkspace`, `CadSelectionMode`, …)
-- Vec / elevation / bounds helpers (`CadVec`, `CadShipGeometry`). `Level` is optional stacking; generic documents use layers and world Y.
+- Vec / elevation / bounds helpers (`CadVec`, `CadBoxGeometry`). `Level` is optional stacking; generic documents use layers and world Y.
 - Opening wall-split helper (`OpeningDerivation`)
 - Door assemblies (`CadDoors`, `CadLeaf`, `CadLeafSwing`, `CadLeafPose`): classic door, French door, bottom-hinged ramp, and single or double sliders
 - Elevator travel (`CadElevators`, `CadTravel`): car position as a percent of limited stops
@@ -64,7 +64,7 @@ var workspace = CadWorkspaceMapping.Parse("modeling");
 | `CadWorkspace` | Cad, Modeling, Preview |
 | `CadWorkspaceMapping` | `Parse`, `ToStorage`, `ToDisplay`, `FromViewMode`, `ToViewMode` |
 | `CadVec` | `Xz`, `Xyz`, `Plan`, elevation and level helpers, `EnumerateWorldPoints`, `TranslateEntity` |
-| `CadShipGeometry.TryGetBox` | Extract box center/half-extents from entity |
+| `CadBoxGeometry.TryGetBox` | Extract box center/half-extents from entity |
 | `CadStates` | Discover, clamp, capture, and apply limited document state |
 | `CadInsert` | Create an `insert` placement with a relative unit path |
 | `CadDocumentMerge.Merge` | Copy a unit document in as ordinary entities |

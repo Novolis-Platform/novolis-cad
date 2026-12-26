@@ -23,7 +23,7 @@ public sealed class CadInsertTests
             await Assert.That(document.Entities.Any(CadInsert.Is)).IsFalse();
             var panel = document.Entities.Single(e => e.Name == "stall/panel");
             await Assert.That(panel.Kind).IsEqualTo("box");
-            await Assert.That(CadShipGeometry.TryGetBox(panel, out var center, out var he)).IsTrue();
+            await Assert.That(CadBoxGeometry.TryGetBox(panel, out var center, out var he)).IsTrue();
             await Assert.That(center.X).IsEqualTo(2f);
             await Assert.That(center.Y).IsEqualTo(0.5f);
             await Assert.That(center.Z).IsEqualTo(3f);
@@ -50,7 +50,7 @@ public sealed class CadInsertTests
             var document = CadDocumentFile.Open(parent);
             CadDocumentResolve.Resolve(document, parent);
             var panel = document.Entities.Single(e => e.Name == "stall/panel");
-            await Assert.That(CadShipGeometry.TryGetBox(panel, out var center, out var he)).IsTrue();
+            await Assert.That(CadBoxGeometry.TryGetBox(panel, out var center, out var he)).IsTrue();
             await Assert.That(center.X).IsEqualTo(0f).Within(1e-4f);
             await Assert.That(center.Z).IsEqualTo(-1f).Within(1e-4f);
             await Assert.That(he.X).IsEqualTo(0.25f);
@@ -153,7 +153,7 @@ public sealed class CadInsertTests
             CadDocumentResolve.Resolve(document, parent);
             await Assert.That(document.Entities.Any(CadInsert.Is)).IsFalse();
             var core = document.Entities.Single(e => e.Name == "outer/inner/core");
-            await Assert.That(CadShipGeometry.TryGetBox(core, out var center, out _)).IsTrue();
+            await Assert.That(CadBoxGeometry.TryGetBox(core, out var center, out _)).IsTrue();
             await Assert.That(center.X).IsEqualTo(1f);
             await Assert.That(center.Y).IsEqualTo(2f);
 

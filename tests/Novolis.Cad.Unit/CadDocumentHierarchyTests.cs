@@ -68,12 +68,14 @@ public sealed class CadDocumentHierarchyTests
 
         var tree = CadQuery.Hierarchy(document);
         await Assert.That(tree.Children.Any(child => child.Name == "Ship")).IsTrue();
+        await Assert.That(tree.Children.Any(child => child.Name is "Spaces" or "Layers")).IsFalse();
         var members = CadQuery.Members(document, "captain-chair");
         await Assert.That(members.Count).IsEqualTo(1);
         await Assert.That(members[0].Id).IsEqualTo(chairId);
 
         var space = CadQuery.Members(document, "BRIDGE");
         await Assert.That(space.Any(entity => entity.Id == chairId)).IsTrue();
+        await Assert.That(CadDocumentHierarchy.Spaces(document).Any(node => node.Name == "BRIDGE")).IsTrue();
 
         var registry = CadHierarchyRegistry.FromDocument(document);
         await Assert.That(registry.TryGetAssembly(AssemblyId.Of("SHIP"), out _)).IsTrue();

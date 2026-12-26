@@ -98,7 +98,7 @@ public static class CadDocumentXform
 
     private static void TransformBox(CadEntity entity, Vector3 origin, float yawRadians, bool wedge)
     {
-        if (!CadShipGeometry.TryGetBox(entity, out var center, out var halfExtents))
+        if (!CadBoxGeometry.TryGetBox(entity, out var center, out var halfExtents))
             throw new InvalidOperationException($"Box '{entity.Name ?? entity.Id.ToString("N")}' has no center and half extents.");
 
         var totalYaw = yawRadians + entity.RotationY;

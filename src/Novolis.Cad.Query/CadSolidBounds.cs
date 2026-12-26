@@ -69,7 +69,7 @@ internal static class CadSolidBounds
     {
         min = max = default;
         var kind = entity.Kind.ToLowerInvariant();
-        if (kind is "box" or "wedge" && CadShipGeometry.TryGetBox(entity, out var boxCenter, out var he))
+        if (kind is "box" or "wedge" && CadBoxGeometry.TryGetBox(entity, out var boxCenter, out var he))
         {
             min = boxCenter - he;
             max = boxCenter + he;

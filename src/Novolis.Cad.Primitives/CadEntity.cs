@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -244,7 +244,7 @@ public sealed class CadEntity : IJsonOnDeserialized
                 "circle" => $"{name} — circle r={Radius:0.##}",
                 "rect" => $"{name} — rect",
                 "spline" => $"{name} — spline deg={Degree} cps={ControlPoints?.Count ?? 0}",
-                "box" when CadShipGeometry.TryGetBox(this, out _, out var he) =>
+                "box" when CadBoxGeometry.TryGetBox(this, out _, out var he) =>
                     $"{name} — box {he.X * 2:0.##}×{he.Y * 2:0.##}×{he.Z * 2:0.##}",
                 "wall" => Level == 0
                     ? $"{name} — wall t={Thickness:0.##} h={Height:0.##}"
