@@ -16,4 +16,7 @@ public sealed class CadSceneBridgeOptions
 
     /// <summary>When set, tessellate only entities that match layers, spaces, and tags.</summary>
     public CadClassificationFilter? Classification { get; set; }
+
+    /// <summary>When set, tessellate only remaining roots of this selection.</summary>
+    public IReadOnlyCollection<Guid>? SolidIds { get; set; }
 }

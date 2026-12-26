@@ -42,9 +42,8 @@ public static class DxfCadExporter
         var layers = new Dictionary<Guid, Layer>();
         foreach (var layer in document.Layers)
         {
-            var table = new Layer(string.IsNullOrWhiteSpace(layer.Name) ? "0" : layer.Name);
-            dxf.Layers.Add(table);
-            layers[layer.Id] = table;
+            var name = string.IsNullOrWhiteSpace(layer.Name) ? "0" : layer.Name;
+            layers[layer.Id] = EnsureLayer(dxf, name);
         }
 
         var evaluator = new CadModelEvaluator();

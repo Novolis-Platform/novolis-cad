@@ -24,11 +24,14 @@ public static class CadCycles
       IReadOnlyList<string>? views = null,
       RenderOptions? options = null,
       Action<string>? ready = null,
-      CancellationToken cancellation = default)
+      CancellationToken cancellation = default,
+      IReadOnlyCollection<Guid>? solidIds = null)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(folder);
     ArgumentNullException.ThrowIfNull(document);
-    var resources = CadCyclesResources.Translate(document, CadTourSolids.Remaining(document, solidId, classification));
+    var resources = CadCyclesResources.Translate(
+        document,
+        CadTourSolids.Remaining(document, solidId, classification, solidIds));
     if (resources.Solids.Count == 0)
       throw new InvalidOperationException("Document has no drawable mesh.");
 

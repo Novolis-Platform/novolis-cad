@@ -130,4 +130,48 @@ public sealed class CadExchangeTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Test]
+    public async Task DxfExport_DefaultLayerZero_DoesNotThrow()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "cad-dxf-zero-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var layer = Guid.Parse("a0000000-0000-4000-8000-000000000001");
+            var document = new CadDocument
+            {
+                Name = "starter",
+                Layers = [new CadLayer { Id = layer, Name = "0" }],
+                Entities =
+                [
+                    new CadEntity
+                    {
+                        Kind = "line",
+                        Name = "Baseline",
+                        LayerId = layer,
+                        A = [0, 0, -1],
+                        B = [0, 0, 1],
+                    },
+                    new CadEntity
+                    {
+                        Kind = "box",
+                        Name = "Block",
+                        LayerId = layer,
+                        Center = [0, 0.5f, 0],
+                        HalfExtents = [0.5f, 0.5f, 0.5f],
+                    },
+                ],
+            };
+
+            var dxf = Path.Combine(dir, "starter.dxf");
+            DxfCadExporter.Write(document, dxf);
+            await Assert.That(File.Exists(dxf)).IsTrue();
+            await Assert.That(new FileInfo(dxf).Length).IsGreaterThan(80);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

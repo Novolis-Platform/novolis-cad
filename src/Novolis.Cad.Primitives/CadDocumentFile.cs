@@ -43,9 +43,13 @@ public static class CadDocumentFile
         try
         {
             doc.ModifiedAt = DateTime.UtcNow.ToString("O");
+            var library = CadMaterialLibrary.For(doc);
+            if (library.Dirty && library.Shapes.Shapes.Count > 0)
+                doc.ShapesDocument ??= Path.GetFileName(library.SidecarPath ?? Path.ChangeExtension(path, ".cadshapejson"));
             var bytes = CadAssembly.Serialize(doc,path);
             File.WriteAllBytes(temp, bytes);
             File.Move(temp, path, true);
+            CadMaterialLibrary.SaveSidecar(doc, path);
             Versions.AddOrUpdate(doc, new(path, Convert.ToHexString(SHA256.HashData(bytes))));
         }
         catch

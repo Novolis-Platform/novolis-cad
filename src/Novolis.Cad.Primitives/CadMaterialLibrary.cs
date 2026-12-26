@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 
@@ -11,22 +12,17 @@ public sealed class CadMaterialLibrary
     private readonly Dictionary<Guid, CadCatalogShape> _shapes = [];
     private readonly Dictionary<string, CadCatalogShape> _byName = new(StringComparer.OrdinalIgnoreCase);
 
-    public CadShapesDocument? Shapes { get; }
+    public CadShapesDocument Shapes { get; }
+
+    public string? SidecarPath { get; set; }
+
+    public bool Dirty { get; private set; }
 
     private CadMaterialLibrary(CadShapesDocument? shapes)
     {
-        Shapes = shapes;
-        if (shapes is null)
-            return;
-        foreach (var shape in shapes.Shapes)
-        {
-            _shapes[shape.Id] = shape;
-            if (!string.IsNullOrWhiteSpace(shape.Name))
-                _byName[shape.Name] = shape;
-            var preset = shape.Extensions?.Material?.Preset;
-            if (!string.IsNullOrWhiteSpace(preset))
-                _byName[preset] = shape;
-        }
+        Shapes = shapes ?? new CadShapesDocument();
+        foreach (var shape in Shapes.Shapes)
+            Index(shape);
     }
 
     public static CadMaterialLibrary Bind(CadDocument document, CadShapesDocument? shapes)
@@ -41,7 +37,9 @@ public sealed class CadMaterialLibrary
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(cadPath);
-        return Bind(document, LoadSidecar(document, cadPath));
+        var library = Bind(document, LoadSidecar(document, cadPath));
+        library.SidecarPath = ResolveSidecarPath(document, cadPath);
+        return library;
     }
 
     public static CadMaterialLibrary For(CadDocument document)
@@ -52,21 +50,77 @@ public sealed class CadMaterialLibrary
 
     public static CadShapesDocument? LoadSidecar(CadDocument document, string cadPath)
     {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(cadPath)) ?? ".";
-        var named = document.ShapesDocument;
-        var candidates = new List<string>();
-        if (!string.IsNullOrWhiteSpace(named))
-            candidates.Add(Path.IsPathRooted(named) ? named : Path.Combine(directory, named));
-        var stem = Path.GetFileNameWithoutExtension(cadPath);
-        candidates.Add(Path.Combine(directory, stem + ".cadshapejson"));
-        foreach (var path in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        var path = ExistingSidecarPath(document, cadPath);
+        return path is null
+            ? null
+            : JsonSerializer.Deserialize<CadShapesDocument>(File.ReadAllText(path), CadJson.Options);
+    }
+
+    public static void SaveSidecar(CadDocument document, string cadPath)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cadPath);
+        var library = For(document);
+        if (!library.Dirty)
+            return;
+        if (library.Shapes.Shapes.Count == 0)
+            return;
+
+        var path = library.SidecarPath ?? ResolveSidecarPath(document, cadPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        library.Shapes.BaseDocument ??= Path.GetFileName(cadPath);
+        library.Shapes.ModifiedAt = DateTime.UtcNow.ToString("O");
+        library.Shapes.CreatedAt ??= library.Shapes.ModifiedAt;
+        File.WriteAllText(path, JsonSerializer.Serialize(library.Shapes, CadJson.Options));
+        library.SidecarPath = path;
+        document.ShapesDocument ??= Path.GetFileName(path);
+        library.Dirty = false;
+    }
+
+    public IReadOnlyList<string> Names()
+    {
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var preset in CadMaterialPresets.Names)
+            names.Add(preset);
+        foreach (var shape in Shapes.Shapes)
         {
-            if (!File.Exists(path))
-                continue;
-            return JsonSerializer.Deserialize<CadShapesDocument>(File.ReadAllText(path), CadJson.Options);
+            if (!string.IsNullOrWhiteSpace(shape.Name))
+                names.Add(shape.Name);
+            var preset = shape.Extensions?.Material?.Preset;
+            if (!string.IsNullOrWhiteSpace(preset))
+                names.Add(preset);
         }
 
-        return null;
+        return names.ToArray();
+    }
+
+    public CadCatalogShape Ensure(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (_byName.TryGetValue(name.Trim(), out var existing))
+            return existing;
+
+        var shape = CadMaterialPresets.TryGet(name, out var preset)
+            ? CadMaterialPresets.ToShape(preset)
+            : new CadCatalogShape
+            {
+                Name = name.Trim(),
+                Extensions = new CadShapeExtensions
+                {
+                    Material = new CadMaterialExtension
+                    {
+                        Preset = name.Trim(),
+                        Albedo = [0.64f, 0.72f, 0.75f],
+                        Roughness = 0.48f,
+                        Metalness = 0.05f,
+                        Surface = name.Trim(),
+                    },
+                },
+            };
+        Shapes.Shapes.Add(shape);
+        Index(shape);
+        Dirty = true;
+        return shape;
     }
 
     public CadResolvedMaterial Resolve(CadEntity entity)
@@ -78,34 +132,77 @@ public sealed class CadMaterialLibrary
         if (shape is null && !string.IsNullOrWhiteSpace(entity.Material))
             _byName.TryGetValue(entity.Material, out shape);
 
+        CadMaterialPreset? preset = null;
+        if (shape is null)
+            CadMaterialPresets.TryGet(entity.Material, out preset!);
+        else
+            CadMaterialPresets.TryGet(shape.Extensions?.Material?.Preset ?? shape.Name, out preset!);
+
         var material = shape?.Extensions?.Material;
-        var albedo = AlbedoOf(entity, material, shape);
+        var albedo = AlbedoOf(entity, material, shape, preset);
         var name = material?.Preset
             ?? shape?.Name
+            ?? preset?.Name
             ?? (string.IsNullOrWhiteSpace(entity.Material) ? "unspecified" : entity.Material!);
-        var density = material?.Density ?? 0f;
+        var density = material?.Density ?? preset?.Density ?? 0f;
         if (density <= 0f)
             CadMaterials.TryDensity(name, out density);
         if (density <= 0f)
             CadMaterials.TryDensity(entity.Material, out density);
+        if (TryProperty(entity, "density", out var storedDensity) && storedDensity > 0f)
+            density = storedDensity;
 
         return new CadResolvedMaterial
         {
             Name = name,
             Albedo = albedo,
-            Roughness = material?.Roughness ?? 0.48f,
-            Metalness = material?.Metalness ?? 0.05f,
+            Roughness = PropertyOr(entity, "roughness", material?.Roughness ?? preset?.Roughness ?? 0.48f),
+            Metalness = PropertyOr(entity, "metalness", material?.Metalness ?? preset?.Metalness ?? 0.05f),
             Density = density,
-            Emission = material?.Emission ?? 0f,
-            Coat = material?.Coat ?? 0f,
-            Sheen = material?.Sheen ?? 0f,
-            GrainMm = material?.GrainMm ?? 0f,
-            ReliefMm = material?.ReliefMm ?? 0f,
-            Surface = material?.Surface ?? material?.Preset ?? shape?.Name,
+            Emission = PropertyOr(entity, "emission", material?.Emission ?? preset?.Emission ?? 0f),
+            Coat = PropertyOr(entity, "coat", material?.Coat ?? preset?.Coat ?? 0f),
+            Sheen = PropertyOr(entity, "sheen", material?.Sheen ?? preset?.Sheen ?? 0f),
+            GrainMm = PropertyOr(entity, "grainMm", material?.GrainMm ?? preset?.GrainMm ?? 0f),
+            ReliefMm = PropertyOr(entity, "reliefMm", material?.ReliefMm ?? preset?.ReliefMm ?? 0f),
+            Surface = material?.Surface ?? material?.Preset ?? preset?.Surface ?? shape?.Name,
         };
     }
 
-    private static float[] AlbedoOf(CadEntity entity, CadMaterialExtension? material, CadCatalogShape? shape)
+    public static void ClearFinishOverrides(CadEntity entity)
+    {
+        if (entity.Properties is null)
+            return;
+        foreach (var key in FinishKeys)
+            entity.Properties.Remove(key);
+        if (entity.Properties.Count == 0)
+            entity.Properties = null;
+    }
+
+    public static void SetFinishOverride(CadEntity entity, string key, float value)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        entity.Properties ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        entity.Properties[key] = JsonSerializer.SerializeToElement(value);
+    }
+
+    private static readonly string[] FinishKeys =
+        ["roughness", "metalness", "coat", "sheen", "emission", "grainMm", "reliefMm", "density"];
+
+    private void Index(CadCatalogShape shape)
+    {
+        _shapes[shape.Id] = shape;
+        if (!string.IsNullOrWhiteSpace(shape.Name))
+            _byName[shape.Name] = shape;
+        var preset = shape.Extensions?.Material?.Preset;
+        if (!string.IsNullOrWhiteSpace(preset))
+            _byName[preset] = shape;
+    }
+
+    private static float[] AlbedoOf(
+        CadEntity entity,
+        CadMaterialExtension? material,
+        CadCatalogShape? shape,
+        CadMaterialPreset? preset)
     {
         if (material?.Albedo is { Length: >= 3 } catalog)
             return [catalog[0], catalog[1], catalog[2]];
@@ -113,6 +210,51 @@ public sealed class CadMaterialLibrary
             return [fill[0], fill[1], fill[2]];
         if (entity.Color is { Length: >= 3 } color)
             return [color[0], color[1], color[2]];
+        if (preset?.Albedo is { Length: >= 3 } named)
+            return [named[0], named[1], named[2]];
         return [0.64f, 0.72f, 0.75f];
+    }
+
+    private static float PropertyOr(CadEntity entity, string key, float fallback) =>
+        TryProperty(entity, key, out var value) ? value : fallback;
+
+    private static bool TryProperty(CadEntity entity, string key, out float value)
+    {
+        value = 0f;
+        if (entity.Properties is null || !entity.Properties.TryGetValue(key, out var stored))
+            return false;
+        if (stored.ValueKind == JsonValueKind.Number && stored.TryGetSingle(out value))
+            return true;
+        return stored.ValueKind == JsonValueKind.String
+               && float.TryParse(stored.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+    }
+
+    private static string ResolveSidecarPath(CadDocument document, string cadPath)
+    {
+        var existing = ExistingSidecarPath(document, cadPath);
+        if (existing is not null)
+            return existing;
+        var directory = Path.GetDirectoryName(Path.GetFullPath(cadPath)) ?? ".";
+        var named = document.ShapesDocument;
+        if (!string.IsNullOrWhiteSpace(named))
+            return Path.IsPathRooted(named) ? named : Path.Combine(directory, named);
+        return Path.Combine(directory, Path.GetFileNameWithoutExtension(cadPath) + ".cadshapejson");
+    }
+
+    private static string? ExistingSidecarPath(CadDocument document, string cadPath)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(cadPath)) ?? ".";
+        var named = document.ShapesDocument;
+        var candidates = new List<string>();
+        if (!string.IsNullOrWhiteSpace(named))
+            candidates.Add(Path.IsPathRooted(named) ? named : Path.Combine(directory, named));
+        candidates.Add(Path.Combine(directory, Path.GetFileNameWithoutExtension(cadPath) + ".cadshapejson"));
+        foreach (var path in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (File.Exists(path))
+                return path;
+        }
+
+        return null;
     }
 }

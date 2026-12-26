@@ -13,13 +13,14 @@ public static class CadTourSolids
     public static List<CadTourSolid> Remaining(
         CadDocument document,
         Guid? solidId = null,
-        CadClassificationFilter? classification = null)
+        CadClassificationFilter? classification = null,
+        IReadOnlyCollection<Guid>? solidIds = null)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var includeReferences = CadStlWriter.IncludesNamedMannequin(document, solidId);
+        var includeReferences = CadStlWriter.IncludesNamedMannequin(document, solidId, solidIds);
         var solids = new List<CadTourSolid>();
         foreach (var (id, name, mesh, color) in CadStlWriter.CollectTourParts(
-                     document, solidId, classification, includeReferences))
+                     document, solidId, classification, includeReferences, solidIds))
         {
             if (mesh.TriangleCount == 0 || mesh.VertexCount == 0)
                 continue;

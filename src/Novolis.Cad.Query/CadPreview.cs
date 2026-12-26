@@ -14,11 +14,12 @@ public static class CadPreview
         string path,
         CadView? view = null,
         Guid? solidId = null,
-        CadClassificationFilter? classification = null)
+        CadClassificationFilter? classification = null,
+        IReadOnlyCollection<Guid>? solidIds = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        using var bitmap = Render(document, view, solidId, classification);
+        using var bitmap = Render(document, view, solidId, classification, solidIds);
         SavePng(bitmap, path);
     }
 
@@ -27,13 +28,14 @@ public static class CadPreview
         CadDocument document,
         string path,
         Guid? solidId = null,
-        CadClassificationFilter? classification = null)
+        CadClassificationFilter? classification = null,
+        IReadOnlyCollection<Guid>? solidIds = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         const int tileWidth = 400;
         const int tileHeight = 300;
-        var aim = AimOf(document, solidId, classification);
+        var aim = AimOf(document, solidId, classification, solidIds);
         (string Label, float Orbit, float Elevation)[] views =
         [
             ("front", 180f, 0f),
@@ -54,7 +56,7 @@ public static class CadPreview
                 .Elevation(views[i].Elevation)
                 .AimAt(aim)
                 .Size(tileWidth, tileHeight);
-            using var tile = Render(document, view, solidId, classification);
+            using var tile = Render(document, view, solidId, classification, solidIds);
             var x = (i % 2) * tileWidth;
             var y = (i / 2) * tileHeight;
             canvas.DrawBitmap(tile, x, y, new SKSamplingOptions(SKFilterMode.Linear));
@@ -69,11 +71,12 @@ public static class CadPreview
         string path,
         CadView? view = null,
         Guid? solidId = null,
-        CadClassificationFilter? classification = null)
+        CadClassificationFilter? classification = null,
+        IReadOnlyCollection<Guid>? solidIds = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var frame = BuildFrame(document, view, solidId, classification);
+        var frame = BuildFrame(document, view, solidId, classification, solidIds);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
         var svg = SvgMarkup.Document(doc =>
         {
@@ -114,9 +117,10 @@ public static class CadPreview
         CadDocument document,
         CadView? view,
         Guid? solidId,
-        CadClassificationFilter? classification)
+        CadClassificationFilter? classification,
+        IReadOnlyCollection<Guid>? solidIds)
     {
-        var frame = BuildFrame(document, view, solidId, classification);
+        var frame = BuildFrame(document, view, solidId, classification, solidIds);
         var width = frame.View.PixelWidth;
         var height = frame.View.PixelHeight;
         var pixels = new SKColor[width * height];
@@ -273,8 +277,29 @@ public static class CadPreview
         data.SaveTo(stream);
     }
 
-    private static Vector3 AimOf(CadDocument document, Guid? solidId, CadClassificationFilter? classification)
+    private static Vector3 AimOf(
+        CadDocument document,
+        Guid? solidId,
+        CadClassificationFilter? classification,
+        IReadOnlyCollection<Guid>? solidIds)
     {
+        if (solidIds is { Count: > 0 } || solidId is not null)
+        {
+            var selected = CadStlWriter.Collect(document, solidId, classification, solidIds: solidIds);
+            if (selected.VertexCount > 0)
+            {
+                var min = selected.Vertices[0];
+                var max = selected.Vertices[0];
+                foreach (var vertex in selected.Vertices)
+                {
+                    min = Vector3.Min(min, vertex);
+                    max = Vector3.Max(max, vertex);
+                }
+
+                return (min + max) * 0.5f;
+            }
+        }
+
         if (solidId is { } id)
         {
             var entity = document.Entities.FirstOrDefault(e => e.Id == id);
@@ -308,15 +333,17 @@ public static class CadPreview
         CadDocument document,
         CadView? view,
         Guid? solidId,
-        CadClassificationFilter? classification)
+        CadClassificationFilter? classification,
+        IReadOnlyCollection<Guid>? solidIds)
     {
         view ??= new CadView();
-        var mesh = CadStlWriter.Collect(document, solidId, classification);
+        var mesh = CadStlWriter.Collect(document, solidId, classification, solidIds: solidIds);
         if (mesh.TriangleCount == 0)
             throw new InvalidOperationException("Document has no evaluable mesh for preview.");
         Vector3 boundsMin;
         Vector3 boundsMax;
-        if (classification is { IsEmpty: false } && mesh.VertexCount > 0)
+        if ((classification is { IsEmpty: false } || solidIds is { Count: > 0 } || solidId is not null)
+            && mesh.VertexCount > 0)
         {
             boundsMin = mesh.Vertices[0];
             boundsMax = mesh.Vertices[0];
@@ -360,8 +387,13 @@ public static class CadPreview
         var light = Vector3.Normalize(new Vector3(0.35f, 0.8f, 0.45f));
         var triangles = new List<PreviewTriangle>();
         var edges = new List<PreviewEdge>();
-        foreach (var part in CadStlWriter.CollectParts(document, solidId, classification))
-            AddPart(part.Mesh, part.Color, eye, right, up, forward, tanHalf, aspect, view, light, triangles, edges);
+        var library = CadMaterialLibrary.For(document);
+        foreach (var part in CadStlWriter.CollectTourParts(document, solidId, classification, solidIds: solidIds))
+        {
+            var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
+            var material = entity is null ? null : library.Resolve(entity);
+            AddPart(part.Mesh, part.Color, material, eye, right, up, forward, tanHalf, aspect, view, light, triangles, edges);
+        }
 
         if (triangles.Count == 0)
             throw new InvalidOperationException("Document has no evaluable mesh for preview.");
@@ -373,6 +405,7 @@ public static class CadPreview
     private static void AddPart(
         EditableMesh mesh,
         float[]? color,
+        CadResolvedMaterial? material,
         Vector3 eye,
         Vector3 right,
         Vector3 up,
@@ -414,9 +447,9 @@ public static class CadPreview
                 za,
                 zb,
                 zc,
-                Paint(normals[ia], light, color),
-                Paint(normals[ib], light, color),
-                Paint(normals[ic], light, color),
+                Paint(normals[ia], light, Vector3.Normalize(eye - wa), color, material),
+                Paint(normals[ib], light, Vector3.Normalize(eye - wb), color, material),
+                Paint(normals[ic], light, Vector3.Normalize(eye - wc), color, material),
                 depth));
         }
 
@@ -511,8 +544,19 @@ public static class CadPreview
     private static (int, int, int) Quant(Vector3 point) =>
         ((int)MathF.Round(point.X * 10000f), (int)MathF.Round(point.Y * 10000f), (int)MathF.Round(point.Z * 10000f));
 
-    private static SKColor Paint(Vector3 normal, Vector3 light, float[]? color)
+    private static SKColor Paint(
+        Vector3 normal,
+        Vector3 light,
+        Vector3 view,
+        float[]? color,
+        CadResolvedMaterial? material)
     {
+        if (material is not null)
+        {
+            var shaded = CadMaterialShade.Evaluate(material, normal, light, view);
+            return new SKColor(Channel(shaded[0]), Channel(shaded[1]), Channel(shaded[2]));
+        }
+
         var shade = 0.34f + 0.66f * MathF.Max(0f, Vector3.Dot(normal, light));
         if (color is { Length: >= 3 })
         {

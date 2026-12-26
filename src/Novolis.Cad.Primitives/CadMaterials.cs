@@ -34,6 +34,7 @@ public static class CadMaterials
         ["rubber"] = 1100f,
         ["abs"] = 1040f,
         ["pla"] = 1240f,
+        ["plastic"] = 1040f,
         ["water"] = FreshWaterDensity,
         ["seawater"] = SeaWaterDensity,
         ["air"] = 1.225f,

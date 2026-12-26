@@ -11,11 +11,21 @@ namespace Novolis.Cad.Query;
 /// <summary>ASCII STL export from evaluated CAD meshes.</summary>
 public static class CadStlWriter
 {
-    public static void Write(CadDocument document, string path, Guid? solidId = null, CadClassificationFilter? classification = null)
+    public static void Write(
+        CadDocument document,
+        string path,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null,
+        IReadOnlyCollection<Guid>? solidIds = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var mesh = Collect(document, solidId, classification, includeReferences: IncludesNamedMannequin(document, solidId));
+        var mesh = Collect(
+            document,
+            solidId,
+            classification,
+            includeReferences: IncludesNamedMannequin(document, solidId, solidIds),
+            solidIds);
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
@@ -26,8 +36,9 @@ public static class CadStlWriter
         CadDocument document,
         Guid? solidId = null,
         CadClassificationFilter? classification = null,
-        bool includeReferences = true) =>
-        CollectNamedParts(document, solidId, classification, includeReferences)
+        bool includeReferences = true,
+        IReadOnlyCollection<Guid>? solidIds = null) =>
+        CollectNamedParts(document, solidId, classification, includeReferences, solidIds)
             .Select(part => (part.Mesh, part.Color))
             .ToList();
 
@@ -35,8 +46,9 @@ public static class CadStlWriter
         CadDocument document,
         Guid? solidId = null,
         CadClassificationFilter? classification = null,
-        bool includeReferences = true) =>
-        CollectTourParts(document, solidId, classification, includeReferences)
+        bool includeReferences = true,
+        IReadOnlyCollection<Guid>? solidIds = null) =>
+        CollectTourParts(document, solidId, classification, includeReferences, solidIds)
             .Select(part => (part.Name, part.Mesh, part.Color))
             .ToList();
 
@@ -44,23 +56,17 @@ public static class CadStlWriter
         CadDocument document,
         Guid? solidId = null,
         CadClassificationFilter? classification = null,
-        bool includeReferences = true)
+        bool includeReferences = true,
+        IReadOnlyCollection<Guid>? solidIds = null)
     {
         var evaluator = new CadModelEvaluator();
         var cache = evaluator.Evaluate(document);
         var parts = new List<(Guid Id, string Name, EditableMesh Mesh, float[]? Color)>();
-        if (solidId is { } id)
+        var filter = CadRenderSelection.FilterIds(document, solidId, solidIds);
+        if (filter is not null)
         {
-            var entity = document.Entities.FirstOrDefault(item => item.Id == id);
-            if (cache.CadMeshes.TryGetValue(id, out var solid) && solid.TriangleCount > 0)
-                parts.Add((id, NameOf(entity, parts.Count), solid, ColorOf(document, entity)));
-            else
-            {
-                var tess = entity is null ? null : CadEntityTessellator.TryTessellate(entity);
-                if (tess is { TriangleCount: > 0 })
-                    parts.Add((id, NameOf(entity, parts.Count), tess, ColorOf(document, entity)));
-            }
-
+            foreach (var id in filter)
+                TryAddPart(document, cache, parts, id);
             return parts;
         }
 
@@ -74,18 +80,28 @@ public static class CadStlWriter
             if (classification is { IsEmpty: false }
                 && !CadClassificationQuery.Matches(document, entity, classification))
                 continue;
-            if (cache.CadMeshes.TryGetValue(entity.Id, out var mesh) && mesh.TriangleCount > 0)
-            {
-                parts.Add((entity.Id, NameOf(entity, parts.Count), mesh, ColorOf(document, entity)));
-                continue;
-            }
-
-            var tess = CadEntityTessellator.TryTessellate(entity);
-            if (tess is { TriangleCount: > 0 })
-                parts.Add((entity.Id, NameOf(entity, parts.Count), tess, ColorOf(document, entity)));
+            TryAddPart(document, cache, parts, entity.Id);
         }
 
         return parts;
+    }
+
+    private static void TryAddPart(
+        CadDocument document,
+        CadEvaluationCache cache,
+        List<(Guid Id, string Name, EditableMesh Mesh, float[]? Color)> parts,
+        Guid id)
+    {
+        var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+        if (cache.CadMeshes.TryGetValue(id, out var mesh) && mesh.TriangleCount > 0)
+        {
+            parts.Add((id, NameOf(entity, parts.Count), mesh, ColorOf(document, entity)));
+            return;
+        }
+
+        var tess = entity is null ? null : CadEntityTessellator.TryTessellate(entity);
+        if (tess is { TriangleCount: > 0 })
+            parts.Add((id, NameOf(entity, parts.Count), tess, ColorOf(document, entity)));
     }
 
     private static string NameOf(CadEntity? entity, int index) =>
@@ -105,20 +121,31 @@ public static class CadStlWriter
         CadDocument document,
         Guid? solidId = null,
         CadClassificationFilter? classification = null,
-        bool includeReferences = true)
+        bool includeReferences = true,
+        IReadOnlyCollection<Guid>? solidIds = null)
     {
         EditableMesh? merged = null;
-        foreach (var (mesh, _) in CollectParts(document, solidId, classification, includeReferences))
+        foreach (var (mesh, _) in CollectParts(document, solidId, classification, includeReferences, solidIds))
             merged = merged is null ? mesh.Clone() : Concat(merged, mesh);
         return merged ?? new EditableMesh();
     }
 
-    internal static bool IncludesNamedMannequin(CadDocument document, Guid? solidId)
+    internal static bool IncludesNamedMannequin(
+        CadDocument document,
+        Guid? solidId,
+        IReadOnlyCollection<Guid>? solidIds = null)
     {
-        if (solidId is not { } id)
+        var ids = CadRenderSelection.FilterIds(document, solidId, solidIds);
+        if (ids is null)
             return false;
-        var entity = document.Entities.FirstOrDefault(item => item.Id == id);
-        return entity is not null && CadMannequin.Is(entity);
+        foreach (var id in ids)
+        {
+            var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+            if (entity is not null && CadMannequin.Is(entity))
+                return true;
+        }
+
+        return false;
     }
 
     private static HashSet<Guid> OperandIds(CadDocument document)

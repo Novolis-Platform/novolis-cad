@@ -20,6 +20,10 @@ public static class CadSceneBridge
 
         var rebuilt = CadFeatureRebuild.Evaluate(cad);
         var consumed = CadConsumedOperands.Collect(cad);
+        var library = CadMaterialLibrary.For(cad);
+        HashSet<Guid>? selectedRoots = options.SolidIds is { Count: > 0 }
+            ? [.. CadRenderSelection.RemainingRoots(cad, options.SolidIds)]
+            : null;
 
         foreach (var entity in cad.Entities)
         {
@@ -30,6 +34,10 @@ public static class CadSceneBridge
                 continue;
 
             var kind = entity.Kind.ToLowerInvariant();
+            if (selectedRoots is not null
+                && kind is not "camera" and not "light" and not "material"
+                && !selectedRoots.Contains(entity.Id))
+                continue;
             if (kind is "camera")
             {
                 AddCamera(doc, root.Id, entity);
@@ -44,7 +52,7 @@ public static class CadSceneBridge
 
             if (kind is "material")
             {
-                EnsureMaterial(doc, root.Id, materials, entity.Name ?? entity.Id.ToString(), ColorFromEntity(entity));
+                EnsureMaterial(doc, root.Id, materials, entity.Name ?? entity.Id.ToString(), library.Resolve(entity));
                 continue;
             }
 
@@ -64,14 +72,11 @@ public static class CadSceneBridge
             };
             MeshEditBake.WriteBaked(meshNode, mesh);
 
-            var materialKey = ResolveMaterialKey(entity);
-            if (!string.IsNullOrWhiteSpace(materialKey))
-            {
-                var matId = EnsureMaterial(doc, root.Id, materials, materialKey!, ColorFromMaterialName(materialKey!));
-                meshNode.MaterialId = matId;
-            }
+            var resolved = library.Resolve(entity);
+            var materialKey = string.IsNullOrWhiteSpace(resolved.Name) ? entity.Id.ToString("N") : resolved.Name;
+            meshNode.MaterialId = EnsureMaterial(doc, root.Id, materials, materialKey, resolved);
 
-            ApplyWallSideMaterials(doc, root.Id, materials, entity, meshNode);
+            ApplyWallSideMaterials(doc, root.Id, materials, entity, meshNode, library);
             doc.Nodes.Add(meshNode);
         }
 
@@ -112,30 +117,29 @@ public static class CadSceneBridge
         return doc;
     }
 
-    private static string? ResolveMaterialKey(CadEntity entity)
-    {
-        if (!string.IsNullOrWhiteSpace(entity.Material))
-            return entity.Material;
-        return null;
-    }
-
     private static void ApplyWallSideMaterials(
         SceneDocument doc,
         Guid rootId,
         Dictionary<string, Guid> materials,
         CadEntity entity,
-        MeshNode meshNode)
+        MeshNode meshNode,
+        CadMaterialLibrary library)
     {
         if (!string.Equals(entity.Kind, "wall", StringComparison.OrdinalIgnoreCase) || entity.Sides is null)
             return;
 
-        // Side shapes map to materials; mesh uses Side A when present, else B, else entity.Material.
         var shapeId = entity.Sides.A?.ShapeId ?? entity.Sides.B?.ShapeId;
         if (shapeId is null)
             return;
 
+        var resolved = library.Resolve(new CadEntity
+        {
+            ShapeId = shapeId,
+            Material = entity.Material,
+            Color = entity.Color,
+        });
         var key = shapeId.Value.ToString("N");
-        meshNode.MaterialId = EnsureMaterial(doc, rootId, materials, key, ColorFromMaterialName(key));
+        meshNode.MaterialId = EnsureMaterial(doc, rootId, materials, key, resolved);
     }
 
     private static Guid EnsureMaterial(
@@ -143,41 +147,23 @@ public static class CadSceneBridge
         Guid rootId,
         Dictionary<string, Guid> materials,
         string key,
-        float[] color)
+        CadResolvedMaterial resolved)
     {
         if (materials.TryGetValue(key, out var existing))
             return existing;
 
+        var albedo = CadMaterialShade.Normalize(resolved.Albedo);
         var mat = new MaterialNode
         {
             Name = key,
             ParentId = rootId,
-            Color = color,
+            Color = albedo,
+            Roughness = resolved.Roughness,
+            Metallic = resolved.Metalness,
         };
         doc.Nodes.Add(mat);
         materials[key] = mat.Id;
         return mat.Id;
-    }
-
-    private static float[] ColorFromEntity(CadEntity entity)
-    {
-        if (entity.Color is { Length: >= 3 })
-            return [entity.Color[0], entity.Color[1], entity.Color[2]];
-        return ColorFromMaterialName(entity.Name ?? "Material");
-    }
-
-    private static float[] ColorFromMaterialName(string name)
-    {
-        var hash = name.GetHashCode(StringComparison.OrdinalIgnoreCase);
-        var r = ((hash >> 16) & 0xFF) / 255f;
-        var g = ((hash >> 8) & 0xFF) / 255f;
-        var b = (hash & 0xFF) / 255f;
-        return
-        [
-            0.35f + r * 0.5f,
-            0.35f + g * 0.5f,
-            0.35f + b * 0.5f,
-        ];
     }
 
     private static void AddCamera(SceneDocument doc, Guid rootId, CadEntity entity)
