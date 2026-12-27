@@ -20,3 +20,7 @@ frame number. Use even output dimensions for 4:2:0 video. CadSegments.Join
 requires identical stream settings and whole-second segments except at the
 end. CadSegments.Verify uses ffprobe to decode and check cadence, dimensions
 and frame count. Neither utility supplies a cache policy or a route.
+
+CadStills.Render captures named PNG views in one batch. It uses a private
+readback framebuffer so a 4K output does not require a 4K monitor. Supply
+the directory containing the material textures and unique view names.

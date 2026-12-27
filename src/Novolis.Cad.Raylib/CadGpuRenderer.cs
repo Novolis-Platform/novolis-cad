@@ -19,7 +19,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
 
     readonly GL gl;
     readonly int scale;
-    readonly uint resolve;
+    readonly uint resolve, readback;
     readonly nint library;
     readonly int width, height;
     readonly uint geometry, composite, framebuffer, array, buffer;
@@ -41,7 +41,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         this.height=height;
         lights=sources.Where(l=>l.Watts>0).ToArray();
         Window.SetConfigFlags(WindowStateFlags.Hidden);
-        Window.Init(width,height,"CAD capture");
+        Window.Init(64,64,"CAD capture");
         try
         {
             if (!Window.IsReady()) throw new InvalidOperationException("Raylib context failed");
@@ -61,6 +61,15 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                 gl.Uniform3(gl.GetUniformLocation(composite,$"spanBox[{i}]"),zone.Half);
                 gl.Uniform3(gl.GetUniformLocation(composite,$"bounce[{i}]"),zone.Irradiance);
             }
+            // The window manager may clamp even a hidden window to the desktop size.
+            readback=gl.GenFramebuffer();
+            gl.BindFramebuffer(FramebufferTarget.Framebuffer,readback);
+            var output=gl.GenRenderbuffer();
+            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer,output);
+            gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer,InternalFormat.Rgba8,(uint)width,(uint)height);
+            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer,FramebufferAttachment.ColorAttachment0,RenderbufferTarget.Renderbuffer,output);
+            if(gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer)!=GLEnum.FramebufferComplete)
+                throw new InvalidOperationException("Incomplete capture framebuffer");
             width*=scale;
             height*=scale;
             resolve=gl.GenFramebuffer();
@@ -298,9 +307,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         }
         gl.Uniform1(gl.GetUniformLocation(composite,"count"),j);
         gl.DrawArrays(PrimitiveType.Triangles,0,3);
-        gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer,0);
+        gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer,readback);
         gl.BlitFramebuffer(0,0,width*scale,height*scale,0,0,width,height,ClearBufferMask.ColorBufferBit,BlitFramebufferFilter.Linear);
-        gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer,0);
+        gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer,readback);
         fixed(byte* p=pixels)gl.ReadPixels(0,0,(uint)width,(uint)height,PixelFormat.Rgba,PixelType.UnsignedByte,p);
         Check();
     }

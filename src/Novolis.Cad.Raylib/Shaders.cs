@@ -115,7 +115,7 @@ internal static class Shaders
                 float dd=dot(d,d);
                 vec3 l=normalize(d);
                 float z=dot(-d,axis[i]);
-                if(z<.02 || dd>190.)continue;
+                if(z<.02 || dd>10000.)continue;
                 vec2 uv=.5-.115*vec2(dot(d,side[i]),dot(d,cross(axis[i],side[i])))/z;
                 float edge=max(abs(uv.x-.5),abs(uv.y-.5));
                 if(edge>=.5)continue;
