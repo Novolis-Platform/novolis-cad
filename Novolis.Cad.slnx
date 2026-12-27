@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Novolis.Cad.Raylib/Novolis.Cad.Raylib.csproj" />
     <Project Path="src/Novolis.Cad.Primitives/Novolis.Cad.Primitives.csproj" />
     <Project Path="src/Novolis.Cad.Blueprint/Novolis.Cad.Blueprint.csproj" />
     <Project Path="src/Novolis.Cad.Rendering/Novolis.Cad.Rendering.csproj" />

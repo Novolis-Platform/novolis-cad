@@ -1,0 +1,277 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Novolis.Cad.Query;
+using Novolis.Raylib.Windowing;
+using Silk.NET.OpenGL;
+using SkiaSharp;
+using V = System.Numerics.Vector3;
+
+namespace Novolis.Cad.Raylib;
+
+/// <summary>One hidden Raylib context and persistent triangle batches for a camera sequence.</summary>
+public sealed unsafe class CadGpuRenderer : IDisposable
+{
+    [DllImport("opengl32.dll", CharSet=CharSet.Ansi, ExactSpelling=true)]
+    static extern nint wglGetProcAddress(string name);
+
+    readonly GL gl;
+    readonly nint library;
+    readonly int width, height;
+    readonly uint geometry, composite, framebuffer, array, buffer;
+    readonly uint[] targets = new uint[3];
+    readonly List<(uint texture,int first,uint count)> batches = [];
+    readonly CadAreaLight[] lights;
+    bool disposed;
+
+    /// <summary>Upload geometry and texture bindings once. Dimensions are output pixels.</summary>
+    public CadGpuRenderer(CadCyclesResources scene, IEnumerable<CadAreaLight> sources, string folder, int width, int height)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Requires WGL");
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        this.width=width;
+        this.height=height;
+        lights=sources.Where(l=>l.Watts>0).ToArray();
+        Window.SetConfigFlags(WindowStateFlags.Hidden);
+        Window.Init(width,height,"CAD capture");
+        try
+        {
+            if (!Window.IsReady()) throw new InvalidOperationException("Raylib context failed");
+            library=NativeLibrary.Load("opengl32.dll");
+            gl=GL.GetApi(name=>NativeLibrary.TryGetExport(library,name,out var p)?p:wglGetProcAddress(name));
+            gl.Disable(EnableCap.CullFace);
+            gl.Disable(EnableCap.Blend);
+            gl.Viewport(0,0,(uint)width,(uint)height);
+            geometry=Program(Shaders.Vertex,Shaders.Material);
+            composite=Program(Shaders.Screen,Shaders.Composite);
+            framebuffer=gl.GenFramebuffer();
+            gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
+            var draws=new DrawBufferMode[3];
+            for(int i=0;i<3;i++)
+            {
+                targets[i]=gl.GenTexture();
+                gl.BindTexture(TextureTarget.Texture2D,targets[i]);
+                gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.Rgba16f,(uint)width,(uint)height,0,PixelFormat.Rgba,PixelType.Float,null);
+                gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.Nearest);
+                gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMagFilter,(int)GLEnum.Nearest);
+                gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,FramebufferAttachment.ColorAttachment0+i,TextureTarget.Texture2D,targets[i],0);
+                draws[i]=DrawBufferMode.ColorAttachment0+i;
+            }
+            gl.DrawBuffers(draws);
+            uint depth=gl.GenRenderbuffer();
+            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer,depth);
+            gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer,InternalFormat.DepthComponent24,(uint)width,(uint)height);
+            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer,FramebufferAttachment.DepthAttachment,RenderbufferTarget.Renderbuffer,depth);
+            if(gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer)!=GLEnum.FramebufferComplete)
+                throw new InvalidOperationException("Incomplete framebuffer");
+            array=gl.GenVertexArray();
+            gl.BindVertexArray(array);
+            buffer=gl.GenBuffer();
+            gl.BindBuffer(BufferTargetARB.ArrayBuffer,buffer);
+            Upload(scene,folder);
+            Bake();
+            Check();
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    uint Program(string vertex,string fragment)
+    {
+        var program=gl.CreateProgram();
+        foreach(var (type,source) in new[]{(ShaderType.VertexShader,vertex),(ShaderType.FragmentShader,fragment)})
+        {
+            var shader=gl.CreateShader(type);
+            gl.ShaderSource(shader,source);
+            gl.CompileShader(shader);
+            gl.GetShader(shader,ShaderParameterName.CompileStatus,out int ok);
+            if(ok==0)throw new InvalidDataException(gl.GetShaderInfoLog(shader));
+            gl.AttachShader(program,shader);
+            gl.DeleteShader(shader);
+        }
+        gl.LinkProgram(program);
+        gl.GetProgram(program,ProgramPropertyARB.LinkStatus,out int linked);
+        if(linked==0)throw new InvalidDataException(gl.GetProgramInfoLog(program));
+        return program;
+    }
+
+    uint Texture(string file)
+    {
+        using var image=SKBitmap.Decode(file)??throw new InvalidDataException(file);
+        using var pixels=image.Copy(SKColorType.Rgba8888);
+        var tex=gl.GenTexture();
+        gl.BindTexture(TextureTarget.Texture2D,tex);
+        gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.Rgba8,(uint)image.Width,(uint)image.Height,0,PixelFormat.Rgba,PixelType.UnsignedByte,(void*)pixels.GetPixels());
+        gl.GenerateMipmap(TextureTarget.Texture2D);
+        gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.LinearMipmapLinear);
+        return tex;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    readonly record struct Vertex(V Position,V Normal,V Color,Vector2 UV,Vector4 Surface);
+
+    void Upload(CadCyclesResources scene,string folder)
+    {
+        var verts=new List<Vertex>();
+        var parts=scene.Solids.Select(s=>(s,f:scene.Finish(s)));
+        foreach(var group in parts.GroupBy(x=>x.f.Texture))
+        {
+            int first=verts.Count;
+            uint texture=group.Key==null?0:Texture(Path.Combine(folder,group.Key));
+            foreach(var (s,f) in group)
+            {
+                var surface=new Vector4((float)f.Metallic,(float)f.Roughness,(float)f.Emission,texture==0?0:f.Decal?2:1);
+                for(int i=0;i<s.Indices.Length;i+=3)
+                {
+                    V a=s.Vertices[s.Indices[i]],b=s.Vertices[s.Indices[i+1]],c=s.Vertices[s.Indices[i+2]];
+                    var cross=V.Cross(b-a,c-a);
+                    if(cross.LengthSquared()<1e-18f)continue;
+                    var n=V.Normalize(cross);
+                    for(int j=0;j<3;j++)
+                    {
+                        int k=s.Indices[i+j];
+                        Vector2 uv=f.UV==null?default:new(f.UV[k][0],1-f.UV[k][1]);
+                        verts.Add(new(s.Vertices[k],n,s.Color/255f,uv,surface));
+                    }
+                }
+            }
+            batches.Add((texture,first,(uint)(verts.Count-first)));
+        }
+        gl.BufferData<Vertex>(BufferTargetARB.ArrayBuffer,CollectionsMarshal.AsSpan(verts),BufferUsageARB.StaticDraw);
+        uint index=0;
+        int offset=0;
+        foreach(int size in new[]{3,3,3,2,4})
+        {
+            gl.EnableVertexAttribArray(index);
+            gl.VertexAttribPointer(index++,size,VertexAttribPointerType.Float,false,(uint)sizeof(Vertex),(void*)offset);
+            offset+=size*sizeof(float);
+        }
+    }
+
+    // One depth layer per fixed lamp. Rebuild when the scene pose changes.
+    const int Size=256;
+    uint shadows;
+    static V Side(V axis)=>V.Normalize(V.Cross(MathF.Abs(axis.Y)>.96f?V.UnitZ:V.UnitY,axis));
+    void Bake()
+    {
+        gl.GetInteger(GetPName.MaxArrayTextureLayers,out int limit);
+        if(lights.Length>limit)throw new InvalidOperationException("Shadow array capacity exceeded");
+        shadows=gl.GenTexture();
+        gl.BindTexture(TextureTarget.Texture2DArray,shadows);
+        gl.TexImage3D(TextureTarget.Texture2DArray,0,InternalFormat.DepthComponent24,Size,Size,(uint)System.Math.Max(1,lights.Length),0,PixelFormat.DepthComponent,PixelType.Float,null);
+        gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
+        gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
+        gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureCompareMode,(int)GLEnum.CompareRefToTexture);
+        var pass=gl.GenFramebuffer();
+        gl.BindFramebuffer(FramebufferTarget.Framebuffer,pass);
+        gl.DrawBuffer(DrawBufferMode.None);
+        gl.ReadBuffer(ReadBufferMode.None);
+        gl.Viewport(0,0,Size,Size);
+        gl.Enable(EnableCap.DepthTest);
+        var shader=Program(Shaders.Vertex,"#version 330 core\nvoid main(){}");
+        gl.UseProgram(shader);
+        gl.Uniform2(gl.GetUniformLocation(shader,"lens"),.45f,.45f);
+        for(int i=0;i<lights.Length;i++)
+        {
+            var l=lights[i];
+            var axis=V.Normalize(l.Target-l.Eye);
+            gl.FramebufferTextureLayer(FramebufferTarget.Framebuffer,FramebufferAttachment.DepthAttachment,shadows,0,i);
+            gl.Clear(ClearBufferMask.DepthBufferBit);
+            gl.Uniform3(gl.GetUniformLocation(shader,"eye"),l.Eye);
+            gl.Uniform3(gl.GetUniformLocation(shader,"forwardDir"),axis);
+            gl.Uniform3(gl.GetUniformLocation(shader,"rightDir"),Side(axis));
+            gl.DrawArrays(PrimitiveType.Triangles,0,(uint)batches.Sum(b=>(int)b.count));
+        }
+        gl.DeleteFramebuffer(pass);
+        gl.DeleteProgram(shader);
+        gl.Viewport(0,0,(uint)width,(uint)height);
+        gl.Finish();
+    }
+
+    void Check()
+    {
+        var error=gl.GetError();
+        if(error!=GLEnum.NoError)throw new InvalidOperationException(error.ToString());
+    }
+
+    /// <summary>Width in pixels.</summary>
+    public int Width=>width;
+    /// <summary>Height in pixels.</summary>
+    public int Height=>height;
+
+    /// <summary>Capture one complete frame in bottom-up RGBA order without dropping frames.</summary>
+    public void Draw(CadRenderView view,Span<byte> pixels,bool enhanced=true)
+    {
+        ObjectDisposedException.ThrowIf(disposed,this);
+        if(pixels.Length!=checked(width*height*4))throw new ArgumentException("Expected RGBA buffer",nameof(pixels));
+        var f=V.Normalize(view.Target-view.Eye);
+        var r=V.Normalize(V.Cross(V.UnitY,f));
+        if(!float.IsFinite(r.X)||view.LensMm<=0)throw new ArgumentException("Invalid view",nameof(view));
+        gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
+        gl.Enable(EnableCap.DepthTest);
+        gl.ClearColor(0,0,0,0);
+        gl.Clear(ClearBufferMask.ColorBufferBit|ClearBufferMask.DepthBufferBit);
+        gl.UseProgram(geometry);
+        gl.Uniform3(gl.GetUniformLocation(geometry,"eye"),view.Eye);
+        gl.Uniform3(gl.GetUniformLocation(geometry,"forwardDir"),f);
+        gl.Uniform3(gl.GetUniformLocation(geometry,"rightDir"),r);
+        gl.Uniform2(gl.GetUniformLocation(geometry,"lens"),(float)view.LensMm/18,(float)view.LensMm*width/(18*height));
+        gl.ActiveTexture(TextureUnit.Texture0);
+        foreach(var (texture,first,count) in batches)
+        {
+            gl.BindTexture(TextureTarget.Texture2D,texture);
+            gl.DrawArrays(PrimitiveType.Triangles,first,count);
+        }
+        gl.BindFramebuffer(FramebufferTarget.Framebuffer,0);
+        gl.Disable(EnableCap.DepthTest);
+        gl.UseProgram(composite);
+        for(int i=0;i<3;i++)
+        {
+            gl.ActiveTexture(TextureUnit.Texture0+i);
+            gl.BindTexture(TextureTarget.Texture2D,targets[i]);
+            gl.Uniform1(gl.GetUniformLocation(composite,"layer"+i),i);
+        }
+        gl.Uniform1(gl.GetUniformLocation(composite,"enhanced"),enhanced?1:0);
+        gl.ActiveTexture(TextureUnit.Texture3);
+        gl.BindTexture(TextureTarget.Texture2DArray,shadows);
+        gl.Uniform1(gl.GetUniformLocation(composite,"depths"),3);
+        gl.Uniform3(gl.GetUniformLocation(composite,"forwardDir"),f);
+        gl.Uniform3(gl.GetUniformLocation(composite,"rightDir"),r);
+        gl.Uniform2(gl.GetUniformLocation(composite,"lens"),(float)view.LensMm/18,(float)view.LensMm*width/(18*height));
+        int j=0;
+        float Rank(int i)
+        {
+            var delta=lights[i].Eye-view.Eye;
+            float ahead=System.Math.Clamp(V.Dot(delta,f),0,22);
+            return ((delta-ahead*f).LengthSquared()+ahead*ahead*.06f+1)/MathF.Sqrt((float)lights[i].Watts);
+        }
+        foreach(int id in Enumerable.Range(0,lights.Length).OrderBy(Rank).Take(48))
+        {
+            var light=lights[id];
+            gl.Uniform1(gl.GetUniformLocation(composite,$"layerId[{j}]"),(float)id);
+            gl.Uniform3(gl.GetUniformLocation(composite,$"side[{j}]"),Side(V.Normalize(light.Target-light.Eye)));
+            var color=light.Tint*(float)light.Watts;
+            gl.Uniform3(gl.GetUniformLocation(composite,$"lamp[{j}]"),light.Eye-view.Eye);
+            gl.Uniform3(gl.GetUniformLocation(composite,$"tint[{j}]"),color);
+            gl.Uniform3(gl.GetUniformLocation(composite,$"axis[{j}]"),V.Normalize(light.Target-light.Eye));
+            j++;
+        }
+        gl.Uniform1(gl.GetUniformLocation(composite,"count"),j);
+        gl.DrawArrays(PrimitiveType.Triangles,0,3);
+        fixed(byte* p=pixels)gl.ReadPixels(0,0,(uint)width,(uint)height,PixelFormat.Rgba,PixelType.UnsignedByte,p);
+        Check();
+    }
+
+    /// <summary>Closing the owned context releases all of its GPU objects.</summary>
+    public void Dispose()
+    {
+        if(disposed)return;
+        disposed=true;
+        gl?.Dispose();
+        Window.Close();
+        if(library!=0)NativeLibrary.Free(library);
+    }
+}

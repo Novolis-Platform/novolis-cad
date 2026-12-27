@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>GPU stills and offline camera playback for prepared CAD scenes.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Novolis.Cad.Query/Novolis.Cad.Query.csproj" />
+    <PackageReference Include="Novolis.Raylib.Runtime" />
+    <PackageReference Include="Novolis.Raylib.Native" />
+    <PackageReference Include="Silk.NET.OpenGL" />
+  </ItemGroup>
+</Project>
