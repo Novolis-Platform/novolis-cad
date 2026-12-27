@@ -24,3 +24,7 @@ and frame count. Neither utility supplies a cache policy or a route.
 CadStills.Render captures named PNG views in one batch. It uses a private
 readback framebuffer so a 4K output does not require a 4K monitor. Supply
 the directory containing the material textures and unique view names.
+
+For textured display glass, set CadFinish.Surface to anti-glare-display.
+This attenuates reflected light while retaining the texture's emission.
+Decals and untextured geometry use the regular material response.

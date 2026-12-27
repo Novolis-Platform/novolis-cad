@@ -36,7 +36,8 @@ internal static class Shaders
                 vec4 ink=texture(paint,coord);
                 color=ink.rgb+(1.-ink.a)*c;
             }
-            pos=vec4(p,finish.x);
+            // Negative metalness tags anti-glare displays without a fourth attachment.
+            pos=vec4(p,finish.w>2.5?-1.:finish.x);
             norm=vec4(dot(n,p)>0.?-n:n,finish.y);
             albedo=vec4(color,finish.z);
         }
@@ -87,7 +88,8 @@ internal static class Shaders
             vec4 a=texelFetch(layer0,pixel,0),b=texelFetch(layer1,pixel,0),c=texelFetch(layer2,pixel,0);
             vec3 p=a.xyz,n=b.xyz,v=normalize(-p);
             if(dot(n,n)<.2){frag=vec4(.016,.023,.038,1);return;}
-            float metal=a.w,rough=clamp(b.w,.07,1.);
+            bool display=a.w<0.;
+            float metal=max(a.w,0.),rough=clamp(b.w,.07,1.);
             vec3 base=pow(max(c.rgb,vec3(0)),vec3(2.2));
             if(enhanced==0){frag=vec4(c.rgb*(.56+.23*n.y+.2*max(dot(n,v),0.)),1);return;}
             float ao=0.;
@@ -148,6 +150,8 @@ internal static class Shaders
             // Rough dielectric finishes scatter the environment over a wider lobe.
             ambient*=1.-.83*(1.-metal)*smoothstep(.32,.78,rough);
             vec3 fresnel=mix(vec3(.04),base,metal);
+            // A matte optical coating suppresses incident glare, not emitted artwork.
+            if(display){dif*=.10;fresnel*=.035;}
             vec3 lit=(base*dif*(1.-metal*.74)+(spec+ambient)*fresnel)*occlusion;
             lit+=base*c.a*1.65;
             lit=max(vec3(0),mix(vec3(dot(lit,vec3(.2126,.7152,.0722))),lit,1.19));

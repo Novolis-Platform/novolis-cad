@@ -157,7 +157,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             uint texture=group.Key==null?0:Texture(Path.Combine(folder,group.Key));
             foreach(var (s,f) in group)
             {
-                var surface=new Vector4((float)f.Metallic,(float)f.Roughness,(float)f.Emission,texture==0?0:f.Decal?2:1);
+                var surface=new Vector4((float)f.Metallic,(float)f.Roughness,(float)f.Emission,texture==0?0:f.Decal?2:f.Surface=="anti-glare-display"?3:1);
                 for(int i=0;i<s.Indices.Length;i+=3)
                 {
                     V a=s.Vertices[s.Indices[i]],b=s.Vertices[s.Indices[i+1]],c=s.Vertices[s.Indices[i+2]];
