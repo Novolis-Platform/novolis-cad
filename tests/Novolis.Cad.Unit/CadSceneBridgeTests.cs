@@ -183,4 +183,34 @@ public sealed class CadSceneBridgeTests
         await Assert.That(placed).IsNotNull();
         await Assert.That(placed!.VertexCount).IsEqualTo(96);
     }
+
+    [Test]
+    public async Task MeshCsg_UnionOfHoledPlates_FinishesWithASeatOpening()
+    {
+        var outer = Plate(0.004f, 0.18f);
+        var inner = Plate(0.012f, 0.22f);
+        var started = DateTime.UtcNow;
+        var welded = CadMeshCsg.Apply(outer, inner, MeshBooleanKind.Union);
+        await Assert.That((DateTime.UtcNow - started).TotalSeconds).IsLessThan(5);
+        await Assert.That(welded.TriangleCount).IsGreaterThan(12);
+        await Assert.That(welded.Vertices.Any(v => MathF.Abs(v.X) < 0.05f && MathF.Abs(v.Z) < 0.05f)).IsFalse();
+        await Assert.That(welded.Vertices.Any(v => v.X > 0.4f)).IsTrue();
+    }
+
+    private static EditableMesh Plate(float centerY, float hole)
+    {
+        var plate = CadSolidTessellator.TryTessellate(new CadEntity
+        {
+            Kind = "box",
+            Center = [0, centerY, 0],
+            HalfExtents = [0.5f, 0.004f, 0.5f],
+        })!;
+        var cutter = CadSolidTessellator.TryTessellate(new CadEntity
+        {
+            Kind = "box",
+            Center = [0, centerY, 0],
+            HalfExtents = [hole, 0.02f, hole],
+        })!;
+        return CadMeshCsg.Apply(plate, cutter, MeshBooleanKind.Difference);
+    }
 }

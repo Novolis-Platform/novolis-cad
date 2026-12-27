@@ -1178,8 +1178,12 @@ public static class CadMeshCsg
     private static List<Vector3[]> SplitByPlanes(Vector3[] poly, List<PlanarFace> faces)
     {
         var fragments = new List<Vector3[]> { poly };
+        var polyBounds = PolyBounds(poly);
         foreach (var face in faces)
         {
+            if (!BoundsOverlap(polyBounds, FaceBounds(face)))
+                continue;
+
             var next = new List<Vector3[]>();
             foreach (var fragment in fragments)
             {
@@ -1202,6 +1206,33 @@ public static class CadMeshCsg
 
         return fragments;
     }
+
+    private static (Vector3 Min, Vector3 Max) PolyBounds(Vector3[] poly)
+    {
+        var min = poly[0];
+        var max = poly[0];
+        for (var i = 1; i < poly.Length; i++)
+        {
+            min = Vector3.Min(min, poly[i]);
+            max = Vector3.Max(max, poly[i]);
+        }
+
+        return (min, max);
+    }
+
+    private static (Vector3 Min, Vector3 Max) FaceBounds(PlanarFace face)
+    {
+        if (face.Loop.Length >= 3)
+            return PolyBounds(face.Loop);
+
+        var points = face.Triangles.SelectMany(triangle => triangle).ToArray();
+        return points.Length == 0 ? (Vector3.Zero, Vector3.Zero) : PolyBounds(points);
+    }
+
+    private static bool BoundsOverlap((Vector3 Min, Vector3 Max) a, (Vector3 Min, Vector3 Max) b) =>
+        a.Min.X <= b.Max.X + PlaneEps && a.Max.X + PlaneEps >= b.Min.X
+        && a.Min.Y <= b.Max.Y + PlaneEps && a.Max.Y + PlaneEps >= b.Min.Y
+        && a.Min.Z <= b.Max.Z + PlaneEps && a.Max.Z + PlaneEps >= b.Min.Z;
 
     private static Vector3[] Clip(Vector3[] poly, CutPlane plane, bool keepInside)
     {
