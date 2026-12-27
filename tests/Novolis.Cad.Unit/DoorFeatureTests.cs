@@ -196,4 +196,29 @@ public sealed class DoorFeatureTests
         await Assert.That(json).Contains("\"travel\"");
         await Assert.That(json).Contains("\"percent\"");
     }
+
+    [Test]
+    public async Task Opening_PoseUsesFootprintAndMoveKeepsClearSize()
+    {
+        var door = CadDoors.Classic("ENTRY", new Vector3(0, 0, 0), new Vector3(0.9f, 0, 0));
+        await Assert.That(CadWorkFrame.TryPose(door, out var pose)).IsTrue();
+        await Assert.That(pose[0]).IsEqualTo(0.45f).Within(0.03f);
+        await Assert.That(CadDoors.TryClearSize(door, out var width, out var height)).IsTrue();
+        await Assert.That(width).IsEqualTo(0.9f).Within(1e-4f);
+        await Assert.That(height).IsEqualTo(2.1f).Within(1e-4f);
+
+        CadVec.TranslateEntity(door, 1f, 0.2f, -0.5f);
+        await Assert.That(CadWorkFrame.TryPose(door, out var moved)).IsTrue();
+        await Assert.That(moved[0]).IsEqualTo(pose[0] + 1f).Within(1e-4f);
+        await Assert.That(moved[1]).IsEqualTo(pose[1] + 0.2f).Within(1e-4f);
+        await Assert.That(moved[2]).IsEqualTo(pose[2] - 0.5f).Within(1e-4f);
+        await Assert.That(door.Leaves![0].Hinge[0]).IsEqualTo(1f).Within(1e-4f);
+
+        await Assert.That(CadFeatureAuthoring.TrySetSize(door, "clearwidth", 1.2f)).IsTrue();
+        await Assert.That(CadDoors.TryClearSize(door, out var wider, out _)).IsTrue();
+        await Assert.That(wider).IsEqualTo(1.2f).Within(1e-4f);
+        await Assert.That(CadFeatureAuthoring.TrySetSize(door, "clearheight", 2.0f)).IsTrue();
+        await Assert.That(CadDoors.TryClearSize(door, out _, out var shorter)).IsTrue();
+        await Assert.That(shorter).IsEqualTo(2.0f).Within(1e-4f);
+    }
 }

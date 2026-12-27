@@ -146,6 +146,73 @@ public static class CadDoors
         swing.Degrees = swing.Clamp(swing.MinDegrees + range * (open / 100f));
     }
 
+    public static bool TryClearSize(CadEntity opening, out float width, out float height)
+    {
+        width = 0f;
+        height = opening.Height;
+        if (!opening.Kind.Equals("opening", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (opening.Properties is not null
+            && opening.Properties.TryGetValue("clearWidth", out var stamped)
+            && stamped.ValueKind == JsonValueKind.Number)
+            width = stamped.GetSingle();
+        else if (opening.Leaves is { Count: > 0 })
+            width = opening.Leaves.Sum(leaf => leaf.Width);
+
+        if (opening.Properties is not null
+            && opening.Properties.TryGetValue("clearHeight", out var stampedHeight)
+            && stampedHeight.ValueKind == JsonValueKind.Number)
+            height = stampedHeight.GetSingle();
+
+        return width > 0f || height > 0f;
+    }
+
+    public static bool TrySetClearSize(CadEntity opening, string field, float value)
+    {
+        if (!opening.Kind.Equals("opening", StringComparison.OrdinalIgnoreCase) || value <= 0f)
+            return false;
+
+        var key = field.Trim().ToLowerInvariant();
+        if (key is "clearheight" or "height" or "openingheight")
+        {
+            opening.Height = value;
+            if (opening.Leaves is { Count: > 0 })
+            {
+                foreach (var leaf in opening.Leaves)
+                    leaf.Height = value;
+            }
+
+            StampClear(opening, clearHeight: value);
+            return true;
+        }
+
+        if (key is not ("clearwidth" or "width" or "openingwidth"))
+            return false;
+
+        if (!TryClearSize(opening, out var current, out _) || current <= 1e-6f)
+            return false;
+
+        var scale = value / current;
+        if (opening.Leaves is { Count: > 0 })
+        {
+            foreach (var leaf in opening.Leaves)
+                leaf.Width *= scale;
+        }
+
+        StampClear(opening, clearWidth: value);
+        return true;
+    }
+
+    private static void StampClear(CadEntity opening, float? clearWidth = null, float? clearHeight = null)
+    {
+        opening.Properties ??= new Dictionary<string, JsonElement>();
+        if (clearWidth is { } width)
+            opening.Properties["clearWidth"] = JsonSerializer.SerializeToElement(width);
+        if (clearHeight is { } height)
+            opening.Properties["clearHeight"] = JsonSerializer.SerializeToElement(height);
+    }
+
     public static float OpenPercent(CadLeaf leaf)
     {
         ArgumentNullException.ThrowIfNull(leaf);

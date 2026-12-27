@@ -7,6 +7,7 @@ public static class CadEntityKinds
     {
         CadEntityKind.Box => "box",
         CadEntityKind.Cylinder => "cylinder",
+        CadEntityKind.Tube => "tube",
         CadEntityKind.Sphere => "sphere",
         CadEntityKind.Cone => "cone",
         CadEntityKind.Wedge => "wedge",
@@ -54,7 +55,7 @@ public static class CadEntityKinds
 
     public static bool IsSolid(CadEntity entity) =>
         TryParse(entity.Kind, out var kind)
-        && kind is CadEntityKind.Box or CadEntityKind.Cylinder or CadEntityKind.Sphere
+        && kind is CadEntityKind.Box or CadEntityKind.Cylinder or CadEntityKind.Tube or CadEntityKind.Sphere
             or CadEntityKind.Cone or CadEntityKind.Wedge or CadEntityKind.Boolean or CadEntityKind.Mesh
             or CadEntityKind.Extrude or CadEntityKind.Revolve or CadEntityKind.Hole
             or CadEntityKind.Fillet or CadEntityKind.Chamfer

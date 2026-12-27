@@ -30,6 +30,13 @@ public static class CadSolidTessellator
                 mesh.Transform(CadCylinderAxis.Placement(entity));
                 return mesh;
             }
+            case "tube" when entity.Center is not null:
+            {
+                var inner = entity.RadiusTop > 1e-5f ? entity.RadiusTop : MathF.Max(0f, entity.Radius - MathF.Max(entity.Thickness, 0.01f));
+                var mesh = Tube(entity.Radius, inner, entity.Height, 24);
+                mesh.Transform(CadCylinderAxis.Placement(entity));
+                return mesh;
+            }
             case "cone" when entity.Center is not null:
             {
                 var mesh = Cone(entity.Radius, entity.Height, 24, entity.RadiusTop);
@@ -160,6 +167,60 @@ public static class CadSolidTessellator
             inds.Add(topCenter);
             inds.Add(i1 + 1);
             inds.Add(i0 + 1);
+        }
+
+        return new EditableMesh(verts, inds);
+    }
+
+    public static EditableMesh Tube(float outerRadius, float innerRadius, float height, int slices)
+    {
+        var outer = MathF.Max(outerRadius, 1e-4f);
+        var inner = System.Math.Clamp(innerRadius, 1e-4f, outer - 1e-4f);
+        var verts = new List<Vector3>();
+        var inds = new List<int>();
+        var hy = height * 0.5f;
+        for (var i = 0; i < slices; i++)
+        {
+            var a = i / (float)slices * MathF.PI * 2f;
+            var c = MathF.Cos(a);
+            var s = MathF.Sin(a);
+            verts.Add(new Vector3(c * outer, -hy, s * outer));
+            verts.Add(new Vector3(c * outer, hy, s * outer));
+            verts.Add(new Vector3(c * inner, -hy, s * inner));
+            verts.Add(new Vector3(c * inner, hy, s * inner));
+        }
+
+        for (var i = 0; i < slices; i++)
+        {
+            var i0 = i * 4;
+            var i1 = ((i + 1) % slices) * 4;
+            inds.Add(i0);
+            inds.Add(i0 + 1);
+            inds.Add(i1);
+            inds.Add(i1);
+            inds.Add(i0 + 1);
+            inds.Add(i1 + 1);
+
+            inds.Add(i0 + 2);
+            inds.Add(i1 + 2);
+            inds.Add(i0 + 3);
+            inds.Add(i1 + 2);
+            inds.Add(i1 + 3);
+            inds.Add(i0 + 3);
+
+            inds.Add(i0);
+            inds.Add(i1);
+            inds.Add(i0 + 2);
+            inds.Add(i1);
+            inds.Add(i1 + 2);
+            inds.Add(i0 + 2);
+
+            inds.Add(i0 + 1);
+            inds.Add(i0 + 3);
+            inds.Add(i1 + 1);
+            inds.Add(i1 + 1);
+            inds.Add(i0 + 3);
+            inds.Add(i1 + 3);
         }
 
         return new EditableMesh(verts, inds);

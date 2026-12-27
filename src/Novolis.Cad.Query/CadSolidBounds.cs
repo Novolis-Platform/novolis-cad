@@ -102,7 +102,7 @@ internal static class CadSolidBounds
             return true;
         }
 
-        if (kind is "cylinder" or "cone")
+        if (kind is "cylinder" or "tube" or "cone")
         {
             CadCylinderAxis.GetBounds(entity, out min, out max);
             return true;

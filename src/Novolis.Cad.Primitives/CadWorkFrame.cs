@@ -314,6 +314,29 @@ public static class CadWorkFrame
             return true;
         }
 
+        if (entity.Footprint is { Count: > 0 })
+        {
+            var sx = 0f;
+            var sy = 0f;
+            var sz = 0f;
+            var n = 0;
+            foreach (var corner in entity.Footprint)
+            {
+                if (corner is not { Length: >= 3 })
+                    continue;
+                sx += corner[0];
+                sy += corner[1];
+                sz += corner[2];
+                n++;
+            }
+
+            if (n > 0)
+            {
+                pose = [sx / n, sy / n, sz / n];
+                return true;
+            }
+        }
+
         return false;
     }
 

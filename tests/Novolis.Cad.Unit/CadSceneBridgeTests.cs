@@ -117,4 +117,45 @@ public sealed class CadSceneBridgeTests
                 File.Delete(tmp);
         }
     }
+
+    [Test]
+    public async Task ToSceneDocument_GlassMaterial_WritesTransparentAlpha()
+    {
+        var cad = new CadDocument { Name = "GlassFixture" };
+        cad.Entities.Add(new CadEntity
+        {
+            Kind = "box",
+            Name = "Canopy",
+            Center = [0, 1.2f, 0],
+            HalfExtents = [0.6f, 0.4f, 0.02f],
+            Material = "Glass",
+        });
+
+        var scene = CadSceneBridge.ToSceneDocument(cad);
+        var glass = scene.Nodes.OfType<MaterialNode>().Single(node => node.Name == "Glass");
+        await Assert.That(glass.Color.Length).IsEqualTo(4);
+        await Assert.That(glass.Color[3]).IsEqualTo(56f / 255f).Within(0.001f);
+    }
+
+    [Test]
+    public async Task SolidTessellator_Tube_KeepsOpenBore()
+    {
+        var tube = CadSolidTessellator.Tube(1.43f, 1.25f, 0.79f, 24);
+        await Assert.That(tube.VertexCount).IsEqualTo(96);
+        await Assert.That(tube.TriangleCount).IsEqualTo(192);
+        var inner = tube.Vertices.Count(v => MathF.Abs(MathF.Sqrt(v.X * v.X + v.Z * v.Z) - 1.25f) < 0.001f);
+        await Assert.That(inner).IsEqualTo(48);
+        var entity = new CadEntity
+        {
+            Kind = "tube",
+            Center = [0, 1.3875f, -1.675f],
+            Radius = 1.43f,
+            RadiusTop = 1.25f,
+            Height = 0.79f,
+            Normal = [0, 0, 1],
+        };
+        var placed = CadSolidTessellator.TryTessellate(entity);
+        await Assert.That(placed).IsNotNull();
+        await Assert.That(placed!.VertexCount).IsEqualTo(96);
+    }
 }

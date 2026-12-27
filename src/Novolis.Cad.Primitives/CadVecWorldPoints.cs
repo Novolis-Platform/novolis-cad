@@ -18,7 +18,7 @@ internal static class CadVecWorldPoints
             "space" => SpacePoints(entity),
             "opening" => OpeningPoints(entity),
             "elevator" => ElevatorPoints(entity),
-            "cylinder" or "cone" => CylinderConePoints(entity),
+            "cylinder" or "tube" or "cone" => CylinderConePoints(entity),
             "polyline" => PolylinePoints(entity),
             "mannequin" => MannequinPoints(entity),
             "mesh" or "extrude" or "revolve" or "sweep" or "loft" or "shell"
@@ -40,7 +40,7 @@ internal static class CadVecWorldPoints
         yield return c - new Vector3(entity.Radius, 0, 0);
         yield return c + new Vector3(0, 0, entity.Radius);
         yield return c - new Vector3(0, 0, entity.Radius);
-        if (entity.Kind is "sphere" or "cylinder" or "cone")
+        if (entity.Kind is "sphere" or "cylinder" or "tube" or "cone")
         {
             yield return c + new Vector3(0, entity.Radius, 0);
             yield return c - new Vector3(0, entity.Radius, 0);

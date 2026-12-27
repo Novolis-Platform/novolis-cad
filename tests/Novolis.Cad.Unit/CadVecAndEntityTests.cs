@@ -281,11 +281,13 @@ public sealed class CadVecAndEntityTests
             Points = [CadVec.Xyz(0, 0, 0)],
             ControlPoints = [CadVec.Xyz(0, 0, 0)],
             FitPoints = [CadVec.Xyz(0, 0, 0)],
+            Footprint = [CadVec.Xyz(0, 0, 0)],
         };
         CadVec.TranslateEntity(entity, 1, 2, 3);
         await Assert.That(entity.A![0]).IsEqualTo(1);
         await Assert.That(entity.Points![0][1]).IsEqualTo(2);
         await Assert.That(entity.ControlPoints![0][2]).IsEqualTo(3);
+        await Assert.That(entity.Footprint![0][0]).IsEqualTo(1);
     }
 
     [Test]

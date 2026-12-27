@@ -33,7 +33,7 @@ internal static class CadSpecMeasure
             var r = entity.Radius;
             box = box.Union(Aabb(c, new Vector3(r)));
         }
-        else if (kind is "cylinder" or "cone" && entity.Center is not null)
+        else if (kind is "cylinder" or "tube" or "cone" && entity.Center is not null)
         {
             CadCylinderAxis.GetBounds(entity, out var cylMin, out var cylMax);
             box = box.Union(new Box(cylMin, cylMax, true));

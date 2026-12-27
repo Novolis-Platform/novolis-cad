@@ -31,7 +31,8 @@ public static class CadFeatureAuthoring
 
     public static CadEntity AddSketchFromPoints(CadDocument document, IReadOnlyList<float[]> points, float elevation, string? name = null)
     {
-        var sketch = AddSketch(document, CadSketchFrame.Ground(elevation), name);
+        var worlds = points.Select(p => CadVec.To(p)).ToList();
+        var sketch = AddSketch(document, CadSketchFrame.FromPoints(worlds, elevation), name);
         sketch.Points = points.Select(p => (float[])p.Clone()).ToList();
         sketch.Closed = true;
         Touch(document);
@@ -308,6 +309,8 @@ public static class CadFeatureAuthoring
             case "diameter":
                 entity.Radius = value * 0.5f;
                 return true;
+            case "height" when entity.Kind.Equals("opening", StringComparison.OrdinalIgnoreCase):
+                return CadDoors.TrySetClearSize(entity, "clearheight", value);
             case "height" or "depth" or "amount":
                 entity.Height = value;
                 return true;
@@ -317,9 +320,15 @@ public static class CadFeatureAuthoring
             case "value":
                 entity.Value = value;
                 return true;
+            case "width" when entity.Kind.Equals("opening", StringComparison.OrdinalIgnoreCase):
+                return CadDoors.TrySetClearSize(entity, "clearwidth", value);
             case "width" when entity.HalfExtents is { Length: >= 3 }:
                 entity.HalfExtents[0] = value * 0.5f;
                 return true;
+            case "clearwidth" or "openingwidth":
+                return CadDoors.TrySetClearSize(entity, "clearwidth", value);
+            case "clearheight" or "openingheight":
+                return CadDoors.TrySetClearSize(entity, "clearheight", value);
             case "boxheight" when entity.HalfExtents is { Length: >= 3 }:
                 entity.HalfExtents[1] = value * 0.5f;
                 return true;

@@ -58,6 +58,46 @@ public sealed class CadSweepLoftShellTests
     }
 
     [Test]
+    public async Task SketchFromPoints_KeepsAFrontHexAndLoftsAlongZ()
+    {
+        var doc = new CadDocument { Name = "hex-wedge" };
+        CadVec.EnsureDefaultLayer(doc);
+        var aft = CadFeatureAuthoring.AddSketchFromPoints(
+            doc,
+            [
+                CadVec.Xyz(0.9f, 2.4f, -1.2f),
+                CadVec.Xyz(1.4f, 1.2f, -1.2f),
+                CadVec.Xyz(0.9f, 0.1f, -1.2f),
+                CadVec.Xyz(-0.9f, 0.1f, -1.2f),
+                CadVec.Xyz(-1.4f, 1.2f, -1.2f),
+                CadVec.Xyz(-0.9f, 2.4f, -1.2f),
+            ],
+            0f,
+            "Aft hex");
+        var bow = CadFeatureAuthoring.AddSketchFromPoints(
+            doc,
+            [
+                CadVec.Xyz(0.6f, 1.8f, 1.1f),
+                CadVec.Xyz(1.0f, 1.0f, 1.1f),
+                CadVec.Xyz(0.6f, 0.3f, 1.1f),
+                CadVec.Xyz(-0.6f, 0.3f, 1.1f),
+                CadVec.Xyz(-1.0f, 1.0f, 1.1f),
+                CadVec.Xyz(-0.6f, 1.8f, 1.1f),
+            ],
+            0f,
+            "Bow hex");
+        await Assert.That(aft.Normal![2]).IsEqualTo(1f).Within(0.001f);
+        await Assert.That(bow.Normal![2]).IsEqualTo(1f).Within(0.001f);
+        var loft = CadFeatureAuthoring.AddLoft(doc, [aft.Id, bow.Id]);
+        var mesh = CadFeatureRebuild.Evaluate(doc)[loft.Id];
+        await Assert.That(mesh.TriangleCount).IsGreaterThan(24);
+        await Assert.That(mesh.Vertices.Max(v => v.Z)).IsGreaterThan(1.0f);
+        await Assert.That(mesh.Vertices.Min(v => v.Z)).IsLessThan(-1.1f);
+        await Assert.That(mesh.Vertices.Max(v => v.X)).IsGreaterThan(1.3f);
+        await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
+    }
+
+    [Test]
     public async Task Shell_HollowsABoxAndKeepsTheRootName()
     {
         var session = CadSession.Create("housing");

@@ -182,8 +182,25 @@ public static class CadVec
         Translate(entity.Center, dx, dy, dz);
         Translate(entity.Min, dx, dy, dz);
         Translate(entity.Max, dx, dy, dz);
+        Translate(entity.PlanePoint, dx, dy, dz);
         TranslateAll(entity.Points, dx, dy, dz);
         TranslateAll(entity.ControlPoints, dx, dy, dz);
         TranslateAll(entity.FitPoints, dx, dy, dz);
+        TranslateAll(entity.Footprint, dx, dy, dz);
+        TranslateAll(entity.MeshVertices, dx, dy, dz);
+        if (entity.Leaves is not null)
+        {
+            foreach (var leaf in entity.Leaves)
+            {
+                Translate(leaf.Hinge, dx, dy, dz);
+                Translate(leaf.Latch, dx, dy, dz);
+            }
+        }
+
+        if (entity.Hooks is not null)
+        {
+            foreach (var hook in entity.Hooks)
+                Translate(hook.Position, dx, dy, dz);
+        }
     }
 }

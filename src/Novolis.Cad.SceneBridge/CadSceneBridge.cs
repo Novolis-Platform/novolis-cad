@@ -157,13 +157,22 @@ public static class CadSceneBridge
         {
             Name = key,
             ParentId = rootId,
-            Color = albedo,
+            Color = WithOpacity(albedo, resolved),
             Roughness = resolved.Roughness,
             Metallic = resolved.Metalness,
         };
         doc.Nodes.Add(mat);
         materials[key] = mat.Id;
         return mat.Id;
+    }
+
+    private static float[] WithOpacity(float[] albedo, CadResolvedMaterial resolved)
+    {
+        var glass = resolved.Name.Contains("Glass", StringComparison.OrdinalIgnoreCase)
+                    || (resolved.Surface?.Contains("Glass", StringComparison.OrdinalIgnoreCase) ?? false);
+        if (!glass)
+            return albedo;
+        return [albedo[0], albedo[1], albedo[2], 56f / 255f];
     }
 
     private static void AddCamera(SceneDocument doc, Guid rootId, CadEntity entity)

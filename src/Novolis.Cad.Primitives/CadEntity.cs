@@ -232,7 +232,7 @@ public sealed class CadEntity : IJsonOnDeserialized
     public Dictionary<string, float>? Joints { get; set; }
 
     [JsonIgnore]
-    public bool IsSolid => Kind is "box" or "cylinder" or "sphere" or "cone" or "wedge"
+    public bool IsSolid => Kind is "box" or "cylinder" or "tube" or "sphere" or "cone" or "wedge"
         or "mesh" or "extrude" or "revolve" or "hole" or "fillet" or "chamfer"
         or "sweep" or "loft" or "shell";
 
@@ -264,6 +264,7 @@ public sealed class CadEntity : IJsonOnDeserialized
                     ? $"{name} — elevator"
                     : $"{name} — elevator {Travel.Percent:0.#}%",
                 "cylinder" => $"{name} — cylinder r={Radius:0.##} h={Height:0.##}",
+                "tube" => $"{name} — tube r={Radius:0.##}/{RadiusTop:0.##} h={Height:0.##}",
                 "sphere" => $"{name} — sphere r={Radius:0.##}",
                 "sketch" => $"{name} — sketch",
                 "extrude" => $"{name} — extrude h={Height:0.##} {Mode ?? "boss"}",

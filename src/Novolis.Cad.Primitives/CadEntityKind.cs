@@ -5,6 +5,7 @@ public enum CadEntityKind
 {
     Box,
     Cylinder,
+    Tube,
     Sphere,
     Cone,
     Wedge,
