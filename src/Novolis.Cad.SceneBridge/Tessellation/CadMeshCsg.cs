@@ -2006,6 +2006,8 @@ public static class CadMeshCsg
         return id;
     }
 
+    public static bool ContainsPoint(EditableMesh mesh, Vector3 point) => Contains(mesh, point);
+
     internal static bool Contains(EditableMesh mesh, Vector3 point)
     {
         var (min, max) = Bounds(mesh);

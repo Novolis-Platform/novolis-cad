@@ -8,4 +8,7 @@ public static class CadMeshCsg
 {
     public static EditableMesh Apply(EditableMesh left, EditableMesh right, MeshBooleanKind kind) =>
         Novolis.Cad.SceneBridge.Tessellation.CadMeshCsg.Apply(left, right, kind);
+
+    public static bool ContainsPoint(EditableMesh mesh, System.Numerics.Vector3 point) =>
+        Novolis.Cad.SceneBridge.Tessellation.CadMeshCsg.ContainsPoint(mesh, point);
 }

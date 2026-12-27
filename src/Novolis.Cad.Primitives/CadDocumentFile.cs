@@ -10,6 +10,14 @@ public static class CadDocumentFile
     private sealed record Revision(string Path, string Hash);
     private static readonly ConditionalWeakTable<CadDocument, Revision> Versions = new();
 
+    public static CadDocument Clone(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(document, CadJson.Options);
+        return JsonSerializer.Deserialize<CadDocument>(bytes, CadJson.Options)
+            ?? throw new InvalidDataException("Document clone failed.");
+    }
+
     public static CadDocument Open(string path)
     {
         var bytes = File.ReadAllBytes(path);

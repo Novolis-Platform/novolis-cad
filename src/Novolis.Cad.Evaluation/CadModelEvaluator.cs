@@ -20,13 +20,7 @@ public sealed class CadModelEvaluator
     public CadEvaluationCache Evaluate(CadDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var stamp = document.Entities.Count;
-        unchecked
-        {
-            stamp ^= document.ModifiedAt?.GetHashCode() ?? 0;
-            foreach (var e in document.Entities)
-                stamp ^= e.Id.GetHashCode();
-        }
+        var stamp = CadDocumentStamp.Compute(document);
         if (stamp != _docStamp)
         {
             _dirtyFrom = CadEvalStage.Cad;
