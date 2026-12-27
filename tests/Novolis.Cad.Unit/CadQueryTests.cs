@@ -382,6 +382,23 @@ public sealed class CadQueryTests
         }
     }
 
+    [Test]
+    public async Task LiveAndJoint_MeasureOpenGapBetweenNamedSolids()
+    {
+        var session = CadSession.Create("joint");
+        session.Add(Novolis.Cad.Query.Bodies.Body.Box(0.020f, 0.020f, 0.020f, "left"), "left");
+        session.Add(Novolis.Cad.Query.Bodies.Body.Box(0.020f, 0.020f, 0.020f, "right").Move(0.02001f, 0f, 0f), "right");
+
+        var left = CadQuery.Live(session.Document, "left");
+        await Assert.That(left.Name).IsEqualTo("left");
+        await Assert.That(CadQuery.TryBounds(session.Document, session.Document.Entities.Single(e => e.Name == "left"), out var bounds)).IsTrue();
+        await Assert.That(bounds.Size.X).IsEqualTo(0.020f).Within(1e-5f);
+
+        var joint = CadQuery.Joint(session.Document, "left", "right");
+        await Assert.That(joint.DistanceMm).IsEqualTo(0.01f).Within(0.002f);
+        await Assert.That(joint.Hits).IsEqualTo(0);
+    }
+
     private static float OpeningRadius(EditableMesh mesh, float angle)
     {
         var dx = MathF.Cos(angle);

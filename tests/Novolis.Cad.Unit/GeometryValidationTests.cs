@@ -72,4 +72,18 @@ public sealed class GeometryValidationTests
         await Assert.That(report.Issues.Any(issue => issue.Code == "emptyVolume")).IsFalse();
         await Assert.That(report.Issues.Any(issue => issue.Code == "openMesh")).IsFalse();
     }
+
+    [Test]
+    public async Task HiddenLeftoverCutter_IsSkippedByValidation()
+    {
+        var session = CadSession.Create("hidden");
+        session.Add(Body.Box(0.020f, 0.020f, 0.020f, "stock"), "stock");
+        session.Add(Body.Box(0.020f, 0.020f, 0.020f, "cutter").Move(0.010f, 0f, 0f), "cutter");
+        session.Document.Entities.Single(e => e.Name == "cutter").Visible = false;
+
+        var report = session.Validate();
+        await Assert.That(report.ColliderCount).IsEqualTo(1);
+        await Assert.That(report.Issues.Any(issue => issue.Code == "intersection")).IsFalse();
+        await Assert.That(report.Ok).IsTrue();
+    }
 }

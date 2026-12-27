@@ -8,9 +8,34 @@ namespace Novolis.Cad.SceneBridge;
 /// <summary>Rebuilds analytic solids and history features into evaluated CAD meshes.</summary>
 public static class CadFeatureRebuild
 {
+    private static readonly object CacheGate = new();
+    private static CadDocument? CachedDocument;
+    private static int CachedStamp;
+    private static Dictionary<Guid, EditableMesh>? CachedMeshes;
+
     public static Dictionary<Guid, EditableMesh> Evaluate(CadDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        var stamp = CadDocumentStamp.Compute(document);
+        lock (CacheGate)
+        {
+            if (ReferenceEquals(CachedDocument, document) && CachedStamp == stamp && CachedMeshes is not null)
+                return CachedMeshes;
+        }
+
+        var meshes = EvaluateUncached(document);
+        lock (CacheGate)
+        {
+            CachedDocument = document;
+            CachedStamp = stamp;
+            CachedMeshes = meshes;
+        }
+
+        return meshes;
+    }
+
+    private static Dictionary<Guid, EditableMesh> EvaluateUncached(CadDocument document)
+    {
         var meshes = new Dictionary<Guid, EditableMesh>();
         var byId = document.Entities.ToDictionary(e => e.Id);
         foreach (var entity in Order(document.Entities))
@@ -232,21 +257,23 @@ public static class CadFeatureRebuild
         if (!CadSketchProfile.TryGetClosedRing(document, sketch, out var ring))
             return true;
         var frame = CadSketchFrame.FromSketch(sketch);
-        var height = entity.Height > 0f ? entity.Height : 0.01f;
+        var reverse = entity.Height < 0f;
+        var height = MathF.Abs(entity.Height) > 1e-8f ? MathF.Abs(entity.Height) : 0.01f;
         var end = entity.Operation ?? "blind";
         var targetId = entity.TargetId ?? entity.LeftId;
         EditableMesh? target = null;
         if (targetId is { } tid)
             meshes.TryGetValue(tid, out target);
+        var axis = reverse ? -frame.Normal : frame.Normal;
         if (CadFeatureKinds.Normalize(end) is "throughall" && target is not null)
-            height = Span(target, frame.Normal) + 4e-4f;
+            height = Span(target, axis) + 4e-4f;
         IReadOnlyList<Vector3> profile = ring;
-        var direction = frame.Normal;
+        var direction = axis;
         if (CadFeatureKinds.IsCut(entity))
         {
             const float overshoot = 2e-4f;
-            profile = ring.Select(p => p + frame.Normal * overshoot).ToList();
-            direction = -frame.Normal;
+            profile = ring.Select(p => p + axis * overshoot).ToList();
+            direction = -axis;
             height += overshoot * 2f;
         }
 

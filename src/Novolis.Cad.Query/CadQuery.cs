@@ -131,6 +131,39 @@ public static class CadQuery
         return false;
     }
 
+    /// <summary>Bounds of one entity, including boolean and feature results.</summary>
+    public static bool TryBounds(CadDocument document, CadEntity entity, out CadQueryBounds bounds)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        if (CadSolidBounds.TryGet(document, entity, out var min, out var max))
+        {
+            bounds = new CadQueryBounds(min, max);
+            return true;
+        }
+
+        bounds = default;
+        return false;
+    }
+
+    /// <summary>Remaining live solid for a name, including a boolean that reused the stock name.</summary>
+    public static CadTourSolid Live(CadDocument document, string name)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var root = CadSession.RequireRoot(document, name);
+        var solids = CadTourSolids.Remaining(document, root.Id);
+        if (solids.Count == 0)
+            throw new InvalidOperationException($"Solid '{name}' has no remaining mesh.");
+        return solids.LastOrDefault(solid => solid.EntityId == root.Id) ?? solids[^1];
+    }
+
+    /// <summary>
+    /// Closest distance between two live named solids. Works on open plate meshes.
+    /// </summary>
+    public static CadQueryJoint Joint(CadDocument document, string aName, string bName) =>
+        CadQueryJointMeasure.Measure(document, aName, bName);
+
     private static void AppendVec(StringBuilder sb, System.Numerics.Vector3 v)
     {
         sb.Append(v.X.ToString("0.###", CultureInfo.InvariantCulture)).Append(',');

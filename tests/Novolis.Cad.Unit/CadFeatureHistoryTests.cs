@@ -20,9 +20,26 @@ public sealed class CadFeatureHistoryTests
             0f);
         var extrude = CadFeatureAuthoring.AddExtrude(doc, sketch.Id, 0.01f);
         var first = CadFeatureRebuild.Evaluate(doc)[extrude.Id];
+        var cached = CadFeatureRebuild.Evaluate(doc)[extrude.Id];
+        await Assert.That(MaxY(cached)).IsEqualTo(MaxY(first));
         extrude.Height = 0.02f;
         var second = CadFeatureRebuild.Evaluate(doc)[extrude.Id];
         await Assert.That(MaxY(second)).IsGreaterThan(MaxY(first) + 0.005f);
+    }
+
+    [Test]
+    public async Task Extrude_NegativeHeightReversesTheSketchNormal()
+    {
+        var doc = new CadDocument { Name = "reverse" };
+        CadVec.EnsureDefaultLayer(doc);
+        var sketch = CadFeatureAuthoring.AddSketchFromPoints(
+            doc,
+            [CadVec.Xyz(0, 0, 0), CadVec.Xyz(0.1f, 0, 0), CadVec.Xyz(0.1f, 0, 0.06f), CadVec.Xyz(0, 0, 0.06f)],
+            0f);
+        var extrude = CadFeatureAuthoring.AddExtrude(doc, sketch.Id, -0.02f);
+        var mesh = CadFeatureRebuild.Evaluate(doc)[extrude.Id];
+        await Assert.That(MinY(mesh)).IsEqualTo(-0.02f).Within(1e-5f);
+        await Assert.That(MaxY(mesh)).IsEqualTo(0f).Within(1e-5f);
     }
 
     [Test]
@@ -239,6 +256,9 @@ public sealed class CadFeatureHistoryTests
 
     private static float MaxY(EditableMesh mesh) =>
         mesh.Vertices.Max(v => v.Y);
+
+    private static float MinY(EditableMesh mesh) =>
+        mesh.Vertices.Min(v => v.Y);
 
     private static bool HasCorner(EditableMesh mesh, Vector3 corner) =>
         mesh.Vertices.Any(v => (v - corner).LengthSquared() <= 1e-10f);
