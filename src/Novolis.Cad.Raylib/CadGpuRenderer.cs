@@ -8,6 +8,9 @@ using V = System.Numerics.Vector3;
 
 namespace Novolis.Cad.Raylib;
 
+/// <summary>Soft-edged world-space box of indirect irradiance, in linear RGB.</summary>
+public sealed record AmbientVolume(V Center,V Half,V Irradiance);
+
 /// <summary>One hidden Raylib context and persistent triangle batches for a camera sequence.</summary>
 public sealed unsafe class CadGpuRenderer : IDisposable
 {
@@ -15,6 +18,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     static extern nint wglGetProcAddress(string name);
 
     readonly GL gl;
+    readonly int scale;
+    readonly uint resolve;
     readonly nint library;
     readonly int width, height;
     readonly uint geometry, composite, framebuffer, array, buffer;
@@ -24,11 +29,14 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     bool disposed;
 
     /// <summary>Upload geometry and texture bindings once. Dimensions are output pixels.</summary>
-    public CadGpuRenderer(CadCyclesResources scene, IEnumerable<CadAreaLight> sources, string folder, int width, int height)
+    public CadGpuRenderer(CadCyclesResources scene, IEnumerable<CadAreaLight> sources, string folder, int width, int height, IReadOnlyList<AmbientVolume>? volumes=null, int scale=1)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Requires WGL");
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        if(scale is not (1 or 2))throw new ArgumentOutOfRangeException(nameof(scale));
+        if(volumes?.Count>16)throw new ArgumentOutOfRangeException(nameof(volumes));
+        this.scale=scale;
         this.width=width;
         this.height=height;
         lights=sources.Where(l=>l.Watts>0).ToArray();
@@ -44,6 +52,23 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.Viewport(0,0,(uint)width,(uint)height);
             geometry=Program(Shaders.Vertex,Shaders.Material);
             composite=Program(Shaders.Screen,Shaders.Composite);
+            gl.UseProgram(composite);
+            gl.Uniform1(gl.GetUniformLocation(composite,"regions"),volumes?.Count??0);
+            for(int i=0;i<(volumes?.Count??0);i++)
+            {
+                var zone=volumes![i];
+                gl.Uniform3(gl.GetUniformLocation(composite,$"mid[{i}]"),zone.Center);
+                gl.Uniform3(gl.GetUniformLocation(composite,$"spanBox[{i}]"),zone.Half);
+                gl.Uniform3(gl.GetUniformLocation(composite,$"bounce[{i}]"),zone.Irradiance);
+            }
+            width*=scale;
+            height*=scale;
+            resolve=gl.GenFramebuffer();
+            gl.BindFramebuffer(FramebufferTarget.Framebuffer,resolve);
+            var rb=gl.GenRenderbuffer();
+            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer,rb);
+            gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer,InternalFormat.Rgba8,(uint)width,(uint)height);
+            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer,FramebufferAttachment.ColorAttachment0,RenderbufferTarget.Renderbuffer,(uint)rb);
             framebuffer=gl.GenFramebuffer();
             gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
             var draws=new DrawBufferMode[3];
@@ -152,8 +177,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     }
 
     // One depth layer per fixed lamp. Rebuild when the scene pose changes.
-    const int Size=256;
-    uint shadows;
+    const int Size=384;
+    uint shadows,irradiance;
     static V Side(V axis)=>V.Normalize(V.Cross(MathF.Abs(axis.Y)>.96f?V.UnitZ:V.UnitY,axis));
     void Bake()
     {
@@ -173,7 +198,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.Enable(EnableCap.DepthTest);
         var shader=Program(Shaders.Vertex,"#version 330 core\nvoid main(){}");
         gl.UseProgram(shader);
-        gl.Uniform2(gl.GetUniformLocation(shader,"lens"),.45f,.45f);
+        gl.Uniform2(gl.GetUniformLocation(shader,"lens"),.23f,.23f);
+        var grid=new RadianceGrid(lights.Select(x=>x.Eye));
+        float[] distances=new float[Size*Size];
         for(int i=0;i<lights.Length;i++)
         {
             var l=lights[i];
@@ -184,10 +211,14 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.Uniform3(gl.GetUniformLocation(shader,"forwardDir"),axis);
             gl.Uniform3(gl.GetUniformLocation(shader,"rightDir"),Side(axis));
             gl.DrawArrays(PrimitiveType.Triangles,0,(uint)batches.Sum(b=>(int)b.count));
+            fixed(float* values=distances)
+                gl.ReadPixels(0,0,Size,Size,PixelFormat.DepthComponent,PixelType.Float,values);
+            grid.Scatter(l.Eye,axis,Side(axis),l.Tint*(float)l.Watts,distances,Size);
         }
+        irradiance=grid.Upload(gl,composite);
         gl.DeleteFramebuffer(pass);
         gl.DeleteProgram(shader);
-        gl.Viewport(0,0,(uint)width,(uint)height);
+        gl.Viewport(0,0,(uint)(width*scale),(uint)(height*scale));
         gl.Finish();
     }
 
@@ -225,7 +256,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.BindTexture(TextureTarget.Texture2D,texture);
             gl.DrawArrays(PrimitiveType.Triangles,first,count);
         }
-        gl.BindFramebuffer(FramebufferTarget.Framebuffer,0);
+        gl.BindFramebuffer(FramebufferTarget.Framebuffer,resolve);
         gl.Disable(EnableCap.DepthTest);
         gl.UseProgram(composite);
         for(int i=0;i<3;i++)
@@ -235,12 +266,15 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.Uniform1(gl.GetUniformLocation(composite,"layer"+i),i);
         }
         gl.Uniform1(gl.GetUniformLocation(composite,"enhanced"),enhanced?1:0);
+        gl.ActiveTexture(TextureUnit.Texture4);
+        gl.BindTexture(TextureTarget.Texture3D,irradiance);
         gl.ActiveTexture(TextureUnit.Texture3);
         gl.BindTexture(TextureTarget.Texture2DArray,shadows);
         gl.Uniform1(gl.GetUniformLocation(composite,"depths"),3);
         gl.Uniform3(gl.GetUniformLocation(composite,"forwardDir"),f);
         gl.Uniform3(gl.GetUniformLocation(composite,"rightDir"),r);
         gl.Uniform2(gl.GetUniformLocation(composite,"lens"),(float)view.LensMm/18,(float)view.LensMm*width/(18*height));
+        gl.Uniform3(gl.GetUniformLocation(composite,"eye"),view.Eye);
         int j=0;
         float Rank(int i)
         {
@@ -248,12 +282,15 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             float ahead=System.Math.Clamp(V.Dot(delta,f),0,22);
             return ((delta-ahead*f).LengthSquared()+ahead*ahead*.06f+1)/MathF.Sqrt((float)lights[i].Watts);
         }
-        foreach(int id in Enumerable.Range(0,lights.Length).OrderBy(Rank).Take(48))
+        var sorted=Enumerable.Range(0,lights.Length).OrderBy(Rank).Take(49).ToArray();
+        float cutoff=sorted.Length==49?Rank(sorted[48]):float.PositiveInfinity;
+        foreach(int id in sorted.Take(48))
         {
             var light=lights[id];
             gl.Uniform1(gl.GetUniformLocation(composite,$"layerId[{j}]"),(float)id);
             gl.Uniform3(gl.GetUniformLocation(composite,$"side[{j}]"),Side(V.Normalize(light.Target-light.Eye)));
-            var color=light.Tint*(float)light.Watts;
+            float weight=System.Math.Clamp(4*(1-Rank(id)/cutoff),0,1);
+            var color=light.Tint*(float)light.Watts*weight;
             gl.Uniform3(gl.GetUniformLocation(composite,$"lamp[{j}]"),light.Eye-view.Eye);
             gl.Uniform3(gl.GetUniformLocation(composite,$"tint[{j}]"),color);
             gl.Uniform3(gl.GetUniformLocation(composite,$"axis[{j}]"),V.Normalize(light.Target-light.Eye));
@@ -261,6 +298,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         }
         gl.Uniform1(gl.GetUniformLocation(composite,"count"),j);
         gl.DrawArrays(PrimitiveType.Triangles,0,3);
+        gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer,0);
+        gl.BlitFramebuffer(0,0,width*scale,height*scale,0,0,width,height,ClearBufferMask.ColorBufferBit,BlitFramebufferFilter.Linear);
+        gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer,0);
         fixed(byte* p=pixels)gl.ReadPixels(0,0,(uint)width,(uint)height,PixelFormat.Rgba,PixelType.UnsignedByte,p);
         Check();
     }

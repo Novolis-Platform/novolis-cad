@@ -4,3 +4,19 @@ Windows prototype for deterministic still capture from a prepared CAD scene.
 Use one disposable renderer on a dedicated thread in a standalone process.
 Novolis.Raylib owns the hidden window and context. Silk.NET issues OpenGL commands
 in that context. Readback is synchronous so the caller controls frame cadence.
+
+Pass area lights in world coordinates. The renderer samples the shadow maps into
+a low-frequency irradiance grid once per scene. This approximates diffuse bounce
+and can leak through thin partitions. For interiors, callers may supply up to
+16 ambient volumes in world coordinates. Their half extents set the size of
+each region. These adjustments stay fixed when the camera moves. Rebuild the
+renderer after changing scene geometry or lighting.
+
+Set scale to 2 for supersampled edges. The output dimensions and RGBA buffer
+size stay the same. CadVideo.Encode writes H.264 through FFmpeg on PATH. An
+optional second encoder can receive a marked copy after the clean frame has
+been submitted. The overlay receives bottom-up pixels and a segment-local
+frame number. Use even output dimensions for 4:2:0 video. CadSegments.Join
+requires identical stream settings and whole-second segments except at the
+end. CadSegments.Verify uses ffprobe to decode and check cadence, dimensions
+and frame count. Neither utility supplies a cache policy or a route.
