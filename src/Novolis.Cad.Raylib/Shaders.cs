@@ -145,6 +145,8 @@ internal static class Shaders
             vec3 reflection=reflect(-v,n);
             vec3 ambient=mix(vec3(.022,.035,.052),vec3(1.8,1.96,2.2),smoothstep(.22,.6,reflection.y));
             if(metal>.5 || rough<.3)ambient=mix(ambient,environment(p+n*.025,reflection,ambient),.58);
+            // Rough dielectric finishes scatter the environment over a wider lobe.
+            ambient*=1.-.83*(1.-metal)*smoothstep(.32,.78,rough);
             vec3 fresnel=mix(vec3(.04),base,metal);
             vec3 lit=(base*dif*(1.-metal*.74)+(spec+ambient)*fresnel)*occlusion;
             lit+=base*c.a*1.65;
