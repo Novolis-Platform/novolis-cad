@@ -397,6 +397,30 @@ public sealed class CadQueryTests
         var joint = CadQuery.Joint(session.Document, "left", "right");
         await Assert.That(joint.DistanceMm).IsEqualTo(0.01f).Within(0.002f);
         await Assert.That(joint.Hits).IsEqualTo(0);
+
+        var leftId = session.Document.Entities.Single(e => e.Name == "left").Id;
+        CadQuery.TranslateGraph(session.Document, leftId, 0.005f, 0f, 0f);
+        await Assert.That(CadQuery.TryBounds(session.Document, session.Document.Entities.Single(e => e.Id == leftId), out var moved)).IsTrue();
+        await Assert.That(moved.Center.X).IsEqualTo(0.005f).Within(1e-5f);
+
+        var sketch = new CadEntity
+        {
+            Kind = "sketch",
+            Name = "plate-profile",
+            Points = [[0f, 0f, 0f], [1f, 0f, 0f], [1f, 1f, 0f]],
+        };
+        var extrude = new CadEntity
+        {
+            Kind = "extrude",
+            Name = "plate",
+            SourceId = sketch.Id,
+            Height = 0.012f,
+        };
+        session.Document.Entities.Add(sketch);
+        session.Document.Entities.Add(extrude);
+        CadQuery.TranslateGraph(session.Document, extrude.Id, 0.01f, 0f, 0f);
+        await Assert.That(sketch.Points![0][0]).IsEqualTo(0.01f).Within(1e-5f);
+        await Assert.That(CadQuery.GraphIds(session.Document, extrude.Id)).Contains(sketch.Id);
     }
 
     private static float OpeningRadius(EditableMesh mesh, float angle)

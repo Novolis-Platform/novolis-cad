@@ -145,7 +145,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `Workplane.Box` / `Cylinder` / `Sphere` | Solids on the workplane |
 | `Workplane.Rect` / `Circle` / `Extrude` | Sketch then extrude |
 | `Workplane.Faces(CadFace)` / `Hole` / `Cut` / `Union` | Face workplane, diameter hole, booleans |
-| `CadQuery.Describe` / `Find` / `Select` / `Bounds` / `Live` / `Joint` / `Measure` / `Bom` / `Validate` | Compact document summaries, classification, live remaining solids, joint gaps, mass properties, BOM, and collider validation |
+| `CadQuery.Describe` / `Find` / `Select` / `Bounds` / `Live` / `Joint` / `GraphIds` / `TranslateGraph` / `Measure` / `Bom` / `Validate` | Compact document summaries, classification, live remaining solids, joint gaps, solid-graph moves, mass properties, BOM, and collider validation |
 | `CadSpec.Check` / `Emit` / `CheckFile` | Check a `.cadjson` against a `.cadspec` bounds file, or emit measured envelopes, levels, spaces, and openings |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |

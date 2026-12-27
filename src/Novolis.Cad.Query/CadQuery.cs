@@ -164,6 +164,61 @@ public static class CadQuery
     public static CadQueryJoint Joint(CadDocument document, string aName, string bName) =>
         CadQueryJointMeasure.Measure(document, aName, bName);
 
+    /// <summary>Entity ids in a live solid graph, including sketches and consumed operands.</summary>
+    public static IReadOnlyList<Guid> GraphIds(CadDocument document, Guid rootId)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var index = document.Entities.ToDictionary(entity => entity.Id);
+        var ids = new List<Guid>();
+        var seen = new HashSet<Guid>();
+        var stack = new Stack<Guid>();
+        stack.Push(rootId);
+        while (stack.TryPop(out var id))
+        {
+            if (!seen.Add(id) || !index.TryGetValue(id, out var entity))
+                continue;
+            ids.Add(id);
+            PushOperand(stack, entity.TargetId);
+            PushOperand(stack, entity.CutterId);
+            PushOperand(stack, entity.LeftId);
+            PushOperand(stack, entity.RightId);
+            PushOperand(stack, entity.SourceId);
+        }
+
+        return ids;
+    }
+
+    private static void PushOperand(Stack<Guid> stack, Guid? id)
+    {
+        if (id is { } value)
+            stack.Push(value);
+    }
+
+    /// <summary>Translate a live solid graph in place, including consumed operands.</summary>
+    public static void TranslateGraph(CadDocument document, Guid rootId, float dx, float dy, float dz) =>
+        TranslateGraphs(document, [rootId], dx, dy, dz);
+
+    /// <summary>Translate several live solid graphs, moving shared operands once.</summary>
+    public static void TranslateGraphs(CadDocument document, IEnumerable<Guid> rootIds, float dx, float dy, float dz)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(rootIds);
+        var delta = new System.Numerics.Vector3(dx, dy, dz);
+        var moved = new HashSet<Guid>();
+        foreach (var rootId in rootIds)
+        {
+            foreach (var id in GraphIds(document, rootId))
+            {
+                if (!moved.Add(id))
+                    continue;
+                var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+                if (entity is null)
+                    continue;
+                CadDocumentXform.Apply(entity, delta, 0f);
+            }
+        }
+    }
+
     private static void AppendVec(StringBuilder sb, System.Numerics.Vector3 v)
     {
         sb.Append(v.X.ToString("0.###", CultureInfo.InvariantCulture)).Append(',');
