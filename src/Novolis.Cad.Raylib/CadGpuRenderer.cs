@@ -154,7 +154,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         foreach(var group in parts.GroupBy(x=>x.f.Texture))
         {
             int first=verts.Count;
-            uint texture=group.Key==null?0:Texture(Path.Combine(folder,group.Key));
+            uint texture=group.Key==null?0:Texture(Path.IsPathRooted(group.Key)?group.Key:Path.Combine(folder,group.Key));
             foreach(var (s,f) in group)
             {
                 var surface=new Vector4((float)f.Metallic,(float)f.Roughness,(float)f.Emission,texture==0?0:f.Decal?2:f.Surface=="anti-glare-display"?3:1);
@@ -167,7 +167,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                     for(int j=0;j<3;j++)
                     {
                         int k=s.Indices[i+j];
-                        Vector2 uv=f.UV==null?default:new(f.UV[k][0],1-f.UV[k][1]);
+                        var corner=f.UV==null?null:f.UV.Length==s.Indices.Length?f.UV[i+j]:f.UV[k];
+                        Vector2 uv=corner==null?default:new(corner[0],1-corner[1]);
                         verts.Add(new(s.Vertices[k],n,s.Color/255f,uv,surface));
                     }
                 }

@@ -251,6 +251,31 @@ public sealed class CadSession
         Touch();
     }
 
+    public void Paint(string name, string coating, string? face = null)
+    {
+        CadLook.Paint(Document, RequireRoot(name), coating, face);
+        Touch();
+    }
+
+    public CadFaceDecal Decal(
+        string name,
+        string face,
+        string artwork,
+        float u,
+        float v,
+        float width,
+        float height,
+        int order = 0,
+        float rotationDeg = 0f,
+        string? decalName = null)
+    {
+        var decal = CadLook.AddDecal(Document, RequireRoot(name), face, artwork, u, v, width, height, order, rotationDeg, decalName);
+        Touch();
+        return decal;
+    }
+
+    public CadResolvedLook Looks(string name) => CadLook.Resolve(Document, RequireRoot(name));
+
     /// <summary>Add tags to a named solid graph. Existing tags stay.</summary>
     public void Tag(string name, params string[] tags) => Tag(CadPick.Named(name), tags);
 

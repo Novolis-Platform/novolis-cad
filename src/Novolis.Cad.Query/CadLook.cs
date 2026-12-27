@@ -1,0 +1,217 @@
+using Novolis.Cad.Primitives;
+
+namespace Novolis.Cad.Query;
+
+/// <summary>Paint and layered decals on CAD faces. Stock stays on the entity material.</summary>
+public static class CadLook
+{
+    public static CadResolvedLook Resolve(CadDocument document, CadEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        var library = CadMaterialLibrary.For(document);
+        var stock = Stock(document, entity);
+        var coating = EffectiveCoating(entity);
+        var frames = CadLookFaces.List(document, entity);
+        var faces = new List<CadResolvedFaceLook>();
+        foreach (var frame in frames)
+        {
+            var stored = FindFace(entity, frame.Name);
+            var faceCoating = stored?.Coating ?? coating;
+            var shade = Shade(document, stock, faceCoating);
+            var decals = CadDecalOrder.Sort(stored?.Decals);
+            faces.Add(new CadResolvedFaceLook
+            {
+                Name = frame.Name,
+                Frame = frame,
+                Coating = faceCoating,
+                Shade = shade,
+                Decals = decals,
+            });
+        }
+
+        return new CadResolvedLook
+        {
+            Material = stock,
+            Coating = coating,
+            Faces = faces,
+        };
+    }
+
+    public static CadResolvedMaterial Shade(CadDocument document, CadEntity entity, System.Numerics.Vector3 normal)
+    {
+        var look = Resolve(document, entity);
+        var face = CadLookFaces.Match(look.Faces.Select(item => item.Frame).ToArray(), normal);
+        if (face is { } hit)
+        {
+            var resolved = look.Faces.FirstOrDefault(item =>
+                string.Equals(item.Name, hit.Name, StringComparison.OrdinalIgnoreCase));
+            if (resolved is not null)
+                return resolved.Shade;
+        }
+
+        return Shade(document, look.Material, look.Coating);
+    }
+
+    public static void Paint(CadDocument document, CadEntity entity, string coating, string? face = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(coating);
+        coating = coating.Trim();
+        if (!CadCoatingPresets.TryGet(coating, out _)
+            && CadMaterialLibrary.For(document).Shapes.Coatings.All(item =>
+                !string.Equals(item.Name, coating, StringComparison.OrdinalIgnoreCase)))
+        {
+            CadMaterialLibrary.For(document).Shapes.Coatings.Add(new CadCatalogCoating { Name = coating });
+            CadMaterialLibrary.For(document).Ensure(coating);
+        }
+
+        if (string.IsNullOrWhiteSpace(face))
+        {
+            entity.Coating = coating;
+            return;
+        }
+
+        var frame = CadLookFaces.Require(document, entity, face);
+        var look = EnsureFace(entity, frame);
+        look.Coating = coating;
+    }
+
+    public static CadFaceDecal AddDecal(
+        CadDocument document,
+        CadEntity entity,
+        string face,
+        string artwork,
+        float u,
+        float v,
+        float width,
+        float height,
+        int order = 0,
+        float rotationDeg = 0f,
+        string? name = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(face);
+        ArgumentException.ThrowIfNullOrWhiteSpace(artwork);
+        if (width <= 0f || height <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(width), "Decal size must be positive.");
+
+        var frame = CadLookFaces.Require(document, entity, face);
+        var look = EnsureFace(entity, frame);
+        look.Decals ??= [];
+        var decal = new CadFaceDecal
+        {
+            Name = string.IsNullOrWhiteSpace(name) ? artwork.Trim() : name.Trim(),
+            Artwork = artwork.Trim(),
+            Order = order,
+            U = u,
+            V = v,
+            Width = width,
+            Height = height,
+            RotationDeg = rotationDeg,
+        };
+        look.Decals.Add(decal);
+        try
+        {
+            CadDecalOccupancy.Validate(frame.Name, look.Decals);
+        }
+        catch
+        {
+            look.Decals.Remove(decal);
+            throw;
+        }
+
+        return decal;
+    }
+
+    public static void Validate(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        foreach (var entity in document.Entities)
+        {
+            if (entity.Faces is null)
+                continue;
+            foreach (var face in entity.Faces)
+                CadDecalOccupancy.Validate(face.Name, face.Decals);
+        }
+    }
+
+    public static CadResolvedMaterial Stock(CadDocument document, CadEntity entity)
+    {
+        var probe = new CadEntity
+        {
+            Material = CadCoatingPresets.IsCoating(entity.Material) ? null : entity.Material,
+            ShapeId = entity.ShapeId,
+            Color = entity.Color,
+            Properties = entity.Properties,
+        };
+        return CadMaterialLibrary.For(document).Resolve(probe);
+    }
+
+    private static string? EffectiveCoating(CadEntity entity)
+    {
+        if (!string.IsNullOrWhiteSpace(entity.Coating))
+            return entity.Coating;
+        return CadCoatingPresets.IsCoating(entity.Material) ? entity.Material : null;
+    }
+
+    private static CadResolvedMaterial Shade(CadDocument document, CadResolvedMaterial stock, string? coating)
+    {
+        if (string.IsNullOrWhiteSpace(coating))
+            return stock;
+        if (CadCoatingPresets.TryGet(coating, out var preset))
+        {
+            return new CadResolvedMaterial
+            {
+                Name = stock.Name,
+                Albedo = [preset.Albedo[0], preset.Albedo[1], preset.Albedo[2]],
+                Roughness = preset.Roughness,
+                Metalness = preset.Metalness,
+                Density = stock.Density,
+                Emission = stock.Emission,
+                Coat = preset.Coat,
+                Sheen = preset.Sheen,
+                Surface = preset.Surface ?? preset.Name,
+            };
+        }
+
+        var painted = CadMaterialLibrary.For(document).Resolve(new CadEntity
+        {
+            Material = stock.Name,
+            Coating = coating,
+        });
+        return new CadResolvedMaterial
+        {
+            Name = stock.Name,
+            Albedo = painted.Albedo,
+            Roughness = painted.Roughness,
+            Metalness = painted.Metalness,
+            Density = stock.Density,
+            Emission = stock.Emission,
+            Coat = painted.Coat,
+            Sheen = painted.Sheen,
+            Surface = painted.Surface,
+        };
+    }
+
+    private static CadFaceLook? FindFace(CadEntity entity, string name) =>
+        entity.Faces?.FirstOrDefault(face => string.Equals(face.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    private static CadFaceLook EnsureFace(CadEntity entity, CadFaceInfo frame)
+    {
+        entity.Faces ??= [];
+        var existing = FindFace(entity, frame.Name);
+        if (existing is not null)
+            return existing;
+        var created = new CadFaceLook
+        {
+            Name = frame.Name,
+            Sample = [frame.Origin.X, frame.Origin.Y, frame.Origin.Z],
+            Normal = [frame.Normal.X, frame.Normal.Y, frame.Normal.Z],
+        };
+        entity.Faces.Add(created);
+        return created;
+    }
+}

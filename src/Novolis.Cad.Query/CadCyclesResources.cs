@@ -50,13 +50,27 @@ public sealed class CadCyclesResources
             V color = solid.Color;
             if (entities.TryGetValue(solid.EntityId, out var entity))
             {
-                var material = library.Resolve(entity);
+                var material = CadLook.Stock(document, entity);
                 color = Rgb(material.Albedo);
                 finish = FromMaterial(material);
+                if (!string.IsNullOrWhiteSpace(entity.Coating) || CadCoatingPresets.IsCoating(entity.Material))
+                {
+                    var coated = CadLook.Shade(document, entity, V.UnitY);
+                    color = Rgb(coated.Albedo);
+                    finish = FromMaterial(coated);
+                }
             }
             else
             {
                 finish = CadStillRig.DefaultFinish(solid);
+            }
+
+            if (entities.TryGetValue(solid.EntityId, out var lookEntity)
+                && CadLookAtlas.TryBake(document, solid, lookEntity, out var texture, out var uv))
+            {
+                var shade = CadLook.Shade(document, lookEntity, V.UnitY);
+                color = Rgb(shade.Albedo);
+                finish = FromMaterial(shade) with { Texture = texture, UV = uv, Decal = true };
             }
 
             if (overlay?.Invoke(solid) is { } extra)

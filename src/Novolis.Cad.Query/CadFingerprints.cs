@@ -58,7 +58,7 @@ public sealed record CadFingerprints(string Geometry, string Physics, string Cla
         var classification = Of(new { document.Layers, document.Properties,
             Items = entities.Select(e => new { e.Id, e.Name, e.Kind, e.Tags, e.SpaceIds, e.ParentId, e.LayerId, e.Level, e.Visible }) });
         var appearance = Of(new { CadMaterialLibrary.For(document).Shapes,
-            Items = entities.Select(e => new { e.Id, e.Style, e.Material, e.Color, e.ShapeId }) });
+            Items = entities.Select(e => new { e.Id, e.Style, e.Material, e.Coating, e.Faces, e.Color, e.ShapeId }) });
         var lighting = Of(entities.Select(e => new { e.Id, e.Intensity }));
         // Keep all properties and features as a conservative guard for application-defined
         // motion, anchors and render treatments that are invisible in a static scene.

@@ -36,10 +36,10 @@ public sealed class CadMaterialLibraryTests
     {
         var document = new CadDocument();
         var yellow = CadMaterialLibrary.For(document).Resolve(new CadEntity { Material = "Industrial-yellow" });
-        await Assert.That(yellow.Name).IsEqualTo("Industrial-yellow");
         await Assert.That(yellow.Metalness).IsLessThan(0.2f);
         await Assert.That(yellow.Albedo[0]).IsGreaterThan(0.85f);
         await Assert.That(yellow.Albedo[1]).IsGreaterThan(0.65f);
+        await Assert.That(yellow.Density).IsEqualTo(0f);
     }
 
     [Test]
@@ -72,6 +72,21 @@ public sealed class CadMaterialLibraryTests
         await Assert.That(resolved.Roughness).IsEqualTo(0.11f);
         await Assert.That(resolved.Metalness).IsEqualTo(0.22f);
         await Assert.That(resolved.Density).IsEqualTo(7000f);
+    }
+
+    [Test]
+    public async Task Resolve_StainlessWithYellowCoating_KeepsStockDensity()
+    {
+        var document = new CadDocument();
+        var resolved = CadMaterialLibrary.For(document).Resolve(new CadEntity
+        {
+            Material = "Stainless",
+            Coating = "Industrial-yellow",
+        });
+        await Assert.That(resolved.Name).IsEqualTo("Stainless");
+        await Assert.That(resolved.Density).IsEqualTo(8000f);
+        await Assert.That(resolved.Albedo[0]).IsGreaterThan(0.85f);
+        await Assert.That(resolved.Metalness).IsLessThan(0.2f);
     }
 
     [Test]

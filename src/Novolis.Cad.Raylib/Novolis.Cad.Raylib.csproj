@@ -2,6 +2,8 @@
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>GPU stills and offline camera playback for prepared CAD scenes.</Description>
+    <!-- Offscreen stills issue OpenGL in the Raylib context. Silk stays inside this renderer. -->
+    <NoWarn>$(NoWarn);NOV2015</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Novolis.Cad.Query/Novolis.Cad.Query.csproj" />

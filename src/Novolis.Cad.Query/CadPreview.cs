@@ -77,34 +77,42 @@ public static class CadPreview
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var frame = BuildFrame(document, view, solidId, classification, solidIds);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
-        var svg = SvgMarkup.Document(doc =>
+        try
         {
-            doc.Width(frame.View.PixelWidth)
-                .Height(frame.View.PixelHeight)
-                .ViewBox(0, 0, frame.View.PixelWidth, frame.View.PixelHeight);
-            doc.Rect(0, 0, frame.View.PixelWidth, frame.View.PixelHeight, r =>
-                r.Fill(SvgPaint.Color("#eceef2")).Stroke(SvgPaint.None));
-            foreach (var tri in frame.Triangles)
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".");
+            var svg = SvgMarkup.Document(doc =>
             {
-                doc.Polygon(
-                    [
-                        new SvgPoint(tri.A.X, tri.A.Y),
-                        new SvgPoint(tri.B.X, tri.B.Y),
-                        new SvgPoint(tri.C.X, tri.C.Y),
-                    ],
-                    p => p.Fill(SvgPaint.Color(tri.Hex)).Stroke(SvgPaint.None));
-            }
+                doc.Width(frame.View.PixelWidth)
+                    .Height(frame.View.PixelHeight)
+                    .ViewBox(0, 0, frame.View.PixelWidth, frame.View.PixelHeight);
+                doc.Rect(0, 0, frame.View.PixelWidth, frame.View.PixelHeight, r =>
+                    r.Fill(SvgPaint.Color("#eceef2")).Stroke(SvgPaint.None));
+                foreach (var tri in frame.Triangles)
+                {
+                    doc.Polygon(
+                        [
+                            new SvgPoint(tri.A.X, tri.A.Y),
+                            new SvgPoint(tri.B.X, tri.B.Y),
+                            new SvgPoint(tri.C.X, tri.C.Y),
+                        ],
+                        p => p.Fill(SvgPaint.Color(SvgHex(tri))).Stroke(SvgPaint.None));
+                }
 
-            foreach (var edge in frame.Edges)
-            {
-                doc.Line(
-                    new SvgPoint(edge.A.X, edge.A.Y),
-                    new SvgPoint(edge.B.X, edge.B.Y),
-                    line => line.Stroke(SvgPaint.Color("#282c34")).StrokeWidth(1.1));
-            }
-        });
-        File.WriteAllText(path, svg.ToString());
+                foreach (var edge in frame.Edges)
+                {
+                    doc.Line(
+                        new SvgPoint(edge.A.X, edge.A.Y),
+                        new SvgPoint(edge.B.X, edge.B.Y),
+                        line => line.Stroke(SvgPaint.Color("#282c34")).StrokeWidth(1.1));
+                }
+            });
+            File.WriteAllText(path, svg.ToString());
+        }
+        finally
+        {
+            foreach (var atlas in frame.Atlases)
+                atlas.Dispose();
+        }
     }
 
     internal static CadView Resolve(Func<CadView, CadView>? camera)
@@ -121,23 +129,31 @@ public static class CadPreview
         IReadOnlyCollection<Guid>? solidIds)
     {
         var frame = BuildFrame(document, view, solidId, classification, solidIds);
-        var width = frame.View.PixelWidth;
-        var height = frame.View.PixelHeight;
-        var pixels = new SKColor[width * height];
-        var depth = new float[width * height];
-        Array.Fill(pixels, new SKColor(236, 238, 242));
-        Array.Fill(depth, float.PositiveInfinity);
+        try
+        {
+            var width = frame.View.PixelWidth;
+            var height = frame.View.PixelHeight;
+            var pixels = new SKColor[width * height];
+            var depth = new float[width * height];
+            Array.Fill(pixels, new SKColor(236, 238, 242));
+            Array.Fill(depth, float.PositiveInfinity);
 
-        foreach (var tri in frame.Triangles)
-            Rasterize(tri, pixels, depth, width, height);
+            foreach (var tri in frame.Triangles)
+                Rasterize(tri, pixels, depth, width, height);
 
-        var ink = new SKColor(40, 44, 52);
-        foreach (var edge in frame.Edges)
-            RasterizeEdge(edge, pixels, depth, width, height, ink);
+            var ink = new SKColor(40, 44, 52);
+            foreach (var edge in frame.Edges)
+                RasterizeEdge(edge, pixels, depth, width, height, ink);
 
-        var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        bitmap.Pixels = pixels;
-        return bitmap;
+            var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            bitmap.Pixels = pixels;
+            return bitmap;
+        }
+        finally
+        {
+            foreach (var atlas in frame.Atlases)
+                atlas.Dispose();
+        }
     }
 
     private static void Rasterize(PreviewTriangle tri, SKColor[] pixels, float[] depth, int width, int height)
@@ -181,7 +197,16 @@ public static class CadPreview
         if (z >= depth[i])
             return;
         depth[i] = z;
-        pixels[i] = Lerp(tri.ColorA, tri.ColorB, tri.ColorC, w0, w1, w2, invZa, invZb, invZc, invZ);
+        var shaded = Lerp(tri.ColorA, tri.ColorB, tri.ColorC, w0, w1, w2, invZa, invZb, invZc, invZ);
+        if (tri.Atlas is { } atlas)
+        {
+            var u = (w0 * tri.Ua * invZa + w1 * tri.Ub * invZb + w2 * tri.Uc * invZc) / invZ;
+            var v = (w0 * tri.Va * invZa + w1 * tri.Vb * invZb + w2 * tri.Vc * invZc) / invZ;
+            pixels[i] = Tint(CadLookAtlas.Sample(atlas, u, v), shaded, tri.Albedo);
+            return;
+        }
+
+        pixels[i] = shaded;
     }
 
     private static bool TryWeights(
@@ -387,25 +412,29 @@ public static class CadPreview
         var light = Vector3.Normalize(new Vector3(0.35f, 0.8f, 0.45f));
         var triangles = new List<PreviewTriangle>();
         var edges = new List<PreviewEdge>();
-        var library = CadMaterialLibrary.For(document);
+        var atlases = new List<SKBitmap>();
         foreach (var part in CadStlWriter.CollectTourParts(document, solidId, classification, solidIds: solidIds))
         {
             var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
-            var material = entity is null ? null : library.Resolve(entity);
-            AddPart(part.Mesh, part.Color, material, eye, right, up, forward, tanHalf, aspect, view, light, triangles, edges);
+            AddPart(document, entity, part.Mesh, part.Color, eye, right, up, forward, tanHalf, aspect, view, light, triangles, edges, atlases);
         }
 
         if (triangles.Count == 0)
+        {
+            foreach (var atlas in atlases)
+                atlas.Dispose();
             throw new InvalidOperationException("Document has no evaluable mesh for preview.");
+        }
 
         triangles.Sort((x, y) => y.Depth.CompareTo(x.Depth));
-        return new PreviewFrame(view, triangles, edges);
+        return new PreviewFrame(view, triangles, edges, atlases);
     }
 
     private static void AddPart(
+        CadDocument document,
+        CadEntity? entity,
         EditableMesh mesh,
         float[]? color,
-        CadResolvedMaterial? material,
         Vector3 eye,
         Vector3 right,
         Vector3 up,
@@ -415,8 +444,20 @@ public static class CadPreview
         CadView view,
         Vector3 light,
         List<PreviewTriangle> triangles,
-        List<PreviewEdge> edges)
+        List<PreviewEdge> edges,
+        List<SKBitmap> atlases)
     {
+        var look = entity is null ? null : CadLook.Resolve(document, entity);
+        SKBitmap? atlas = null;
+        float[][]? uv = null;
+        if (entity is not null
+            && CadLookAtlas.TryBake(document, mesh.Vertices, mesh.Indices, entity, out var texture, out uv))
+        {
+            atlas = SKBitmap.Decode(texture);
+            if (atlas is not null)
+                atlases.Add(atlas);
+        }
+
         var normals = SmoothNormals(mesh);
         var faces = new List<PreviewFace>(mesh.TriangleCount);
         for (var i = 0; i < mesh.Indices.Count; i += 3)
@@ -439,7 +480,26 @@ public static class CadPreview
                 || !TryProject(wb, eye, right, up, forward, tanHalf, aspect, view, out var pb, out var zb)
                 || !TryProject(wc, eye, right, up, forward, tanHalf, aspect, view, out var pc, out var zc))
                 continue;
+            var material = FaceShade(look, normal);
             var depth = (za + zb + zc) / 3f;
+            var ua = 0f;
+            var va = 0f;
+            var ub = 0f;
+            var vb = 0f;
+            var uc = 0f;
+            var vc = 0f;
+            if (uv is not null)
+            {
+                var ca = CadLookAtlas.CornerUv(uv, mesh.Indices, mesh.Vertices, i);
+                var cb = CadLookAtlas.CornerUv(uv, mesh.Indices, mesh.Vertices, i + 1);
+                var cc = CadLookAtlas.CornerUv(uv, mesh.Indices, mesh.Vertices, i + 2);
+                ua = ca[0];
+                va = ca[1];
+                ub = cb[0];
+                vb = cb[1];
+                uc = cc[0];
+                vc = cc[1];
+            }
             triangles.Add(new PreviewTriangle(
                 pa,
                 pb,
@@ -450,7 +510,15 @@ public static class CadPreview
                 Paint(normals[ia], light, Vector3.Normalize(eye - wa), color, material),
                 Paint(normals[ib], light, Vector3.Normalize(eye - wb), color, material),
                 Paint(normals[ic], light, Vector3.Normalize(eye - wc), color, material),
-                depth));
+                depth,
+                atlas,
+                ua,
+                va,
+                ub,
+                vb,
+                uc,
+                vc,
+                Albedo(material)));
         }
 
         var weld = new int[mesh.VertexCount];
@@ -544,6 +612,39 @@ public static class CadPreview
     private static (int, int, int) Quant(Vector3 point) =>
         ((int)MathF.Round(point.X * 10000f), (int)MathF.Round(point.Y * 10000f), (int)MathF.Round(point.Z * 10000f));
 
+    private static CadResolvedMaterial? FaceShade(CadResolvedLook? look, Vector3 normal)
+    {
+        if (look is null)
+            return null;
+        var face = CadLookFaces.Match(look.Faces.Select(item => item.Frame).ToArray(), normal);
+        if (face is { } hit)
+        {
+            var resolved = look.Faces.FirstOrDefault(item =>
+                string.Equals(item.Name, hit.Name, StringComparison.OrdinalIgnoreCase));
+            if (resolved is not null)
+                return resolved.Shade;
+        }
+
+        return look.Material;
+    }
+
+    private static SKColor Albedo(CadResolvedMaterial? material)
+    {
+        if (material is null)
+            return new SKColor(160, 176, 188);
+        return new SKColor(Channel(material.Albedo[0]), Channel(material.Albedo[1]), Channel(material.Albedo[2]));
+    }
+
+    private static SKColor Tint(SKColor ink, SKColor shaded, SKColor albedo)
+    {
+        float Scale(byte lit, byte stock) => stock <= 1 ? lit / 255f : lit / (float)stock;
+        return new SKColor(
+            Channel(ink.Red / 255f * Scale(shaded.Red, albedo.Red)),
+            Channel(ink.Green / 255f * Scale(shaded.Green, albedo.Green)),
+            Channel(ink.Blue / 255f * Scale(shaded.Blue, albedo.Blue)),
+            ink.Alpha);
+    }
+
     private static SKColor Paint(
         Vector3 normal,
         Vector3 light,
@@ -614,7 +715,15 @@ public static class CadPreview
         SKColor ColorA,
         SKColor ColorB,
         SKColor ColorC,
-        float Depth)
+        float Depth,
+        SKBitmap? Atlas,
+        float Ua,
+        float Va,
+        float Ub,
+        float Vb,
+        float Uc,
+        float Vc,
+        SKColor Albedo)
     {
         public string Hex
         {
@@ -628,9 +737,26 @@ public static class CadPreview
         }
     }
 
+    private static string SvgHex(PreviewTriangle tri)
+    {
+        if (tri.Atlas is not { } atlas)
+            return tri.Hex;
+        var ink = CadLookAtlas.Sample(atlas, (tri.Ua + tri.Ub + tri.Uc) / 3f, (tri.Va + tri.Vb + tri.Vc) / 3f);
+        var shaded = new SKColor(
+            (byte)((tri.ColorA.Red + tri.ColorB.Red + tri.ColorC.Red) / 3),
+            (byte)((tri.ColorA.Green + tri.ColorB.Green + tri.ColorC.Green) / 3),
+            (byte)((tri.ColorA.Blue + tri.ColorB.Blue + tri.ColorC.Blue) / 3));
+        var tinted = Tint(ink, shaded, tri.Albedo);
+        return $"#{tinted.Red:x2}{tinted.Green:x2}{tinted.Blue:x2}";
+    }
+
     private readonly record struct PreviewEdge(Vector2 A, Vector2 B, float Za, float Zb);
 
     private readonly record struct PreviewFace(int A, int B, int C, Vector3 Normal, bool Front);
 
-    private sealed record PreviewFrame(CadView View, List<PreviewTriangle> Triangles, List<PreviewEdge> Edges);
+    private sealed record PreviewFrame(
+        CadView View,
+        List<PreviewTriangle> Triangles,
+        List<PreviewEdge> Edges,
+        List<SKBitmap> Atlases);
 }

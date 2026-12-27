@@ -167,8 +167,10 @@ else:
                 return t
 
             uv = mesh.uv_layers.new()
+            coords = style["UV"]
+            per_corner = len(coords) == len(mesh.loops)
             for loop in mesh.loops:
-                uv.data[loop.index].uv = style["UV"][loop.vertex_index]
+                uv.data[loop.index].uv = coords[loop.index if per_corner else loop.vertex_index]
             t = image(style["Texture"])
             base = t.outputs["Color"]
             if style.get("Decal"):

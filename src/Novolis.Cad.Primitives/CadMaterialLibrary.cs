@@ -83,6 +83,13 @@ public sealed class CadMaterialLibrary
         var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var preset in CadMaterialPresets.Names)
             names.Add(preset);
+        foreach (var coating in CadCoatingPresets.Names)
+            names.Add(coating);
+        foreach (var coating in Shapes.Coatings)
+        {
+            if (!string.IsNullOrWhiteSpace(coating.Name))
+                names.Add(coating.Name);
+        }
         foreach (var shape in Shapes.Shapes)
         {
             if (!string.IsNullOrWhiteSpace(shape.Name))
@@ -103,6 +110,8 @@ public sealed class CadMaterialLibrary
 
         var shape = CadMaterialPresets.TryGet(name, out var preset)
             ? CadMaterialPresets.ToShape(preset)
+            : CadCoatingPresets.TryGet(name, out var coating)
+            ? CoatingShape(coating)
             : new CadCatalogShape
             {
                 Name = name.Trim(),
@@ -127,15 +136,26 @@ public sealed class CadMaterialLibrary
     public CadResolvedMaterial Resolve(CadEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
+        var coatingName = entity.Coating;
+        var stockName = entity.Material;
+        if (string.IsNullOrWhiteSpace(coatingName) && CadCoatingPresets.IsCoating(stockName))
+        {
+            coatingName = stockName;
+            stockName = null;
+        }
+
         CadCatalogShape? shape = null;
         if (entity.ShapeId is Guid id)
             _shapes.TryGetValue(id, out shape);
-        if (shape is null && !string.IsNullOrWhiteSpace(entity.Material))
-            _byName.TryGetValue(entity.Material, out shape);
+        if (shape is not null && CadCoatingPresets.IsCoating(shape.Extensions?.Material?.Preset ?? shape.Name))
+            shape = null;
+        if (shape is null && !string.IsNullOrWhiteSpace(stockName))
+            _byName.TryGetValue(stockName, out shape);
 
         CadMaterialPreset? preset = null;
+
         if (shape is null)
-            CadMaterialPresets.TryGet(entity.Material, out preset!);
+            CadMaterialPresets.TryGet(stockName, out preset!);
         else
             CadMaterialPresets.TryGet(shape.Extensions?.Material?.Preset ?? shape.Name, out preset!);
 
@@ -144,16 +164,16 @@ public sealed class CadMaterialLibrary
         var name = material?.Preset
             ?? shape?.Name
             ?? preset?.Name
-            ?? (string.IsNullOrWhiteSpace(entity.Material) ? "unspecified" : entity.Material!);
+            ?? (string.IsNullOrWhiteSpace(stockName) ? "unspecified" : stockName!);
         var density = material?.Density ?? preset?.Density ?? 0f;
         if (density <= 0f)
             CadMaterials.TryDensity(name, out density);
         if (density <= 0f)
-            CadMaterials.TryDensity(entity.Material, out density);
+            CadMaterials.TryDensity(stockName, out density);
         if (TryProperty(entity, "density", out var storedDensity) && storedDensity > 0f)
             density = storedDensity;
 
-        return new CadResolvedMaterial
+        var resolved = new CadResolvedMaterial
         {
             Name = name,
             Albedo = albedo,
@@ -167,6 +187,9 @@ public sealed class CadMaterialLibrary
             ReliefMm = PropertyOr(entity, "reliefMm", material?.ReliefMm ?? preset?.ReliefMm ?? 0f),
             Surface = material?.Surface ?? material?.Preset ?? preset?.Surface ?? shape?.Name,
         };
+        return CadCoatingPresets.TryGet(coatingName, out var coating)
+            ? ApplyCoating(resolved, coating)
+            : resolved;
     }
 
     public static void ClearFinishOverrides(CadEntity entity)
@@ -188,6 +211,45 @@ public sealed class CadMaterialLibrary
 
     private static readonly string[] FinishKeys =
         ["roughness", "metalness", "coat", "sheen", "emission", "grainMm", "reliefMm", "density"];
+
+    private static CadResolvedMaterial ApplyCoating(CadResolvedMaterial stock, CadCoatingPreset coating) =>
+        new()
+        {
+            Name = stock.Name,
+            Albedo = [coating.Albedo[0], coating.Albedo[1], coating.Albedo[2]],
+            Roughness = coating.Roughness,
+            Metalness = coating.Metalness,
+            Density = stock.Density,
+            Emission = stock.Emission,
+            Coat = coating.Coat,
+            Sheen = coating.Sheen,
+            GrainMm = 0f,
+            ReliefMm = 0f,
+            Surface = coating.Surface ?? coating.Name,
+        };
+
+    private static CadCatalogShape CoatingShape(CadCoatingPreset coating) =>
+        new()
+        {
+            Name = coating.Name,
+            Extensions = new CadShapeExtensions
+            {
+                Appearance = new CadAppearanceExtension
+                {
+                    Fill = new CadFill { Enabled = true, Color = [coating.Albedo[0], coating.Albedo[1], coating.Albedo[2]] },
+                },
+                Material = new CadMaterialExtension
+                {
+                    Preset = coating.Name,
+                    Albedo = [coating.Albedo[0], coating.Albedo[1], coating.Albedo[2]],
+                    Roughness = coating.Roughness,
+                    Metalness = coating.Metalness,
+                    Coat = coating.Coat,
+                    Sheen = coating.Sheen,
+                    Surface = coating.Surface ?? coating.Name,
+                },
+            },
+        };
 
     private void Index(CadCatalogShape shape)
     {

@@ -47,6 +47,12 @@ public sealed class CadEntity : IJsonOnDeserialized
 
     public string? Material { get; set; }
 
+    /// <summary>Whole-part coating. Face coatings override this on named faces.</summary>
+    public string? Coating { get; set; }
+
+    /// <summary>Per-face paint and layered decals. Stock stays in <see cref="Material"/>.</summary>
+    public List<CadFaceLook>? Faces { get; set; }
+
     public float[]? Color { get; set; }
 
     public float[]? A { get; set; }

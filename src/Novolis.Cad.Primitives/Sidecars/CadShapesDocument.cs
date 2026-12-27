@@ -14,4 +14,6 @@ public sealed class CadShapesDocument
     public string? ModifiedAt { get; set; }
     public string? BaseDocument { get; set; }
     public List<CadCatalogShape> Shapes { get; set; } = [];
+    public List<CadCatalogCoating> Coatings { get; set; } = [];
+    public List<CadCatalogDecal> Decals { get; set; } = [];
 }

@@ -49,6 +49,7 @@ ship.Save(@"D:\ship\vessel.cadjson");
 | `CadSession.Measure` / `CadQuery.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
 | `CadSession.ExportBom` / `CadQuery.Bom` | Bill of materials as JSON or CSV |
 | `CadSession.Material` | Named material for density (`steel`, `aluminum`, `oak`, …) |
+| `CadSession.Paint` / `Decal` / `Looks` | Face coating and layered decals. Default decal order is 0. Same-order footprints cannot overlap. |
 | `CadCyclesResources.Translate` | CAD catalog materials and lamp intensity to Cycles finishes and area lights |
 | `CadSession.Validate` / `CadQuery.Validate` | Post-model collider checks: mesh health, volume, and pairwise intersections |
 
