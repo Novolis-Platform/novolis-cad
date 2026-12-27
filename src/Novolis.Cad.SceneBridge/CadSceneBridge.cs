@@ -29,6 +29,8 @@ public static class CadSceneBridge
         {
             if (consumed.Contains(entity.Id))
                 continue;
+            if (!entity.Visible)
+                continue;
             if (options.Classification is { IsEmpty: false }
                 && !CadClassificationQuery.Matches(cad, entity, options.Classification))
                 continue;

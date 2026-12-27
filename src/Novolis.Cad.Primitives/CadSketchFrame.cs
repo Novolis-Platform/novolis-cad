@@ -66,6 +66,36 @@ public readonly record struct CadSketchFrame(Vector3 Origin, Vector3 U, Vector3 
             return new CadSketchFrame(new Vector3(0f, 0f, origin.Z), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ);
         if (span.X <= tol)
             return new CadSketchFrame(new Vector3(origin.X, 0f, 0f), Vector3.UnitY, Vector3.UnitZ, Vector3.UnitX);
+        return FromArbitraryPoints(points, origin, fallbackElevation);
+    }
+
+    private static CadSketchFrame FromArbitraryPoints(
+        IReadOnlyList<Vector3> points,
+        Vector3 origin,
+        float fallbackElevation)
+    {
+        for (var i = 0; i < points.Count - 2; i++)
+        {
+            var a = points[i];
+            for (var j = i + 1; j < points.Count - 1; j++)
+            {
+                var b = points[j];
+                var ab = b - a;
+                if (ab.LengthSquared() < 1e-10f)
+                    continue;
+                for (var k = j + 1; k < points.Count; k++)
+                {
+                    var normal = Vector3.Cross(ab, points[k] - a);
+                    if (normal.LengthSquared() < 1e-10f)
+                        continue;
+                    normal = Vector3.Normalize(normal);
+                    var u = Vector3.Normalize(ab);
+                    var v = Vector3.Normalize(Vector3.Cross(normal, u));
+                    return new CadSketchFrame(origin, u, v, normal);
+                }
+            }
+        }
+
         return Ground(fallbackElevation);
     }
 

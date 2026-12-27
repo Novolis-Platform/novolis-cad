@@ -358,6 +358,21 @@ public sealed class CadVecAndEntityTests
     }
 
     [Test]
+    public async Task SketchFrame_FromPoints_KeepsASlopedPanelPlane()
+    {
+        var frame = CadSketchFrame.FromPoints(
+        [
+            new Vector3(-0.9f, 0.75f, 2.59f),
+            new Vector3(0.9f, 0.75f, 2.59f),
+            new Vector3(1.5f, 2.4f, -0.21f),
+            new Vector3(-1.5f, 2.4f, -0.21f),
+        ]);
+        await Assert.That(MathF.Abs(frame.Normal.Y)).IsGreaterThan(0.2f);
+        await Assert.That(MathF.Abs(frame.Normal.Z)).IsGreaterThan(0.2f);
+        await Assert.That(frame.Normal.Length()).IsEqualTo(1f).Within(0.001f);
+    }
+
+    [Test]
     public async Task CadWorkspaceMapping_ParsesAllAliases()
     {
         await Assert.That(CadWorkspaceMapping.Parse("modeler")).IsEqualTo(CadWorkspace.Modeling);

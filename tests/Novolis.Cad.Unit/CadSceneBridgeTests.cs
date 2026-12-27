@@ -138,6 +138,31 @@ public sealed class CadSceneBridgeTests
     }
 
     [Test]
+    public async Task ToSceneDocument_SkipsHiddenEntities()
+    {
+        var cad = new CadDocument { Name = "HiddenFixture" };
+        cad.Entities.Add(new CadEntity
+        {
+            Kind = "box",
+            Name = "Shown",
+            Center = [0, 0.5f, 0],
+            HalfExtents = [0.4f, 0.4f, 0.4f],
+        });
+        cad.Entities.Add(new CadEntity
+        {
+            Kind = "box",
+            Name = "Hidden hatch slab",
+            Center = [0, 1.5f, 0],
+            HalfExtents = [0.4f, 0.8f, 0.05f],
+            Visible = false,
+        });
+
+        var scene = CadSceneBridge.ToSceneDocument(cad);
+        await Assert.That(scene.Nodes.OfType<MeshNode>().Select(node => node.Name)).Contains("Shown");
+        await Assert.That(scene.Nodes.OfType<MeshNode>().Any(node => node.Name == "Hidden hatch slab")).IsFalse();
+    }
+
+    [Test]
     public async Task SolidTessellator_Tube_KeepsOpenBore()
     {
         var tube = CadSolidTessellator.Tube(1.43f, 1.25f, 0.79f, 24);
