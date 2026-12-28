@@ -95,7 +95,7 @@ public static class CadLookFaces
     public static CadFaceInfo? Match(IReadOnlyList<CadFaceInfo> faces, Vector3 normal)
     {
         CadFaceInfo? best = null;
-        var bestDot = 0.85f;
+        var bestDot = float.NegativeInfinity;
         foreach (var face in faces)
         {
             var dot = Vector3.Dot(Vector3.Normalize(face.Normal), Vector3.Normalize(normal));

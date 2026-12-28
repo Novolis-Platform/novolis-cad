@@ -101,4 +101,18 @@ public sealed class CadLookAtlasTests
             await Assert.That(MathF.Abs(sessionFace.Height - meshFace.Height)).IsLessThan(0.0002f);
         }
     }
+
+    [Test]
+    public async Task Match_AssignsASlopedNormalToTheNearestFace()
+    {
+        var session = CadSession.Create("sloped-match");
+        session.Add(Body.Box(0.100f, 0.060f, 0.012f, "plate"), "plate");
+        var entity = session.Document.Entities.Single(item => item.Name == "plate");
+        var faces = CadLookFaces.List(session.Document, entity);
+        var sloped = Vector3.Normalize(new Vector3(0.15f, 0.70f, 0.55f));
+        var hit = CadLookFaces.Match(faces, sloped);
+        await Assert.That(hit).IsNotNull();
+        await Assert.That(hit!.Value.Name).IsEqualTo("top");
+        await Assert.That(Vector3.Dot(Vector3.Normalize(hit.Value.Normal), sloped)).IsLessThan(0.85f);
+    }
 }

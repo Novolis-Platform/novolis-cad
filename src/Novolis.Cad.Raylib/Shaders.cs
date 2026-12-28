@@ -12,7 +12,7 @@ internal static class Shaders
         layout(location=5) in vec4 extra;
         layout(location=6) in vec4 film;
         uniform vec3 eye,forwardDir,rightDir;
-        uniform vec2 lens;
+        uniform vec2 lens,clip;
         out vec3 p,n,c;
         out vec2 coord;
         out vec4 finish;
@@ -21,7 +21,7 @@ internal static class Shaders
         void main(){
             p=position-eye;
             float z=dot(p,forwardDir);
-            gl_Position=vec4(lens*vec2(dot(p,rightDir),dot(p,cross(forwardDir,rightDir))),1.0004*z-.04,z);
+            gl_Position=vec4(lens*vec2(dot(p,rightDir),dot(p,cross(forwardDir,rightDir))),clip.x*z+clip.y,z);
             n=normal;c=base;coord=uv;finish=surface;lobe=extra;glass=film;
         }
         """;
@@ -83,7 +83,7 @@ internal static class Shaders
         uniform int count,enhanced,regions;
         uniform vec3 eye,mid[16],spanBox[16],bounce[16];
         uniform vec3 forwardDir,rightDir;
-        uniform vec2 lens;
+        uniform vec2 lens,depthClip;
         vec3 environment(vec3 start,vec3 ray,vec3 sky){
             vec3 up=cross(forwardDir,rightDir);
             float stepSize=.025;
@@ -163,7 +163,7 @@ internal static class Shaders
                     vec2 xy=(samplePoint-.5)/.115;
                     vec3 ray=axis[i]+side[i]*xy.x+up*xy.y;
                     float denom=-dot(ray,n);
-                    float ref=1.0002-.02*max(denom,.0)/plane;
+                    float ref=depthClip.x-depthClip.y*max(denom,.0)/plane;
                     vis+=texture(depths,vec4(samplePoint,layerId[i],ref))*.125;
                 }
                 vec3 light=tint[i]*sqrt(max(0.,dot(-l,axis[i])))*.13/(.48+dd)*(.018+.982*vis)*(1.-smoothstep(.4,.5,edge));

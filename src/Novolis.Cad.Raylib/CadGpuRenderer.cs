@@ -26,7 +26,16 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     readonly uint[] targets = new uint[5];
     readonly List<(uint texture,int first,uint count)> batches = [];
     readonly CadAreaLight[] lights;
+    readonly CadTourSolid[] solids;
     bool disposed;
+    // 2 cm near keeps cabin close-ups. 4 km far covers exterior heroes; alongside aims at 98 m.
+    // Shadow maps keep that near plane. The camera pass raises near from the closest solid so
+    // 8 mm hull plate does not z-fight at exterior distances.
+    const float Near=0.02f, Far=4000f;
+    static readonly float ClipA=(Far+Near)/(Far-Near);
+    static readonly float ClipC=2f*Far*Near/(Far-Near);
+    static readonly float DepthBias=(ClipA+1f)*0.5f;
+    static readonly float DepthScale=ClipC*0.5f;
 
     /// <summary>Upload geometry and texture bindings once. Dimensions are output pixels.</summary>
     public CadGpuRenderer(CadCyclesResources scene, IEnumerable<CadAreaLight> sources, string folder, int width, int height, IReadOnlyList<AmbientVolume>? volumes=null, int scale=1)
@@ -40,6 +49,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         this.width=width;
         this.height=height;
         lights=sources.Where(l=>l.Watts>0).ToArray();
+        solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
         Window.SetConfigFlags(WindowStateFlags.Hidden);
         Window.Init(64,64,"CAD capture");
         try
@@ -52,7 +62,10 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.Viewport(0,0,(uint)width,(uint)height);
             geometry=Program(Shaders.Vertex,Shaders.Material);
             composite=Program(Shaders.Screen,Shaders.Composite);
+            gl.UseProgram(geometry);
+            gl.Uniform2(gl.GetUniformLocation(geometry,"clip"),ClipA,-ClipC);
             gl.UseProgram(composite);
+            gl.Uniform2(gl.GetUniformLocation(composite,"depthClip"),DepthBias,DepthScale);
             gl.Uniform1(gl.GetUniformLocation(composite,"regions"),volumes?.Count??0);
             for(int i=0;i<(volumes?.Count??0);i++)
             {
@@ -148,6 +161,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         {
             gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
             gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
+            gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureWrapS,(int)GLEnum.ClampToEdge);
+            gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureWrapT,(int)GLEnum.ClampToEdge);
         }
         return tex;
     }
@@ -221,6 +236,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         var shader=Program(Shaders.Vertex,"#version 330 core\nvoid main(){}");
         gl.UseProgram(shader);
         gl.Uniform2(gl.GetUniformLocation(shader,"lens"),.23f,.23f);
+        gl.Uniform2(gl.GetUniformLocation(shader,"clip"),ClipA,-ClipC);
         var grid=new RadianceGrid(lights.Select(x=>x.Eye));
         float[] distances=new float[Size*Size];
         for(int i=0;i<lights.Length;i++)
@@ -235,7 +251,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.DrawArrays(PrimitiveType.Triangles,0,(uint)batches.Sum(b=>(int)b.count));
             fixed(float* values=distances)
                 gl.ReadPixels(0,0,Size,Size,PixelFormat.DepthComponent,PixelType.Float,values);
-            grid.Scatter(l.Eye,axis,Side(axis),l.Tint*(float)l.Watts,distances,Size);
+            grid.Scatter(l.Eye,axis,Side(axis),l.Tint*(float)l.Watts,distances,Size,DepthBias,DepthScale);
         }
         irradiance=grid.Upload(gl,composite);
         gl.DeleteFramebuffer(pass);
@@ -272,6 +288,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.Uniform3(gl.GetUniformLocation(geometry,"forwardDir"),f);
         gl.Uniform3(gl.GetUniformLocation(geometry,"rightDir"),r);
         gl.Uniform2(gl.GetUniformLocation(geometry,"lens"),(float)view.LensMm/18,(float)view.LensMm*width/(18*height));
+        float near=ViewNear(view.Eye);
+        float clipA=(Far+near)/(Far-near), clipC=2f*Far*near/(Far-near);
+        gl.Uniform2(gl.GetUniformLocation(geometry,"clip"),clipA,-clipC);
         gl.ActiveTexture(TextureUnit.Texture0);
         foreach(var (texture,first,count) in batches)
         {
@@ -326,6 +345,20 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer,readback);
         fixed(byte* p=pixels)gl.ReadPixels(0,0,(uint)width,(uint)height,PixelFormat.Rgba,PixelType.UnsignedByte,p);
         Check();
+    }
+
+    float ViewNear(V eye)
+    {
+        float closest=float.MaxValue;
+        foreach(var solid in solids)
+        {
+            var delta=V.Max(V.Abs(eye-solid.Center)-solid.Half,V.Zero);
+            closest=MathF.Min(closest,delta.Length());
+            if(closest<=Near)return Near;
+        }
+        if(!float.IsFinite(closest)||closest<=Near)return Near;
+        float near=System.Math.Clamp(closest*0.2f,Near,8f);
+        return MathF.Min(near,closest*0.5f);
     }
 
     /// <summary>Closing the owned context releases all of its GPU objects.</summary>

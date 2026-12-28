@@ -26,13 +26,13 @@ sealed class RadianceGrid
         energy=new V[w*h*d];
     }
 
-    public void Scatter(V source,V axis,V right,V flux,float[] depth,int size)
+    public void Scatter(V source,V axis,V right,V flux,float[] depth,int size,float depthBias,float depthScale)
     {
         var up=V.Cross(axis,right);
         for(int j=1;j<size;j+=2)
         for(int i=1;i<size;i+=2)
         {
-            float z=.02f/(1.0002f-depth[j*size+i]);
+            float z=depthScale/(depthBias-depth[j*size+i]);
             if(z>15||z<.045f)continue;
             V dir=axis+right*((2*(i+.5f)/size-1)/.23f)+up*((2*(j+.5f)/size-1)/.23f);
             var cell=(source+dir*(z-.05f)-origin)/extent*new V(w,h,d);
