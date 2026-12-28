@@ -9,9 +9,8 @@ public static class CadLook
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(entity);
-        var library = CadMaterialLibrary.For(document);
         var stock = Stock(document, entity);
-        var coating = EffectiveCoating(entity);
+        var coating = EffectiveCoating(document, entity);
         var frames = CadLookFaces.List(document, entity);
         var faces = new List<CadResolvedFaceLook>();
         foreach (var frame in frames)
@@ -59,13 +58,8 @@ public static class CadLook
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentException.ThrowIfNullOrWhiteSpace(coating);
         coating = coating.Trim();
-        if (!CadCoatingPresets.TryGet(coating, out _)
-            && CadMaterialLibrary.For(document).Shapes.Coatings.All(item =>
-                !string.Equals(item.Name, coating, StringComparison.OrdinalIgnoreCase)))
-        {
-            CadMaterialLibrary.For(document).Shapes.Coatings.Add(new CadCatalogCoating { Name = coating });
-            CadMaterialLibrary.For(document).Ensure(coating);
-        }
+        if (!CadMaterialLibrary.For(document).IsCoating(coating))
+            CadMaterialLibrary.For(document).EnsureCoating(coating);
 
         if (string.IsNullOrWhiteSpace(face))
         {
@@ -140,28 +134,60 @@ public static class CadLook
 
     public static CadResolvedMaterial Stock(CadDocument document, CadEntity entity)
     {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        var source = StockSource(document, entity);
+        var library = CadMaterialLibrary.For(document);
+        var material = library.IsCoating(source.Material) ? null : source.Material;
+        Guid? shapeId = source.ShapeId;
+        if (shapeId is Guid id)
+        {
+            var shape = library.Shapes.Shapes.FirstOrDefault(item => item.Id == id);
+            if (shape is not null && library.IsCoating(shape.Extensions?.Material?.Preset ?? shape.Name))
+                shapeId = null;
+        }
+
         var probe = new CadEntity
         {
-            Material = CadCoatingPresets.IsCoating(entity.Material) ? null : entity.Material,
-            ShapeId = entity.ShapeId,
-            Color = entity.Color,
-            Properties = entity.Properties,
+            Material = material,
+            ShapeId = shapeId,
+            Color = source.Color,
+            Properties = source.Properties,
         };
-        return CadMaterialLibrary.For(document).Resolve(probe);
+        return library.Resolve(probe);
     }
 
-    private static string? EffectiveCoating(CadEntity entity)
+    private static CadEntity StockSource(CadDocument document, CadEntity entity)
+    {
+        var current = entity;
+        for (var i = 0; i < 16; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(current.Material) || current.ShapeId is not null)
+                return current;
+            var parentId = current.TargetId ?? current.LeftId ?? current.SourceId;
+            if (parentId is not Guid id)
+                return current;
+            var parent = document.Entities.FirstOrDefault(item => item.Id == id);
+            if (parent is null)
+                return current;
+            current = parent;
+        }
+
+        return current;
+    }
+
+    private static string? EffectiveCoating(CadDocument document, CadEntity entity)
     {
         if (!string.IsNullOrWhiteSpace(entity.Coating))
             return entity.Coating;
-        return CadCoatingPresets.IsCoating(entity.Material) ? entity.Material : null;
+        return CadMaterialLibrary.For(document).IsCoating(entity.Material) ? entity.Material : null;
     }
 
     private static CadResolvedMaterial Shade(CadDocument document, CadResolvedMaterial stock, string? coating)
     {
         if (string.IsNullOrWhiteSpace(coating))
             return stock;
-        if (CadCoatingPresets.TryGet(coating, out var preset))
+        if (CadMaterialLibrary.For(document).TryGetCoating(coating, out var preset))
         {
             return new CadResolvedMaterial
             {

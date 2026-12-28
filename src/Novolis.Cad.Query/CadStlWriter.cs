@@ -93,6 +93,8 @@ public static class CadStlWriter
         Guid id)
     {
         var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+        if (entity is { Visible: false })
+            return;
         if (cache.CadMeshes.TryGetValue(id, out var mesh) && mesh.TriangleCount > 0)
         {
             parts.Add((id, NameOf(entity, parts.Count), mesh, ColorOf(document, entity)));

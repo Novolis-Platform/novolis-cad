@@ -73,6 +73,24 @@ public sealed class CadLookTests
         await Assert.That(look.Material.Name).IsEqualTo("Stainless");
     }
 
+    [Test]
+    public async Task BooleanResult_InheritsTargetStock()
+    {
+        var document = Plate();
+        var plate = document.Entities.Single(item => item.Name == "plate");
+        var cut = new CadEntity
+        {
+            Name = "plate",
+            Kind = "boolean",
+            TargetId = plate.Id,
+            LeftId = plate.Id,
+        };
+        document.Entities.Add(cut);
+        var stock = CadLook.Stock(document, cut);
+        await Assert.That(stock.Name).IsEqualTo("Stainless");
+        await Assert.That(stock.Density).IsEqualTo(8000f);
+    }
+
     private static CadDocument Plate()
     {
         var session = CadSession.Create("look");

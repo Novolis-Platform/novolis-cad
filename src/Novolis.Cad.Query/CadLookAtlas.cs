@@ -44,10 +44,14 @@ public static class CadLookAtlas
             var row = i / columns;
             var dest = new SKRectI(col * tile, row * tile, (col + 1) * tile, (row + 1) * tile);
             tiles[face.Name] = dest;
-            PaintFace(canvas, dest, face);
+            PaintFace(canvas, dest, face, document);
         }
 
-        var hash = CadFingerprints.Of(new { entity.Id, entity.Coating, entity.Faces, entity.Material });
+        var artwork = look.Faces
+            .SelectMany(face => face.Decals)
+            .Select(decal => ArtworkStamp(document, decal.Artwork))
+            .ToArray();
+        var hash = CadFingerprints.Of(new { entity.Id, entity.Coating, entity.Faces, entity.Material, artwork });
         var folder = Path.Combine(CadFingerprints.CacheRoot, "looks");
         Directory.CreateDirectory(folder);
         texturePath = Path.Combine(folder, hash + ".png");
@@ -88,6 +92,35 @@ public static class CadLookAtlas
         return true;
     }
 
+    private static string ArtworkStamp(CadDocument document, string artwork)
+    {
+        try
+        {
+            var library = CadMaterialLibrary.For(document);
+            var name = artwork;
+            foreach (var item in library.Shapes.Decals)
+            {
+                if (string.Equals(item.Name, artwork, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrWhiteSpace(item.Artwork))
+                {
+                    name = item.Artwork;
+                    break;
+                }
+            }
+
+            if (CadLookArtwork.IsBuiltIn(name))
+                return name;
+            var path = Path.IsPathRooted(name)
+                ? name
+                : Path.Combine(library.DocumentDirectory ?? ".", name);
+            return File.Exists(path) ? CadFingerprints.Of(File.ReadAllBytes(path)) : name;
+        }
+        catch (Exception)
+        {
+            return artwork;
+        }
+    }
+
     public static float[] CornerUv(float[][] uv, IReadOnlyList<int> indices, IReadOnlyList<Vector3> vertices, int corner)
     {
         if (uv.Length == indices.Count)
@@ -104,7 +137,7 @@ public static class CadLookAtlas
         return atlas.GetPixel(x, y);
     }
 
-    private static void PaintFace(SKCanvas canvas, SKRectI dest, CadResolvedFaceLook face)
+    private static void PaintFace(SKCanvas canvas, SKRectI dest, CadResolvedFaceLook face, CadDocument document)
     {
         var albedo = face.Shade.Albedo;
         using var fill = new SKPaint
@@ -117,7 +150,7 @@ public static class CadLookAtlas
         canvas.DrawRect(dest, fill);
         foreach (var decal in face.Decals)
         {
-            using var art = CadLookArtwork.Load(decal.Artwork);
+            using var art = CadLookArtwork.Load(document, decal.Artwork);
             var u0 = face.Frame.Width <= 0f ? 0f : (decal.U + face.Frame.Width * 0.5f) / face.Frame.Width;
             var v0 = face.Frame.Height <= 0f ? 0f : (decal.V + face.Frame.Height * 0.5f) / face.Frame.Height;
             var uw = face.Frame.Width <= 0f ? 1f : decal.Width / face.Frame.Width;

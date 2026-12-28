@@ -1,3 +1,4 @@
+using Novolis.Cad.Primitives;
 using SkiaSharp;
 
 namespace Novolis.Cad.Query;
@@ -7,12 +8,40 @@ public static class CadLookArtwork
 {
     public static readonly string[] BuiltIn = ["warning-stripe", "bootprint", "scorch", "sticker"];
 
-    public static SKBitmap Load(string artwork, string? documentDirectory = null)
+    public static SKBitmap Load(string artwork, string? documentDirectory = null) =>
+        Load(artwork, documentDirectory, catalog: null);
+
+    public static SKBitmap Load(CadDocument document, string artwork)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var library = CadMaterialLibrary.For(document);
+        return Load(artwork, library.DocumentDirectory, library.Shapes.Decals);
+    }
+
+    public static SKBitmap Load(
+        string artwork,
+        string? documentDirectory,
+        IReadOnlyList<CadCatalogDecal>? catalog)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(artwork);
         var name = artwork.Trim();
         if (IsBuiltIn(name))
             return DrawBuiltIn(name);
+
+        if (catalog is not null)
+        {
+            foreach (var item in catalog)
+            {
+                if (!string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!string.IsNullOrWhiteSpace(item.Artwork))
+                    name = item.Artwork.Trim();
+                break;
+            }
+
+            if (IsBuiltIn(name))
+                return DrawBuiltIn(name);
+        }
 
         var path = Path.IsPathRooted(name)
             ? name

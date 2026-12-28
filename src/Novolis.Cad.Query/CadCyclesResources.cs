@@ -53,7 +53,9 @@ public sealed class CadCyclesResources
                 var material = CadLook.Stock(document, entity);
                 color = Rgb(material.Albedo);
                 finish = FromMaterial(material);
-                if (!string.IsNullOrWhiteSpace(entity.Coating) || CadCoatingPresets.IsCoating(entity.Material))
+                if (!string.IsNullOrWhiteSpace(entity.Coating)
+                    || CadMaterialLibrary.For(document).IsCoating(entity.Material)
+                    || entity.Faces is { Count: > 0 })
                 {
                     var coated = CadLook.Shade(document, entity, V.UnitY);
                     color = Rgb(coated.Albedo);

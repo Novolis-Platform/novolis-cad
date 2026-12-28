@@ -146,7 +146,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `Workplane.Rect` / `Circle` / `Extrude` | Sketch then extrude |
 | `Workplane.Faces(CadFace)` / `Hole` / `Cut` / `Union` | Face workplane, diameter hole, booleans |
 | `CadQuery.Describe` / `Find` / `Select` / `Bounds` / `Live` / `Joint` / `GraphIds` / `TranslateGraph` / `Measure` / `Bom` / `Validate` | Compact document summaries, classification, live remaining solids, joint gaps, solid-graph moves, mass properties, BOM, and collider validation |
-| `CadLook.Paint` / `AddDecal` / `Resolve` / `Validate` | Face coatings and layered decals. Default decal order is 0. Same-order footprints cannot overlap. |
+| `CadLook.Paint` / `AddDecal` / `Resolve` / `Validate` | Face coatings and layered decals. Catalog coatings keep stock density. Artwork may be built-in, a catalog name, or a file beside the document. Default decal order is 0. Same-order footprints cannot overlap. |
 | `CadSpec.Check` / `Emit` / `CheckFile` | Check a `.cadjson` against a `.cadspec` bounds file, or emit measured envelopes, levels, spaces, and openings |
 | `ExportPng` / `ExportSvg` | Preview with optional `CadView` expression |
 | `CadScript.Run` | File-based script entry used by `novolis-cad run` |

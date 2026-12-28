@@ -75,6 +75,36 @@ public sealed class CadMaterialLibraryTests
     }
 
     [Test]
+    public async Task Resolve_CatalogCoating_KeepsStockDensity()
+    {
+        var document = new CadDocument();
+        CadMaterialLibrary.Bind(document, new CadShapesDocument
+        {
+            Coatings =
+            [
+                new CadCatalogCoating
+                {
+                    Name = "warning-yellow",
+                    Albedo = [0.96f, 0.68f, 0.04f],
+                    Roughness = 0.34f,
+                    Metalness = 0.18f,
+                    Coat = 0.14f,
+                    Surface = "Warning yellow safety finish",
+                },
+            ],
+        });
+        var resolved = CadMaterialLibrary.For(document).Resolve(new CadEntity
+        {
+            Material = "steel",
+            Coating = "warning-yellow",
+        });
+        await Assert.That(resolved.Name).IsEqualTo("Steel");
+        await Assert.That(resolved.Density).IsEqualTo(7850f);
+        await Assert.That(resolved.Albedo[0]).IsGreaterThan(0.9f);
+        await Assert.That(resolved.Metalness).IsLessThan(0.3f);
+    }
+
+    [Test]
     public async Task Resolve_StainlessWithYellowCoating_KeepsStockDensity()
     {
         var document = new CadDocument();
