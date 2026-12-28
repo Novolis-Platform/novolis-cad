@@ -63,7 +63,7 @@ ship.Save(@"D:\ship\vessel.cadjson");
 | --- | --- |
 | Document | `.cadjson` |
 | Import | `.cadjson`, `.dxf`, `.stl`, `.obj`, `.step`, `.stp` |
-| Export | `.stl`, `.obj`, `.step`, `.dxf`, BOM `.json` / `.csv`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg`, Cycles / software stills |
+| Export | `.stl`, `.obj`, `.step`, `.dxf`, BOM `.json` / `.csv`, `.nov3djson`, `.cadphys.json`, `.png`, `.svg`, contact-sheet `.png`, drawing `.svg`, Raylib / Cycles / software stills |
 | Convert | any import format to `.cadjson`, `.stl`, `.obj`, `.step`, or `.dxf` |
 | Blueprint | companion JSON plus HTML / SVG / PDF sheets for wall documents |
 

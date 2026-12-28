@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Novolis.Cad.Query/Novolis.Cad.Query.csproj" />
+    <ProjectReference Include="../Novolis.Cad.Rendering/Novolis.Cad.Rendering.csproj" />
+    <ProjectReference Include="../Novolis.Cad.Primitives/Novolis.Cad.Primitives.csproj" />
     <PackageReference Include="Novolis.Raylib.Runtime" />
     <PackageReference Include="Novolis.Raylib.Native" />
     <PackageReference Include="Silk.NET.OpenGL" />

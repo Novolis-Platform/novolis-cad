@@ -27,6 +27,19 @@ the directory containing the material textures and unique view names.
 GPU draws stay sequential on that renderer. PNG encode of the previous
 view overlaps the next draw.
 
+`CadRaylib.RenderDocument` is the generic publication path for any `.cadjson`.
+It tessellates remaining roots, including holes, welds, and fillets, translates
+catalog finishes, lights the subject from document lamps or bounds-scaled
+defaults, and writes `iso`, `front`, and `top` unless the caller supplies view
+names or named cameras. Documents that already contain spaces get one bounce
+volume. `--preset` sizes match Cycles: Preview 768×432 through Hero 3840×2160.
+Outputs up to 1920 px wide supersample at scale 2. `CadRaylib.EncodeMove`
+writes an orbit, flyby, or walk MP4 through FFmpeg.
+
+```csharp
+CadRaylib.RenderDocument(@"D:\parts\plate-stills", document, RenderPreset.Standard);
+```
+
 For textured display glass, set CadFinish.Surface to anti-glare-display.
 This attenuates reflected light while retaining the texture's emission.
 Decals and untextured geometry use the regular material response.

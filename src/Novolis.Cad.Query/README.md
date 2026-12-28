@@ -166,11 +166,12 @@ plate.Save(@"D:\out\plate.cadjson");
 | [`Novolis.Cad.Primitives`](../Novolis.Cad.Primitives/README.md) | `.cadjson` DTOs |
 | [`Novolis.Cad.Evaluation`](../Novolis.Cad.Evaluation/README.md) | Mesh evaluation + phys |
 | [`Novolis.Cad.Rendering`](../Novolis.Cad.Rendering/README.md) | Headless Blender 5 Cycles workers |
+| [`Novolis.Cad.Raylib`](../Novolis.Cad.Raylib/README.md) | GPU publication stills and movies for any remaining-root document |
 | `novolis-cad` tool (`Novolis.Cad.Cli`) | Conversational host: inspect, model, import, export, drawings, stills |
 
 ## Walkthrough and Cycles
 
-`CadWalkthrough.Scene` extracts static colliders. Documents that are mostly boxes and hull meshes can use it. Machined Query parts must use `CadTourSolids.Remaining`, which tessellates remaining roots and drops operand cutters. `CadWalkthrough.Preview` rasterizes a software still. `CadCycles.RenderDocument` writes photoreal PNGs through `Novolis.Cad.Rendering`. Y-up CAD is converted to Blender Z-up. Blender 5 is required; override the executable with `BLENDER_PATH`. Do not invoke the embedded worker from agent shells.
+`CadWalkthrough.Scene` extracts static colliders. Documents that are mostly boxes and hull meshes can use it. Machined Query parts must use `CadTourSolids.Remaining`, which tessellates remaining roots and drops operand cutters. `CadWalkthrough.Preview` rasterizes a software still. Publication stills use `Novolis.Cad.Raylib` `CadRaylib.RenderDocument`. `CadCycles.RenderDocument` writes comparison PNGs through `Novolis.Cad.Rendering`. Y-up CAD is converted to Blender Z-up. Blender 5 is required; override the executable with `BLENDER_PATH`. Do not invoke the embedded worker from agent shells.
 
 ```csharp
 using Novolis.Cad.Query;
