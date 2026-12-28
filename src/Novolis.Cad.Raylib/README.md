@@ -28,3 +28,4 @@ the directory containing the material textures and unique view names.
 For textured display glass, set CadFinish.Surface to anti-glare-display.
 This attenuates reflected light while retaining the texture's emission.
 Decals and untextured geometry use the regular material response.
+Look-atlas UVs stay in image space, matching CadPreview. Screen textures keep V-up coordinates. Atlas tiles skip mipmaps so neighbouring faces do not bleed.

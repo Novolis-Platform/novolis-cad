@@ -132,15 +132,23 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         return program;
     }
 
-    uint Texture(string file)
+    uint Texture(string file,bool mipmaps=true)
     {
         using var image=SKBitmap.Decode(file)??throw new InvalidDataException(file);
         using var pixels=image.Copy(SKColorType.Rgba8888);
         var tex=gl.GenTexture();
         gl.BindTexture(TextureTarget.Texture2D,tex);
         gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.Rgba8,(uint)image.Width,(uint)image.Height,0,PixelFormat.Rgba,PixelType.UnsignedByte,(void*)pixels.GetPixels());
-        gl.GenerateMipmap(TextureTarget.Texture2D);
-        gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.LinearMipmapLinear);
+        if(mipmaps)
+        {
+            gl.GenerateMipmap(TextureTarget.Texture2D);
+            gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.LinearMipmapLinear);
+        }
+        else
+        {
+            gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
+            gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
+        }
         return tex;
     }
 
@@ -154,7 +162,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         foreach(var group in parts.GroupBy(x=>x.f.Texture))
         {
             int first=verts.Count;
-            uint texture=group.Key==null?0:Texture(Path.IsPathRooted(group.Key)?group.Key:Path.Combine(folder,group.Key));
+            bool decal=group.Any(x=>x.f.Decal);
+            uint texture=group.Key==null?0:Texture(Path.IsPathRooted(group.Key)?group.Key:Path.Combine(folder,group.Key),!decal);
             foreach(var (s,f) in group)
             {
                 var surface=new Vector4((float)f.Metallic,(float)f.Roughness,(float)f.Emission,texture==0?0:f.Decal?2:f.Surface=="anti-glare-display"?3:1);
@@ -168,7 +177,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                     {
                         int k=s.Indices[i+j];
                         var corner=f.UV==null?null:f.UV.Length==s.Indices.Length?f.UV[i+j]:f.UV[k];
-                        Vector2 uv=corner==null?default:new(corner[0],1-corner[1]);
+                        // Screen UVs are V-up. Look-atlas UVs are already image-space, matching CadPreview.
+                        Vector2 uv=corner==null?default:f.Decal?new(corner[0],corner[1]):new(corner[0],1-corner[1]);
                         verts.Add(new(s.Vertices[k],n,s.Color/255f,uv,surface));
                     }
                 }
