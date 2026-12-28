@@ -54,4 +54,19 @@ public sealed class CadCyclesResourcesTests
         await Assert.That(finish.Roughness).IsEqualTo((double)0.31f);
         await Assert.That(CadMaterials.DensityOf(session.Document, panel)).IsEqualTo(1200f);
     }
+
+    [Test]
+    public async Task Translate_GlassFinishKeepsTransmissionAndIor()
+    {
+        var session = CadSession.Create("glass");
+        session.Add(Body.Box(0.20f, 0.20f, 0.20f, "pane", [0.64f, 0.77f, 0.82f]), "pane");
+        session.RequireRoot("pane").Material = "Glass";
+        CadMaterialLibrary.Bind(session.Document, null);
+
+        var resources = CadCyclesResources.Translate(session.Document);
+        var finish = resources.Finish(resources.Solids[0]);
+        await Assert.That(finish.Transmission).IsGreaterThan(0.8d);
+        await Assert.That(finish.Ior).IsGreaterThan(1.4d);
+        await Assert.That(finish.Alpha).IsLessThan(0.4d);
+    }
 }

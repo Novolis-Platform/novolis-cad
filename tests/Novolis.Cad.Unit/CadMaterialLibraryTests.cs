@@ -131,6 +131,39 @@ public sealed class CadMaterialLibraryTests
     }
 
     [Test]
+    public async Task Resolve_GlassPreset_IsTransmissive()
+    {
+        var document = new CadDocument();
+        var glass = CadMaterialLibrary.For(document).Resolve(new CadEntity { Material = "Glass" });
+        await Assert.That(glass.Transmission).IsGreaterThan(0.8f);
+        await Assert.That(glass.Alpha).IsLessThan(0.4f);
+        await Assert.That(glass.Ior).IsGreaterThan(1.4f);
+    }
+
+    [Test]
+    public async Task Resolve_CustomFinishOverrides_DriveAnyMaterial()
+    {
+        var document = new CadDocument();
+        var entity = new CadEntity { Kind = "box", Material = "Yard-ceramic" };
+        CadMaterialLibrary.For(document).Ensure("Yard-ceramic");
+        CadMaterialLibrary.SetFinishOverride(entity, "albedoR", 0.82f);
+        CadMaterialLibrary.SetFinishOverride(entity, "albedoG", 0.74f);
+        CadMaterialLibrary.SetFinishOverride(entity, "albedoB", 0.61f);
+        CadMaterialLibrary.SetFinishOverride(entity, "roughness", 0.33f);
+        CadMaterialLibrary.SetFinishOverride(entity, "metalness", 0.04f);
+        CadMaterialLibrary.SetFinishOverride(entity, "coat", 0.55f);
+        CadMaterialLibrary.SetFinishOverride(entity, "transmission", 0.12f);
+        CadMaterialLibrary.SetFinishOverride(entity, "ior", 1.47f);
+        CadMaterialLibrary.SetFinishOverride(entity, "alpha", 0.88f);
+        var resolved = CadMaterialLibrary.For(document).Resolve(entity);
+        await Assert.That(resolved.Albedo[0]).IsEqualTo(0.82f);
+        await Assert.That(resolved.Coat).IsEqualTo(0.55f);
+        await Assert.That(resolved.Transmission).IsEqualTo(0.12f);
+        await Assert.That(resolved.Ior).IsEqualTo(1.47f);
+        await Assert.That(resolved.Alpha).IsEqualTo(0.88f);
+    }
+
+    [Test]
     public async Task SaveSidecar_RoundTripsAssignedPreset()
     {
         var root = Path.Combine(Path.GetTempPath(), "novolis-mat-" + Guid.NewGuid().ToString("N"));

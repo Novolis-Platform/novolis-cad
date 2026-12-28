@@ -144,6 +144,10 @@ public sealed class CadMaterialLibrary
                 Metalness = preset.Metalness,
                 Coat = preset.Coat,
                 Sheen = preset.Sheen,
+                Transmission = preset.Transmission,
+                Ior = preset.Ior,
+                Alpha = preset.Alpha,
+                Anisotropy = preset.Anisotropy,
                 Surface = preset.Surface ?? preset.Name,
             };
             Shapes.Coatings.Add(created);
@@ -240,6 +244,10 @@ public sealed class CadMaterialLibrary
             Sheen = PropertyOr(entity, "sheen", material?.Sheen ?? preset?.Sheen ?? 0f),
             GrainMm = PropertyOr(entity, "grainMm", material?.GrainMm ?? preset?.GrainMm ?? 0f),
             ReliefMm = PropertyOr(entity, "reliefMm", material?.ReliefMm ?? preset?.ReliefMm ?? 0f),
+            Transmission = PropertyOr(entity, "transmission", material?.Transmission ?? preset?.Transmission ?? 0f),
+            Ior = PropertyOr(entity, "ior", material?.Ior ?? preset?.Ior ?? 1.5f),
+            Alpha = PropertyOr(entity, "alpha", material?.Alpha ?? preset?.Alpha ?? 1f),
+            Anisotropy = PropertyOr(entity, "anisotropy", material?.Anisotropy ?? preset?.Anisotropy ?? 0f),
             Surface = material?.Surface ?? material?.Preset ?? preset?.Surface ?? shape?.Name,
         };
         return TryGetCoating(coatingName, out var coating)
@@ -265,7 +273,8 @@ public sealed class CadMaterialLibrary
     }
 
     private static readonly string[] FinishKeys =
-        ["roughness", "metalness", "coat", "sheen", "emission", "grainMm", "reliefMm", "density"];
+        ["roughness", "metalness", "coat", "sheen", "emission", "grainMm", "reliefMm", "density",
+         "transmission", "ior", "alpha", "anisotropy", "albedoR", "albedoG", "albedoB"];
 
     private static CadResolvedMaterial ApplyCoating(CadResolvedMaterial stock, CadCoatingPreset coating) =>
         new()
@@ -280,6 +289,10 @@ public sealed class CadMaterialLibrary
             Sheen = coating.Sheen,
             GrainMm = 0f,
             ReliefMm = 0f,
+            Transmission = coating.Transmission,
+            Ior = coating.Ior,
+            Alpha = coating.Alpha,
+            Anisotropy = coating.Anisotropy,
             Surface = coating.Surface ?? coating.Name,
         };
 
@@ -312,7 +325,11 @@ public sealed class CadMaterialLibrary
             coating.Metalness,
             Coat: coating.Coat,
             Sheen: coating.Sheen,
-            Surface: coating.Surface ?? coating.Name);
+            Surface: coating.Surface ?? coating.Name,
+            Transmission: coating.Transmission,
+            Ior: coating.Ior,
+            Alpha: coating.Alpha,
+            Anisotropy: coating.Anisotropy);
     }
 
     private static CadCatalogShape CoatingShape(CadCoatingPreset coating) =>
@@ -333,6 +350,10 @@ public sealed class CadMaterialLibrary
                     Metalness = coating.Metalness,
                     Coat = coating.Coat,
                     Sheen = coating.Sheen,
+                    Transmission = coating.Transmission,
+                    Ior = coating.Ior,
+                    Alpha = coating.Alpha,
+                    Anisotropy = coating.Anisotropy,
                     Surface = coating.Surface ?? coating.Name,
                 },
             },
@@ -354,6 +375,10 @@ public sealed class CadMaterialLibrary
         CadCatalogShape? shape,
         CadMaterialPreset? preset)
     {
+        if (TryProperty(entity, "albedoR", out var red)
+            && TryProperty(entity, "albedoG", out var green)
+            && TryProperty(entity, "albedoB", out var blue))
+            return [red, green, blue];
         if (material?.Albedo is { Length: >= 3 } catalog)
             return [catalog[0], catalog[1], catalog[2]];
         if (shape?.Extensions?.Appearance?.Fill?.Color is { Length: >= 3 } fill)

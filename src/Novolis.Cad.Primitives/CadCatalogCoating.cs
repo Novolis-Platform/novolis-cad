@@ -19,5 +19,13 @@ public sealed class CadCatalogCoating
 
     public float ThicknessMm { get; set; } = 0.08f;
 
+    public float Transmission { get; set; }
+
+    public float Ior { get; set; } = 1.5f;
+
+    public float Alpha { get; set; } = 1f;
+
+    public float Anisotropy { get; set; }
+
     public string? Surface { get; set; }
 }

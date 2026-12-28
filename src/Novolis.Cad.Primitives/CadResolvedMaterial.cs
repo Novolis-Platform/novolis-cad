@@ -13,5 +13,9 @@ public sealed class CadResolvedMaterial
     public float Sheen { get; init; }
     public float GrainMm { get; init; }
     public float ReliefMm { get; init; }
+    public float Transmission { get; init; }
+    public float Ior { get; init; } = 1.5f;
+    public float Alpha { get; init; } = 1f;
+    public float Anisotropy { get; init; }
     public string? Surface { get; init; }
 }

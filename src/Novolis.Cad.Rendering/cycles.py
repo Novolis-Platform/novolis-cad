@@ -133,6 +133,32 @@ else:
 
     images = {}
 
+    def num(style, key, default=0):
+        value = style.get(key, default)
+        return default if value is None else value
+
+    def apply_finish(material, bs, style):
+        if "Coat Weight" in bs.inputs:
+            bs.inputs["Coat Weight"].default_value = num(style, "Coat")
+        if "Sheen Weight" in bs.inputs:
+            bs.inputs["Sheen Weight"].default_value = num(style, "Sheen")
+        transmission = num(style, "Transmission")
+        alpha = num(style, "Alpha", 1)
+        # Raster alpha is coverage. Cycles glass uses Transmission Weight; keep opacity.
+        if transmission > 0.01:
+            alpha = 1
+        if "Transmission Weight" in bs.inputs:
+            bs.inputs["Transmission Weight"].default_value = transmission
+        if "IOR" in bs.inputs:
+            bs.inputs["IOR"].default_value = num(style, "Ior", 1.5)
+        if "Alpha" in bs.inputs:
+            bs.inputs["Alpha"].default_value = alpha
+        if "Anisotropic" in bs.inputs:
+            bs.inputs["Anisotropic"].default_value = num(style, "Anisotropy")
+        if transmission > 0.01 or alpha < 0.999:
+            material.blend_method = "HASHED"
+            material.use_backface_culling = False
+
     def paint(mesh, rgb, n, style):
         key = (rgb, json.dumps(style, sort_keys=True))
         if not style["Texture"] and key in materials:
@@ -149,6 +175,7 @@ else:
         bs.inputs["Roughness"].default_value = style["Roughness"]
         bs.inputs["Emission Color"].default_value = color
         bs.inputs["Emission Strength"].default_value = style["Emission"]
+        apply_finish(m, bs, style)
         if style["Texture"]:
             nodes = m.node_tree.nodes
             wire = m.node_tree.links.new
@@ -193,8 +220,6 @@ else:
             wire(glow, bs.inputs["Emission Color"])
         else:
             materials[key] = m
-            bs.inputs["Coat Weight"].default_value = style["Coat"]
-            bs.inputs["Sheen Weight"].default_value = style["Sheen"]
             if style["GrainMm"] > 0:
                 nodes = m.node_tree.nodes
                 connect = m.node_tree.links.new

@@ -9,16 +9,20 @@ internal static class Shaders
         layout(location=2) in vec3 base;
         layout(location=3) in vec2 uv;
         layout(location=4) in vec4 surface;
+        layout(location=5) in vec4 extra;
+        layout(location=6) in vec4 film;
         uniform vec3 eye,forwardDir,rightDir;
         uniform vec2 lens;
         out vec3 p,n,c;
         out vec2 coord;
         out vec4 finish;
+        out vec4 lobe;
+        out vec4 glass;
         void main(){
             p=position-eye;
             float z=dot(p,forwardDir);
             gl_Position=vec4(lens*vec2(dot(p,rightDir),dot(p,cross(forwardDir,rightDir))),1.0004*z-.04,z);
-            n=normal;c=base;coord=uv;finish=surface;
+            n=normal;c=base;coord=uv;finish=surface;lobe=extra;glass=film;
         }
         """;
     internal const string Material="""
@@ -26,20 +30,40 @@ internal static class Shaders
         in vec3 p,n,c;
         in vec2 coord;
         in vec4 finish;
+        in vec4 lobe;
+        in vec4 glass;
         uniform sampler2D paint;
+        uniform vec3 eye;
         layout(location=0) out vec4 pos;
         layout(location=1) out vec4 norm;
         layout(location=2) out vec4 albedo;
+        layout(location=3) out vec4 coat;
+        layout(location=4) out vec4 film;
         void main(){
             vec3 color=c;
             if(finish.w>.5){
                 vec4 ink=texture(paint,coord);
                 color=ink.rgb+(1.-ink.a)*c;
             }
-            // Negative metalness tags anti-glare displays without a fourth attachment.
+            vec3 world=p+eye;
+            float grain=glass.z,relief=glass.w;
+            if(grain>.01){
+                float nse=fract(sin(dot(world.xz,vec2(12.9898,78.233)))*43758.5453);
+                color*=.90+.20*nse;
+            }
+            vec3 nn=n;
+            if(relief>.001){
+                float period=max(grain,1.)*.001;
+                float hx=sin(world.x/period)*cos(world.z/period);
+                float hz=cos(world.x/period)*sin(world.z/period);
+                nn=normalize(nn+relief*.08*vec3(hx,0.,hz));
+            }
+            // Negative metalness tags anti-glare displays.
             pos=vec4(p,finish.w>2.5?-1.:finish.x);
-            norm=vec4(dot(n,p)>0.?-n:n,finish.y);
+            norm=vec4(dot(nn,p)>0.?-nn:nn,finish.y);
             albedo=vec4(color,finish.z);
+            coat=lobe;
+            film=glass;
         }
         """;
     internal const string Screen="""
@@ -50,7 +74,7 @@ internal static class Shaders
         """;
     internal const string Composite="""
         #version 330 core
-        uniform sampler2D layer0,layer1,layer2;
+        uniform sampler2D layer0,layer1,layer2,layer3,layer4;
         uniform vec3 lamp[48],tint[48],axis[48],side[48];
         uniform float layerId[48];
         uniform sampler2DArrayShadow depths;
@@ -90,6 +114,10 @@ internal static class Shaders
             if(dot(n,n)<.2){frag=vec4(.016,.023,.038,1);return;}
             bool display=a.w<0.;
             float metal=max(a.w,0.),rough=clamp(b.w,.07,1.);
+            vec4 lobe=texelFetch(layer3,pixel,0),film=texelFetch(layer4,pixel,0);
+            float coat=clamp(lobe.x,0.,1.),sheen=clamp(lobe.y,0.,1.);
+            float transmit=clamp(max(lobe.z,1.-lobe.w),0.,1.);
+            float ior=max(film.x,1.),aniso=clamp(film.y,-1.,1.);
             vec3 base=pow(max(c.rgb,vec3(0)),vec3(2.2));
             if(enhanced==0){frag=vec4(c.rgb*(.56+.23*n.y+.2*max(dot(n,v),0.)),1);return;}
             float ao=0.;
@@ -111,7 +139,7 @@ internal static class Shaders
             vec3 energy=texture(irradiance,(eye+p+.12*n-gridOrigin)/gridExtent).rgb;
             dif=dif*.68+1.14*energy/(1.+.75*energy);
             vec3 spec=vec3(0.);
-            float power=2./(rough*rough)-1.;
+            float power=(2./(rough*rough)-1.)*(1.-.45*abs(aniso));
             for(int i=0;i<count;i++){
                 vec3 d=lamp[i]-p;
                 float dd=dot(d,d);
@@ -149,10 +177,15 @@ internal static class Shaders
             if(metal>.5 || rough<.3)ambient=mix(ambient,environment(p+n*.025,reflection,ambient),.58);
             // Rough dielectric finishes scatter the environment over a wider lobe.
             ambient*=1.-.83*(1.-metal)*smoothstep(.32,.78,rough);
-            vec3 fresnel=mix(vec3(.04),base,metal);
+            float dielectric=pow((ior-1.)/(ior+1.),2.);
+            vec3 fresnel=mix(vec3(dielectric),base,metal);
+            spec+=coat*pow(max(dot(normalize(v+vec3(0.,1.,0.)),n),0.),64.)*.28;
+            float rim=pow(1.-max(dot(n,v),0.),3.);
             // A matte optical coating suppresses incident glare, not emitted artwork.
             if(display){dif*=.10;fresnel*=.035;}
             vec3 lit=(base*dif*(1.-metal*.74)+(spec+ambient)*fresnel)*occlusion;
+            lit+=sheen*rim*vec3(.18);
+            lit=mix(lit,environment(p+n*.02,refract(-v,n,1./ior),ambient),transmit);
             lit+=base*c.a*1.65;
             lit=max(vec3(0),mix(vec3(dot(lit,vec3(.2126,.7152,.0722))),lit,1.19));
             lit=lit*(1.+lit*.16)/(1.+lit);

@@ -162,6 +162,11 @@ public static class CadSceneBridge
             Color = WithOpacity(albedo, resolved),
             Roughness = resolved.Roughness,
             Metallic = resolved.Metalness,
+            Coat = resolved.Coat,
+            Sheen = resolved.Sheen,
+            Transmission = resolved.Transmission,
+            Ior = resolved.Ior,
+            Alpha = resolved.Alpha,
         };
         doc.Nodes.Add(mat);
         materials[key] = mat.Id;
@@ -170,11 +175,12 @@ public static class CadSceneBridge
 
     private static float[] WithOpacity(float[] albedo, CadResolvedMaterial resolved)
     {
-        var glass = resolved.Name.Contains("Glass", StringComparison.OrdinalIgnoreCase)
-                    || (resolved.Surface?.Contains("Glass", StringComparison.OrdinalIgnoreCase) ?? false);
-        if (!glass)
+        var alpha = resolved.Alpha;
+        if (resolved.Transmission > 0.01f)
+            alpha = System.Math.Min(alpha, 1f - 0.75f * resolved.Transmission);
+        if (alpha >= 0.999f)
             return albedo;
-        return [albedo[0], albedo[1], albedo[2], 56f / 255f];
+        return [albedo[0], albedo[1], albedo[2], alpha];
     }
 
     private static void AddCamera(SceneDocument doc, Guid rootId, CadEntity entity)
@@ -219,30 +225,61 @@ public static class CadSceneBridge
 
     private static void EnsureStudioLights(SceneDocument doc, Guid rootId)
     {
+        var (center, span) = SceneBounds(doc);
+        var lift = System.Math.Max(span * 0.9f, 0.35f);
+        var key = System.Math.Max(18f, span * span * 8f);
         doc.Nodes.Add(new LightNode
         {
             Name = "Key",
             ParentId = rootId,
             LightKind = LightKind.Spot,
-            Intensity = 3.8f,
+            Intensity = key,
             ConeAngleDeg = 40f,
-            Transform = new SceneTransform { Position = [22f, 16f, 18f], RotationDeg = [40f, -35f, 0f] },
+            Transform = new SceneTransform
+            {
+                Position = [center.X + span * 1.1f, center.Y + lift, center.Z + span * 1.2f],
+                RotationDeg = [40f, -35f, 0f],
+            },
         });
         doc.Nodes.Add(new LightNode
         {
             Name = "Fill",
             ParentId = rootId,
             LightKind = LightKind.Omni,
-            Intensity = 2f,
-            Transform = new SceneTransform { Position = [0f, 2f, -18f] },
+            Intensity = key * 0.45f,
+            Transform = new SceneTransform { Position = [center.X - span * 1.2f, center.Y + lift * 0.6f, center.Z - span] },
         });
         doc.Nodes.Add(new LightNode
         {
             Name = "Rim",
             ParentId = rootId,
             LightKind = LightKind.Infinite,
-            Intensity = 0.55f,
+            Intensity = 1.2f,
             Transform = new SceneTransform { RotationDeg = [-55f, 30f, 0f] },
         });
+    }
+
+    private static (Vector3 Center, float Span) SceneBounds(SceneDocument doc)
+    {
+        var min = new Vector3(float.PositiveInfinity);
+        var max = new Vector3(float.NegativeInfinity);
+        var any = false;
+        foreach (var mesh in doc.Nodes.OfType<MeshNode>())
+        {
+            if (mesh.Vertices is not { Length: >= 3 } vertices)
+                continue;
+            for (var i = 0; i + 2 < vertices.Length; i += 3)
+            {
+                var point = new Vector3(vertices[i], vertices[i + 1], vertices[i + 2]);
+                min = Vector3.Min(min, point);
+                max = Vector3.Max(max, point);
+                any = true;
+            }
+        }
+
+        if (!any)
+            return (Vector3.Zero, 2f);
+        var size = max - min;
+        return ((min + max) * 0.5f, System.Math.Max(size.Length() * 0.5f, 0.2f));
     }
 }

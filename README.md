@@ -49,6 +49,7 @@
 | `Novolis.Cad.Hierarchy` | `dotnet add package Novolis.Cad.Hierarchy` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Hierarchy/README.md) |
 | `Novolis.Cad.Primitives` | `dotnet add package Novolis.Cad.Primitives` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Primitives/README.md) |
 | `Novolis.Cad.Query` | `dotnet add package Novolis.Cad.Query` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Query/README.md) |
+| `Novolis.Cad.Raylib` | `dotnet add package Novolis.Cad.Raylib` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Raylib/README.md) |
 | `Novolis.Cad.Rendering` | `dotnet add package Novolis.Cad.Rendering` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Rendering/README.md) |
 | `Novolis.Cad.SceneBridge` | `dotnet add package Novolis.Cad.SceneBridge` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.SceneBridge/README.md) |
 | `Novolis.Cad.Visibility` | `dotnet add package Novolis.Cad.Visibility` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Visibility/README.md) |
@@ -70,6 +71,7 @@ Avalonia-free CAD interchange packages for Novolis. Mesh scene graphs (`.nov3djs
 | [`Novolis.Cad.Evaluation`](src/Novolis.Cad.Evaluation/README.md) | Staged CadDocument eval + phys export |
 | [`Novolis.Cad.SceneBridge`](src/Novolis.Cad.SceneBridge/README.md) | `CadDocument` → `SceneDocument` tessellation bridge |
 | [`Novolis.Cad.Query`](src/Novolis.Cad.Query/README.md) | Fluent Workplane authoring, `CadSession` edits, compact `.cadjson` query, walkthrough, and Cycles stills |
+| [`Novolis.Cad.Raylib`](src/Novolis.Cad.Raylib/README.md) | GPU stills and offline camera playback for prepared CAD scenes |
 | [`Novolis.Cad.Rendering`](src/Novolis.Cad.Rendering/README.md) | Headless Blender 5 Cycles workers for CAD stills and sequences |
 
 Schemas: [novolis-governance](https://github.com/Novolis-Platform/novolis-governance) (`schemas/cad`), including `.cadspec` bounds files. UI editor: [Novolis.Avalonia.Cad](https://github.com/Novolis-Platform/novolis-avalonia/tree/main/src/Novolis.Avalonia.Cad).
@@ -82,6 +84,7 @@ dotnet add package Novolis.Cad.Blueprint
 dotnet add package Novolis.Cad.Evaluation
 dotnet add package Novolis.Cad.SceneBridge
 dotnet add package Novolis.Cad.Query
+dotnet add package Novolis.Cad.Raylib
 dotnet add package Novolis.Cad.Rendering
 ```
 

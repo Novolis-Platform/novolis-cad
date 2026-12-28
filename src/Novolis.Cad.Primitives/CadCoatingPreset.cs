@@ -9,4 +9,8 @@ public sealed record CadCoatingPreset(
     float Coat = 0f,
     float Sheen = 0f,
     float ThicknessMm = 0.08f,
-    string? Surface = null);
+    string? Surface = null,
+    float Transmission = 0f,
+    float Ior = 1.5f,
+    float Alpha = 1f,
+    float Anisotropy = 0f);

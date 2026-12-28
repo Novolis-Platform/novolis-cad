@@ -30,7 +30,10 @@ public static class CadMaterialShade
         var spec = MathF.Pow(nDotH, specPower) * (0.10f + 1.15f * (1f - roughness));
         spec += material.Coat * MathF.Pow(nDotH, 48f) * 0.35f;
         var sheen = material.Sheen * MathF.Pow(1f - nDotV, 3f) * 0.25f;
-        var diffuse = 0.32f + 0.68f * nDotL;
+        var ior = material.Ior < 1f ? 1.5f : material.Ior;
+        var dielectric = MathF.Pow((ior - 1f) / (ior + 1f), 2f);
+        spec *= 0.65f + 8f * dielectric;
+        var diffuse = (0.32f + 0.68f * nDotL) * (1f - 0.72f * System.Math.Clamp(material.Transmission, 0f, 1f));
         var specR = albedo[0] * metal + (1f - metal);
         var specG = albedo[1] * metal + (1f - metal);
         var specB = albedo[2] * metal + (1f - metal);

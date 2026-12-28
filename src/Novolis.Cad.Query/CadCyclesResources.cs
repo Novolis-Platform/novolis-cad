@@ -94,6 +94,10 @@ public sealed class CadCyclesResources
             Sheen = material.Sheen,
             GrainMm = material.GrainMm,
             ReliefMm = material.ReliefMm,
+            Transmission = material.Transmission,
+            Ior = material.Ior,
+            Alpha = material.Alpha,
+            Anisotropy = material.Anisotropy,
         };
     }
 

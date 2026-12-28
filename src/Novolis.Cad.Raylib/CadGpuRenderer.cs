@@ -23,7 +23,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     readonly nint library;
     readonly int width, height;
     readonly uint geometry, composite, framebuffer, array, buffer;
-    readonly uint[] targets = new uint[3];
+    readonly uint[] targets = new uint[5];
     readonly List<(uint texture,int first,uint count)> batches = [];
     readonly CadAreaLight[] lights;
     bool disposed;
@@ -80,8 +80,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer,FramebufferAttachment.ColorAttachment0,RenderbufferTarget.Renderbuffer,(uint)rb);
             framebuffer=gl.GenFramebuffer();
             gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
-            var draws=new DrawBufferMode[3];
-            for(int i=0;i<3;i++)
+            var draws=new DrawBufferMode[5];
+            for(int i=0;i<5;i++)
             {
                 targets[i]=gl.GenTexture();
                 gl.BindTexture(TextureTarget.Texture2D,targets[i]);
@@ -153,7 +153,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    readonly record struct Vertex(V Position,V Normal,V Color,Vector2 UV,Vector4 Surface);
+    readonly record struct Vertex(V Position,V Normal,V Color,Vector2 UV,Vector4 Surface,Vector4 Lobe,Vector4 Film);
 
     void Upload(CadCyclesResources scene,string folder)
     {
@@ -167,6 +167,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             foreach(var (s,f) in group)
             {
                 var surface=new Vector4((float)f.Metallic,(float)f.Roughness,(float)f.Emission,texture==0?0:f.Decal?2:f.Surface=="anti-glare-display"?3:1);
+                var lobe=new Vector4((float)f.Coat,(float)f.Sheen,(float)f.Transmission,(float)f.Alpha);
+                var film=new Vector4((float)f.Ior,(float)f.Anisotropy,(float)f.GrainMm,(float)f.ReliefMm);
                 for(int i=0;i<s.Indices.Length;i+=3)
                 {
                     V a=s.Vertices[s.Indices[i]],b=s.Vertices[s.Indices[i+1]],c=s.Vertices[s.Indices[i+2]];
@@ -179,7 +181,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                         var corner=f.UV==null?null:f.UV.Length==s.Indices.Length?f.UV[i+j]:f.UV[k];
                         // Screen UVs are V-up. Look-atlas UVs are already image-space, matching CadPreview.
                         Vector2 uv=corner==null?default:f.Decal?new(corner[0],corner[1]):new(corner[0],1-corner[1]);
-                        verts.Add(new(s.Vertices[k],n,s.Color/255f,uv,surface));
+                        verts.Add(new(s.Vertices[k],n,s.Color/255f,uv,surface,lobe,film));
                     }
                 }
             }
@@ -188,7 +190,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.BufferData<Vertex>(BufferTargetARB.ArrayBuffer,CollectionsMarshal.AsSpan(verts),BufferUsageARB.StaticDraw);
         uint index=0;
         int offset=0;
-        foreach(int size in new[]{3,3,3,2,4})
+        foreach(int size in new[]{3,3,3,2,4,4,4})
         {
             gl.EnableVertexAttribArray(index);
             gl.VertexAttribPointer(index++,size,VertexAttribPointerType.Float,false,(uint)sizeof(Vertex),(void*)offset);
@@ -279,11 +281,12 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.BindFramebuffer(FramebufferTarget.Framebuffer,resolve);
         gl.Disable(EnableCap.DepthTest);
         gl.UseProgram(composite);
-        for(int i=0;i<3;i++)
+        for(int i=0;i<5;i++)
         {
-            gl.ActiveTexture(TextureUnit.Texture0+i);
+            int unit=i<3?i:i+2;
+            gl.ActiveTexture(TextureUnit.Texture0+unit);
             gl.BindTexture(TextureTarget.Texture2D,targets[i]);
-            gl.Uniform1(gl.GetUniformLocation(composite,"layer"+i),i);
+            gl.Uniform1(gl.GetUniformLocation(composite,"layer"+i),unit);
         }
         gl.Uniform1(gl.GetUniformLocation(composite,"enhanced"),enhanced?1:0);
         gl.ActiveTexture(TextureUnit.Texture4);

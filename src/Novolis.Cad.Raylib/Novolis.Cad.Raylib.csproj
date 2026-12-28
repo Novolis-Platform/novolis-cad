@@ -1,14 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <PackageId>Novolis.Cad.Raylib</PackageId>
+    <IsPackable>true</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>GPU stills and offline camera playback for prepared CAD scenes.</Description>
+    <RootNamespace>Novolis.Cad.Raylib</RootNamespace>
+    <NoWarn>$(NoWarn);NOV2015;CS1591</NoWarn>
     <!-- Offscreen stills issue OpenGL in the Raylib context. Silk stays inside this renderer. -->
-    <NoWarn>$(NoWarn);NOV2015</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Novolis.Cad.Query/Novolis.Cad.Query.csproj" />
     <PackageReference Include="Novolis.Raylib.Runtime" />
     <PackageReference Include="Novolis.Raylib.Native" />
     <PackageReference Include="Silk.NET.OpenGL" />
+    <PackageReference Include="SkiaSharp" />
   </ItemGroup>
 </Project>

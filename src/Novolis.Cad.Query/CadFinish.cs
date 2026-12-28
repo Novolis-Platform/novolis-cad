@@ -14,4 +14,8 @@ public sealed record CadFinish(double Metallic = .28, double Roughness = .38, do
     public double ReliefMm { get; init; }
     public double Coat { get; init; }
     public double Sheen { get; init; }
+    public double Transmission { get; init; }
+    public double Ior { get; init; } = 1.5;
+    public double Alpha { get; init; } = 1;
+    public double Anisotropy { get; init; }
 }

@@ -12,4 +12,8 @@ public sealed record CadMaterialPreset(
     float Sheen = 0f,
     float GrainMm = 0f,
     float ReliefMm = 0f,
-    string? Surface = null);
+    string? Surface = null,
+    float Transmission = 0f,
+    float Ior = 1.5f,
+    float Alpha = 1f,
+    float Anisotropy = 0f);

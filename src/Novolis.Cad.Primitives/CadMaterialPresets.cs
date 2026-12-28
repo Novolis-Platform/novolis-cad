@@ -18,13 +18,13 @@ public static class CadMaterialPresets
         new("ABS", [0.22f, 0.24f, 0.26f], 0.38f, 0.02f, 1040f, Surface: "ABS"),
         new("PLA", [0.86f, 0.84f, 0.78f], 0.46f, 0.02f, 1240f, Surface: "PLA"),
         new("Concrete", [0.61f, 0.60f, 0.58f], 0.82f, 0.02f, 2400f, GrainMm: 4f, ReliefMm: 0.4f, Surface: "Concrete"),
-        new("Glass", [0.64f, 0.77f, 0.82f], 0.06f, 0.02f, 2500f, Coat: 0.4f, Surface: "Glass"),
+        new("Glass", [0.64f, 0.77f, 0.82f], 0.06f, 0.02f, 2500f, Coat: 0.4f, Surface: "Glass", Transmission: 0.92f, Ior: 1.52f, Alpha: 0.22f),
         new("Rubber", [0.19f, 0.20f, 0.23f], 0.78f, 0.02f, 1100f, Sheen: 0.2f, Surface: "Rubber"),
         new("Elastomer", [0.18f, 0.18f, 0.20f], 0.74f, 0.02f, 1100f, Surface: "Elastomer"),
         new("Oak", [0.55f, 0.38f, 0.22f], 0.58f, 0.02f, 700f, GrainMm: 3f, ReliefMm: 0.2f, Surface: "Oak"),
         new("Pine", [0.72f, 0.58f, 0.36f], 0.62f, 0.02f, 500f, GrainMm: 2.5f, ReliefMm: 0.16f, Surface: "Pine"),
         new("Plywood", [0.68f, 0.54f, 0.34f], 0.64f, 0.02f, 600f, GrainMm: 2f, Surface: "Plywood"),
-        new("Water", [0.18f, 0.38f, 0.52f], 0.08f, 0.02f, 1000f, Coat: 0.2f, Surface: "Water"),
+        new("Water", [0.18f, 0.38f, 0.52f], 0.08f, 0.02f, 1000f, Coat: 0.2f, Surface: "Water", Transmission: 0.72f, Ior: 1.33f, Alpha: 0.42f),
     ];
 
     private static readonly Dictionary<string, CadMaterialPreset> ByName =
@@ -64,6 +64,10 @@ public static class CadMaterialPresets
                     Sheen = preset.Sheen,
                     GrainMm = preset.GrainMm,
                     ReliefMm = preset.ReliefMm,
+                    Transmission = preset.Transmission,
+                    Ior = preset.Ior,
+                    Alpha = preset.Alpha,
+                    Anisotropy = preset.Anisotropy,
                     Surface = preset.Surface ?? preset.Name,
                 },
             },

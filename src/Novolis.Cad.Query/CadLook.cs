@@ -58,12 +58,22 @@ public static class CadLook
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentException.ThrowIfNullOrWhiteSpace(coating);
         coating = coating.Trim();
-        if (!CadMaterialLibrary.For(document).IsCoating(coating))
+        bool clear = coating.Equals("none", StringComparison.OrdinalIgnoreCase)
+                     || coating.Equals("clear", StringComparison.OrdinalIgnoreCase);
+        if (!clear && !CadMaterialLibrary.For(document).IsCoating(coating))
             CadMaterialLibrary.For(document).EnsureCoating(coating);
 
         if (string.IsNullOrWhiteSpace(face))
         {
-            entity.Coating = coating;
+            entity.Coating = clear ? null : coating;
+            return;
+        }
+
+        if (clear)
+        {
+            var existing = FindFace(entity, face);
+            if (existing is not null)
+                existing.Coating = null;
             return;
         }
 
@@ -199,6 +209,10 @@ public static class CadLook
                 Emission = stock.Emission,
                 Coat = preset.Coat,
                 Sheen = preset.Sheen,
+                Transmission = preset.Transmission,
+                Ior = preset.Ior,
+                Alpha = preset.Alpha,
+                Anisotropy = preset.Anisotropy,
                 Surface = preset.Surface ?? preset.Name,
             };
         }
@@ -218,6 +232,10 @@ public static class CadLook
             Emission = stock.Emission,
             Coat = painted.Coat,
             Sheen = painted.Sheen,
+            Transmission = painted.Transmission,
+            Ior = painted.Ior,
+            Alpha = painted.Alpha,
+            Anisotropy = painted.Anisotropy,
             Surface = painted.Surface,
         };
     }
