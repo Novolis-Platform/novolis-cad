@@ -21,18 +21,32 @@ public static class CadStills
 
         Directory.CreateDirectory(folder);
         using var renderer = new CadGpuRenderer(scene, lights, folder, width, height, volumes, scale);
-        using var image = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        using var image0 = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        using var image1 = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
         int stride = checked(width * 4);
-        var pixels = new byte[checked(stride * height)];
+        var pixels0 = new byte[checked(stride * height)];
+        var pixels1 = new byte[checked(stride * height)];
+        Task? encode = null;
+        int slot = 0;
         foreach (var view in views)
         {
+            var pixels = slot == 0 ? pixels0 : pixels1;
+            var image = slot == 0 ? image0 : image1;
             renderer.Draw(view, pixels);
             for (int y = 0; y < height; y++)
                 Marshal.Copy(pixels, (height - y - 1) * stride, image.GetPixels() + y * image.RowBytes, stride);
             image.NotifyPixelsChanged();
-            using var png = image.Encode(SKEncodedImageFormat.Png, 100) ?? throw new IOException(view.Name);
-            using var output = File.Create(Path.Combine(folder, view.Name + ".png"));
-            png.SaveTo(output);
+            encode?.GetAwaiter().GetResult();
+            var name = view.Name;
+            var captured = image;
+            encode = Task.Run(() =>
+            {
+                using var png = captured.Encode(SKEncodedImageFormat.Png, 100) ?? throw new IOException(name);
+                using var output = File.Create(Path.Combine(folder, name + ".png"));
+                png.SaveTo(output);
+            });
+            slot ^= 1;
         }
+        encode?.GetAwaiter().GetResult();
     }
 }
