@@ -32,6 +32,12 @@ public static class CadAssembly
     private static CadDocument Parse(byte[] bytes) =>
         JsonSerializer.Deserialize<CadDocument>(bytes,CadJson.Options) ?? throw new InvalidDataException("Empty definition");
 
+    // Save now stamps the default layers catalog beside every document. That companion
+    // does not make the definition depend on a second geometry file.
+    private static bool IsDefaultLayersSidecar(string? layersDocument, string file) =>
+        layersDocument is null ||
+        layersDocument.Equals(Path.GetFileNameWithoutExtension(file) + ".cadlayers.json", StringComparison.OrdinalIgnoreCase);
+
     private static List<CadEntity> Read(CadDefinition definition,CadDocument owner,string path,HashSet<string> active)
     {
         if(definition.Import is not string file)
@@ -48,7 +54,7 @@ public static class CadAssembly
         if(child.Format!=owner.Format || child.SchemaVersion!=owner.SchemaVersion ||
             child.UnitScaleMeters!=owner.UnitScaleMeters || child.LinearUnit!=owner.LinearUnit ||
             JsonSerializer.Serialize(child.CoordinateSystem)!=JsonSerializer.Serialize(owner.CoordinateSystem) ||
-            child.ShapesDocument!=null || child.LayersDocument!=null)
+            child.ShapesDocument!=null || !IsDefaultLayersSidecar(child.LayersDocument, file))
             throw new InvalidDataException("Expected a self-contained definition with matching units and axes: "+file);
         if(active.Count>=16 || !active.Add(sibling))throw new InvalidDataException("Recursive or excessively deep assembly");
         try {return [..child.Entities,..Resolve(child,sibling,active)];}

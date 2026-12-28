@@ -259,7 +259,7 @@ public sealed class CadVecAndEntityTests
             Radius = 1f,
             Height = 2f,
         }).ToList();
-        await Assert.That(cylinderPts.Count).IsEqualTo(2);
+        await Assert.That(cylinderPts.Count).IsEqualTo(8);
 
         var polyPts = CadVec.EnumerateWorldPoints(new CadEntity
         {

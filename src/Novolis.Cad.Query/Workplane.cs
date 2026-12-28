@@ -334,8 +334,6 @@ public sealed class Workplane
         }
 
         CadVec.TranslateEntity(entity, x, y, z);
-        if (entity.SolidKernel == null && CadKinds.Is(entity, CadEntityKind.Mesh))
-            CadVec.TranslateAll(entity.MeshVertices, x, y, z);
     }
 
     private bool IsYNormal() => MathF.Abs(_frame.Normal.Y) >= 0.99f;
