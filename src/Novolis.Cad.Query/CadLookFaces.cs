@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Novolis.Cad.Primitives;
 
 namespace Novolis.Cad.Query;
@@ -6,16 +7,23 @@ namespace Novolis.Cad.Query;
 /// <summary>Named face frames for paint and decals.</summary>
 public static class CadLookFaces
 {
+    private static readonly ConditionalWeakTable<CadDocument, FaceCache> Caches = new();
+
     public static IReadOnlyList<CadFaceInfo> List(CadDocument document, CadEntity entity)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(entity);
+        var cache = Caches.GetValue(document, static doc => new FaceCache(doc));
+        var stamp = Stamp(entity);
+        if (cache.Faces.TryGetValue(entity.Id, out var hit) && hit.Stamp == stamp)
+            return hit.Faces;
+
         var faces = new List<CadFaceInfo>();
         if (!string.IsNullOrWhiteSpace(entity.Name))
         {
             try
             {
-                faces.AddRange(CadSession.FromDocument(document).Faces(entity.Name));
+                faces.AddRange(cache.Session.Faces(entity.Name));
             }
             catch (InvalidOperationException)
             {
@@ -39,6 +47,36 @@ public static class CadLookFaces
             }
         }
 
+        cache.Faces[entity.Id] = (stamp, faces);
+        return faces;
+    }
+
+    private static string Stamp(CadEntity entity)
+    {
+        int faces = entity.Faces?.Count ?? 0;
+        int decals = entity.Faces?.Sum(face => face.Decals?.Count ?? 0) ?? 0;
+        return $"{entity.Name}|{entity.Coating}|{faces}|{decals}|{entity.Kind}";
+    }
+
+    private sealed class FaceCache
+    {
+        public CadSession Session { get; }
+        public Dictionary<Guid, (string Stamp, IReadOnlyList<CadFaceInfo> Faces)> Faces { get; } = [];
+
+        public FaceCache(CadDocument document) => Session = CadSession.FromDocument(document);
+    }
+
+    public static IReadOnlyList<CadFaceInfo> FromMesh(
+        CadEntity entity,
+        IReadOnlyList<Vector3> vertices,
+        IReadOnlyList<int> indices)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(vertices);
+        ArgumentNullException.ThrowIfNull(indices);
+        _ = indices;
+        var faces = AxisFaces(vertices).ToList();
+        MergeStored(entity, faces);
         return faces;
     }
 
@@ -74,49 +112,63 @@ public static class CadLookFaces
     private static IEnumerable<CadFaceInfo> Infer(CadDocument document, CadEntity entity)
     {
         var solid = CadTourSolids.Remaining(document, entity.Id).FirstOrDefault();
-        if (solid is null)
+        return solid is null ? [] : AxisFaces(solid.Vertices);
+    }
+
+    private static IEnumerable<CadFaceInfo> AxisFaces(IReadOnlyList<Vector3> vertices)
+    {
+        if (vertices.Count == 0)
             yield break;
 
-        var groups = new Dictionary<string, List<(Vector3 A, Vector3 B, Vector3 C, Vector3 N)>>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i + 2 < solid.Indices.Length; i += 3)
+        var min = vertices[0];
+        var max = vertices[0];
+        foreach (var point in vertices)
         {
-            var a = solid.Vertices[solid.Indices[i]];
-            var b = solid.Vertices[solid.Indices[i + 1]];
-            var c = solid.Vertices[solid.Indices[i + 2]];
-            var n = Vector3.Cross(b - a, c - a);
-            if (n.LengthSquared() < 1e-16f)
-                continue;
-            n = Vector3.Normalize(n);
-            var name = AxisName(n);
-            if (!groups.TryGetValue(name, out var list))
-                groups[name] = list = [];
-            list.Add((a, b, c, n));
+            min = Vector3.Min(min, point);
+            max = Vector3.Max(max, point);
         }
 
-        foreach (var (name, tris) in groups)
-        {
-            var normal = Vector3.Normalize(tris.Aggregate(Vector3.Zero, (sum, tri) => sum + tri.N));
-            var origin = tris.Aggregate(Vector3.Zero, (sum, tri) => sum + (tri.A + tri.B + tri.C) / 3f) / tris.Count;
-            Frame(normal, out var right, out var up);
-            var minU = float.PositiveInfinity;
-            var maxU = float.NegativeInfinity;
-            var minV = float.PositiveInfinity;
-            var maxV = float.NegativeInfinity;
-            foreach (var tri in tris)
-            {
-                foreach (var p in new[] { tri.A, tri.B, tri.C })
-                {
-                    var d = p - origin;
-                    var u = Vector3.Dot(d, right);
-                    var v = Vector3.Dot(d, up);
-                    minU = MathF.Min(minU, u);
-                    maxU = MathF.Max(maxU, u);
-                    minV = MathF.Min(minV, v);
-                    maxV = MathF.Max(maxV, v);
-                }
-            }
+        yield return AxisFace("top", min, max, Vector3.UnitY, Vector3.UnitX, -Vector3.UnitZ);
+        yield return AxisFace("bottom", min, max, -Vector3.UnitY, Vector3.UnitX, Vector3.UnitZ);
+        yield return AxisFace("right", min, max, Vector3.UnitX, -Vector3.UnitZ, Vector3.UnitY);
+        yield return AxisFace("left", min, max, -Vector3.UnitX, Vector3.UnitZ, Vector3.UnitY);
+        yield return AxisFace("back", min, max, Vector3.UnitZ, Vector3.UnitX, Vector3.UnitY);
+        yield return AxisFace("front", min, max, -Vector3.UnitZ, -Vector3.UnitX, Vector3.UnitY);
+    }
 
-            yield return new CadFaceInfo(name, origin, normal, right, up, MathF.Max(0.001f, maxU - minU), MathF.Max(0.001f, maxV - minV));
+    private static CadFaceInfo AxisFace(
+        string name,
+        Vector3 min,
+        Vector3 max,
+        Vector3 normal,
+        Vector3 right,
+        Vector3 up)
+    {
+        var size = max - min;
+        var center = (min + max) * 0.5f;
+        var origin = center + normal * (Vector3.Dot(size, Vector3.Abs(normal)) * 0.5f);
+        return new CadFaceInfo(
+            name,
+            origin,
+            normal,
+            right,
+            up,
+            MathF.Max(0.001f, Vector3.Dot(size, Vector3.Abs(right))),
+            MathF.Max(0.001f, Vector3.Dot(size, Vector3.Abs(up))));
+    }
+
+    private static void MergeStored(CadEntity entity, List<CadFaceInfo> faces)
+    {
+        if (entity.Faces is null)
+            return;
+        foreach (var stored in entity.Faces)
+        {
+            if (string.IsNullOrWhiteSpace(stored.Name))
+                continue;
+            if (faces.Any(face => string.Equals(face.Name, stored.Name, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            if (TryStored(stored, out var frame))
+                faces.Add(frame);
         }
     }
 
@@ -129,18 +181,6 @@ public static class CadLookFaces
         Frame(n, out var right, out var up);
         frame = new CadFaceInfo(stored.Name, new Vector3(sample[0], sample[1], sample[2]), n, right, up, 1f, 1f);
         return true;
-    }
-
-    private static string AxisName(Vector3 normal)
-    {
-        var ax = MathF.Abs(normal.X);
-        var ay = MathF.Abs(normal.Y);
-        var az = MathF.Abs(normal.Z);
-        if (ay >= ax && ay >= az)
-            return normal.Y >= 0f ? "top" : "bottom";
-        if (az >= ax)
-            return normal.Z >= 0f ? "front" : "back";
-        return normal.X >= 0f ? "right" : "left";
     }
 
     private static void Frame(Vector3 normal, out Vector3 right, out Vector3 up)

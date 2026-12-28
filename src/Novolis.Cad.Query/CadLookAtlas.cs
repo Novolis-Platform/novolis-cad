@@ -25,7 +25,9 @@ public static class CadLookAtlas
     {
         texturePath = "";
         uv = [];
-        var look = CadLook.Resolve(document, entity);
+        if (!NeedsAtlas(entity))
+            return false;
+        var look = CadLook.Resolve(document, entity, vertices, indices);
         if (!look.Faces.Any(face => face.Decals.Count > 0 || !string.IsNullOrWhiteSpace(face.Coating)))
             return false;
 
@@ -166,6 +168,10 @@ public static class CadLookAtlas
             canvas.Restore();
         }
     }
+
+    private static bool NeedsAtlas(CadEntity entity) =>
+        entity.Faces?.Any(face =>
+            !string.IsNullOrWhiteSpace(face.Coating) || face.Decals is { Count: > 0 }) == true;
 
     private static float[] Uv(Vector3 point, CadFaceInfo? face, SKRectI tile, int width, int height)
     {

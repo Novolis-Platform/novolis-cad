@@ -5,13 +5,22 @@ namespace Novolis.Cad.Query;
 /// <summary>Paint and layered decals on CAD faces. Stock stays on the entity material.</summary>
 public static class CadLook
 {
-    public static CadResolvedLook Resolve(CadDocument document, CadEntity entity)
+    public static CadResolvedLook Resolve(CadDocument document, CadEntity entity) =>
+        Resolve(document, entity, null, null);
+
+    public static CadResolvedLook Resolve(
+        CadDocument document,
+        CadEntity entity,
+        IReadOnlyList<System.Numerics.Vector3>? vertices,
+        IReadOnlyList<int>? indices)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(entity);
         var stock = Stock(document, entity);
         var coating = EffectiveCoating(document, entity);
-        var frames = CadLookFaces.List(document, entity);
+        var frames = vertices is not null && indices is not null
+            ? CadLookFaces.FromMesh(entity, vertices, indices)
+            : CadLookFaces.List(document, entity);
         var faces = new List<CadResolvedFaceLook>();
         foreach (var frame in frames)
         {
@@ -39,6 +48,9 @@ public static class CadLook
 
     public static CadResolvedMaterial Shade(CadDocument document, CadEntity entity, System.Numerics.Vector3 normal)
     {
+        if (entity.Faces?.Any(face => !string.IsNullOrWhiteSpace(face.Coating)) != true)
+            return Shade(document, Stock(document, entity), EffectiveCoating(document, entity));
+
         var look = Resolve(document, entity);
         var face = CadLookFaces.Match(look.Faces.Select(item => item.Frame).ToArray(), normal);
         if (face is { } hit)

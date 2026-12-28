@@ -1,3 +1,4 @@
+using System.Numerics;
 using Novolis.Cad.Query;
 using Novolis.Cad.Query.Bodies;
 using SkiaSharp;
@@ -62,6 +63,42 @@ public sealed class CadLookAtlasTests
         {
             if (File.Exists(path))
                 File.Delete(path);
+        }
+    }
+
+    [Test]
+    public async Task FaceList_ReusesCachedFramesForTheSameEntity()
+    {
+        var session = CadSession.Create("face-cache");
+        session.Add(Body.Box(0.100f, 0.060f, 0.012f, "plate"), "plate");
+        var entity = session.Document.Entities.Single(item => item.Name == "plate");
+        var first = CadLookFaces.List(session.Document, entity);
+        var second = CadLookFaces.List(session.Document, entity);
+        await Assert.That(first.Count).IsGreaterThan(0);
+        await Assert.That(ReferenceEquals(first, second)).IsTrue();
+        CadLook.Paint(session.Document, entity, "Industrial-yellow", "top");
+        var painted = CadLookFaces.List(session.Document, entity);
+        await Assert.That(painted.Count).IsEqualTo(first.Count);
+    }
+
+    [Test]
+    public async Task MeshFrames_MatchSessionAxisFramesForABox()
+    {
+        var session = CadSession.Create("mesh-frames");
+        session.Add(Body.Box(0.100f, 0.060f, 0.012f, "plate"), "plate");
+        var entity = session.Document.Entities.Single(item => item.Name == "plate");
+        var solid = CadTourSolids.Remaining(session.Document, entity.Id).Single();
+        var listed = CadLookFaces.List(session.Document, entity);
+        var meshed = CadLookFaces.FromMesh(entity, solid.Vertices, solid.Indices);
+        foreach (var name in new[] { "top", "bottom", "front", "back", "left", "right" })
+        {
+            var sessionFace = listed.Single(face => face.Name == name);
+            var meshFace = meshed.Single(face => face.Name == name);
+            await Assert.That(Vector3.Distance(sessionFace.Origin, meshFace.Origin)).IsLessThan(0.0002f);
+            await Assert.That(Vector3.Dot(sessionFace.Right, meshFace.Right)).IsGreaterThan(0.999f);
+            await Assert.That(Vector3.Dot(sessionFace.Up, meshFace.Up)).IsGreaterThan(0.999f);
+            await Assert.That(MathF.Abs(sessionFace.Width - meshFace.Width)).IsLessThan(0.0002f);
+            await Assert.That(MathF.Abs(sessionFace.Height - meshFace.Height)).IsLessThan(0.0002f);
         }
     }
 }
