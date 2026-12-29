@@ -113,7 +113,8 @@ internal static class Shaders
             vec3 p=a.xyz,n=b.xyz,v=normalize(-p);
             if(dot(n,n)<.2){frag=vec4(.016,.023,.038,1);return;}
             bool display=a.w<0.;
-            float metal=max(a.w,0.),rough=clamp(b.w,.07,1.);
+            bool smoothed=b.w<0.;
+            float metal=max(a.w,0.),rough=clamp(smoothed?-1.-b.w:b.w,.07,1.);
             vec4 lobe=texelFetch(layer3,pixel,0),film=texelFetch(layer4,pixel,0);
             float coat=clamp(lobe.x,0.,1.),sheen=clamp(lobe.y,0.,1.);
             float transmit=clamp(max(lobe.z,1.-lobe.w),0.,1.);
@@ -152,7 +153,7 @@ internal static class Shaders
                 // Offset along the receiving plane's normal by one shadow texel.
                 // Each filter tap compares against its own intersection with the plane.
                 vec3 up=cross(axis[i],side[i]);
-                float plane=max(0.,dot(d,n)-max(.001,z*.001));
+                float plane=max(0.,dot(d,n)-max(.001,z*(smoothed?.01:.001)));
                 if(plane<=.001)continue;
                 float vis=0.;
                 for(int k=0;k<8;k++){

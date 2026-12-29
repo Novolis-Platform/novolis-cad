@@ -179,11 +179,12 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             uint texture=group.Key==null?0:Texture(Path.IsPathRooted(group.Key)?group.Key:Path.Combine(folder,group.Key),!decal);
             foreach(var (s,f) in group)
             {
-                var surface=new Vector4((float)f.Metallic,(float)f.Roughness,(float)f.Emission,texture==0?0:f.Decal?2:f.Surface=="anti-glare-display"?3:1);
-                var lobe=new Vector4((float)f.Coat,(float)f.Sheen,(float)f.Transmission,(float)f.Alpha);
-                var film=new Vector4((float)f.Ior,(float)f.Anisotropy,(float)f.GrainMm,(float)f.ReliefMm);
                 var smooth=s.Tags.Contains("smooth-shading",StringComparer.OrdinalIgnoreCase)
                     ? CadSmoothNormals.Calculate(s.Vertices,s.Indices,35f) : null;
+                var roughness=smooth is null?(float)f.Roughness:-1f-(float)f.Roughness;
+                var surface=new Vector4((float)f.Metallic,roughness,(float)f.Emission,texture==0?0:f.Decal?2:f.Surface=="anti-glare-display"?3:1);
+                var lobe=new Vector4((float)f.Coat,(float)f.Sheen,(float)f.Transmission,(float)f.Alpha);
+                var film=new Vector4((float)f.Ior,(float)f.Anisotropy,(float)f.GrainMm,(float)f.ReliefMm);
                 for(int i=0;i<s.Indices.Length;i+=3)
                 {
                     V a=s.Vertices[s.Indices[i]],b=s.Vertices[s.Indices[i+1]],c=s.Vertices[s.Indices[i+2]];
