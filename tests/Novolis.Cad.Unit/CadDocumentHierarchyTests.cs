@@ -275,6 +275,43 @@ public sealed class CadDocumentHierarchyTests
         await Assert.That(dais!.Children.Any(child => child.EntityId == chairId)).IsTrue();
     }
 
+    [Test]
+    public async Task Build_GroupsCrowdedUniqueRolesByKind()
+    {
+        var document = new CadDocument { Name = "Courier" };
+        for (var i = 0; i < 20; i++)
+        {
+            document.Entities.Add(new CadEntity
+            {
+                Id = Guid.NewGuid(),
+                Kind = "box",
+                Name = $"web-{i}",
+                Points = [CadVec.Xyz(i, 0, 0), CadVec.Xyz(0.2f, 0.2f, 0.2f)],
+                Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["role"] = JsonSerializer.SerializeToElement($"AIR {i}"),
+                },
+            });
+            document.Entities.Add(new CadEntity
+            {
+                Id = Guid.NewGuid(),
+                Kind = "mesh",
+                Name = $"fairing-{i}",
+                Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["role"] = JsonSerializer.SerializeToElement($"fairing {i}"),
+                },
+            });
+        }
+
+        var tree = CadDocumentHierarchy.Build(document);
+        await Assert.That(tree.Children.Any(child => child.Name == "box")).IsTrue();
+        await Assert.That(tree.Children.Any(child => child.Name == "mesh")).IsTrue();
+        await Assert.That(tree.Children.Any(child => child.Name.StartsWith("AIR ", StringComparison.Ordinal))).IsFalse();
+        var boxes = tree.Children.First(child => child.Name == "box");
+        await Assert.That(boxes.Children.Count).IsEqualTo(20);
+    }
+
     private static CadHierarchyNode? FindNamed(CadHierarchyNode node, string name)
     {
         if (string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase))

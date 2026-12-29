@@ -351,8 +351,9 @@ public static class CadDocumentHierarchy
         if (rest.Count <= 32)
             return;
 
+        var sharedRoles = SharedRoles(rest, byId);
         var groups = rest
-            .GroupBy(child => GroupLabel(child, byId), StringComparer.OrdinalIgnoreCase)
+            .GroupBy(child => GroupLabel(child, byId, sharedRoles), StringComparer.OrdinalIgnoreCase)
             .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
         if (groups.Count <= 1)
@@ -374,19 +375,37 @@ public static class CadDocumentHierarchy
         }
     }
 
-    private static string GroupLabel(CadHierarchyNode node, IReadOnlyDictionary<Guid, CadEntity> byId)
+    private static HashSet<string> SharedRoles(
+        IReadOnlyList<CadHierarchyNode> nodes,
+        IReadOnlyDictionary<Guid, CadEntity> byId)
     {
-        if (node.EntityId is { } id && byId.TryGetValue(id, out var entity))
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in nodes)
         {
-            var role = RoleOf(entity);
-            if (!string.IsNullOrWhiteSpace(role))
-                return role;
-            if (!string.IsNullOrWhiteSpace(entity.Kind))
-                return entity.Kind;
+            var role = RoleOfNode(node, byId);
+            if (string.IsNullOrWhiteSpace(role))
+                continue;
+            counts[role] = counts.GetValueOrDefault(role) + 1;
         }
 
+        return counts.Where(pair => pair.Value > 1).Select(pair => pair.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static string GroupLabel(
+        CadHierarchyNode node,
+        IReadOnlyDictionary<Guid, CadEntity> byId,
+        HashSet<string> sharedRoles)
+    {
+        var role = RoleOfNode(node, byId);
+        if (!string.IsNullOrWhiteSpace(role) && sharedRoles.Contains(role))
+            return role;
+        if (node.EntityId is { } id && byId.TryGetValue(id, out var entity) && !string.IsNullOrWhiteSpace(entity.Kind))
+            return entity.Kind;
         return string.IsNullOrWhiteSpace(node.Kind) ? "Parts" : node.Kind;
     }
+
+    private static string RoleOfNode(CadHierarchyNode node, IReadOnlyDictionary<Guid, CadEntity> byId) =>
+        node.EntityId is { } id && byId.TryGetValue(id, out var entity) ? RoleOf(entity) : "";
 
     private static void PlaceRemaining(
         CadDocument document,
