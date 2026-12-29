@@ -338,8 +338,8 @@ public static class CadFeatureTessellator
 
         // The first side-strip boundary runs against the station ring; the
         // last runs with it. Cap edges must run in the opposite direction.
-        Cap(mesh, Row(grid, 0, count), reverse: false);
-        Cap(mesh, Row(grid, stations.Count - 1, count), reverse: true);
+        CapSkin(mesh, Row(grid, 0, count), reverse: false);
+        CapSkin(mesh, Row(grid, stations.Count - 1, count), reverse: true);
         var signedVolume6 = 0d;
         for (var i = 0; i < mesh.Indices.Count; i += 3)
         {
@@ -489,6 +489,34 @@ public static class CadFeatureTessellator
                 mesh.AddTriangle(loop[0], loop[i + 1], loop[i]);
             else
                 mesh.AddTriangle(loop[0], loop[i], loop[i + 1]);
+        }
+    }
+
+    private static void CapSkin(EditableMesh mesh, int[] loop, bool reverse)
+    {
+        var points = loop.Select(index => mesh.Vertices[index]).ToArray();
+        var center = Centroid(points);
+        var normal = RingNormal(points);
+        for (var i = 0; i < points.Length; i++)
+        {
+            var a = points[i];
+            var b = points[(i + 1) % points.Length];
+            // A center fan is safe only when the center sees every edge.
+            // Keep the existing fallback for non-star-shaped profiles.
+            if (Vector3.Dot(Vector3.Cross(b - a, center - a), normal) <= 1e-10f)
+            {
+                Cap(mesh, loop, reverse);
+                return;
+            }
+        }
+
+        var middle = mesh.AddVertex(center);
+        for (var i = 0; i < loop.Length; i++)
+        {
+            var a = loop[i];
+            var b = loop[(i + 1) % loop.Length];
+            if (reverse) mesh.AddTriangle(middle, b, a);
+            else mesh.AddTriangle(middle, a, b);
         }
     }
 

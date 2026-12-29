@@ -41,6 +41,7 @@ public sealed class CadSweepLoftShellTests
         await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
         await Assert.That(HasConsistentEdgeDirections(mesh)).IsTrue();
         await Assert.That(CadMeshMeasure.SignedVolume(mesh)).IsGreaterThan(0f);
+        await Assert.That(HasDegenerateTriangles(mesh)).IsFalse();
         var report = new CadModelEvaluator().Evaluate(doc);
         await Assert.That(report.CadMeshes.ContainsKey(sweep.Id)).IsTrue();
     }
@@ -60,6 +61,7 @@ public sealed class CadSweepLoftShellTests
         await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
         await Assert.That(HasConsistentEdgeDirections(mesh)).IsTrue();
         await Assert.That(CadMeshMeasure.SignedVolume(mesh)).IsGreaterThan(0f);
+        await Assert.That(HasDegenerateTriangles(mesh)).IsFalse();
     }
 
     [Test]
@@ -155,6 +157,18 @@ public sealed class CadSweepLoftShellTests
             var key = a < b ? (a, b) : (b, a);
             balance[key] = balance.GetValueOrDefault(key) + (a < b ? 1 : -1);
         }
+    }
+
+    private static bool HasDegenerateTriangles(EditableMesh mesh)
+    {
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            var a = mesh.Vertices[mesh.Indices[i]];
+            var b = mesh.Vertices[mesh.Indices[i + 1]];
+            var c = mesh.Vertices[mesh.Indices[i + 2]];
+            if (Vector3.Cross(b - a, c - a).LengthSquared() < 1e-18f) return true;
+        }
+        return false;
     }
 
     private static CadEntity Rect(CadDocument document, string name, float y, float half)
