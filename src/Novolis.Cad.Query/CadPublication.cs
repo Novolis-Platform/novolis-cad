@@ -99,15 +99,52 @@ public static class CadPublication
                 }
             }
             prepareAndVerify(stage);
-            if (Directory.Exists(live)) Directory.Move(live,backup);
-            try { Directory.Move(stage,live); }
+            if (Directory.Exists(live)) MoveDirectory(live,backup);
+            try { MoveDirectory(stage,live); }
             catch
             {
-                if (Directory.Exists(backup)) Directory.Move(backup,live);
+                if (Directory.Exists(backup)) MoveDirectory(backup,live);
                 throw;
             }
-            if (Directory.Exists(backup)) Directory.Delete(backup,true);
+            if (Directory.Exists(backup)) DeleteDirectory(backup);
         }
-        finally { if (Directory.Exists(stage)) Directory.Delete(stage,true); }
+        finally { if (Directory.Exists(stage)) DeleteDirectory(stage); }
+    }
+
+    // Windows indexers and virus scanners can hold a published tree briefly.
+    private static void MoveDirectory(string from, string to)
+    {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                Directory.Move(from, to);
+                return;
+            }
+            catch (IOException ex) when (elapsed.Elapsed < TimeSpan.FromMinutes(2) &&
+                (ex.HResult & 0xffff) is 5 or 32 or 33)
+            {
+                Thread.Sleep(200);
+            }
+        }
+    }
+
+    private static void DeleteDirectory(string path)
+    {
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                Directory.Delete(path, true);
+                return;
+            }
+            catch (IOException ex) when (elapsed.Elapsed < TimeSpan.FromMinutes(2) &&
+                (ex.HResult & 0xffff) is 5 or 32 or 33)
+            {
+                Thread.Sleep(200);
+            }
+        }
     }
 }
