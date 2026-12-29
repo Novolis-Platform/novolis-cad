@@ -19,4 +19,7 @@ public sealed class CadSceneBridgeOptions
 
     /// <summary>When set, tessellate only remaining roots of this selection.</summary>
     public IReadOnlyCollection<Guid>? SolidIds { get; set; }
+
+    /// <summary>Optional CAD source path stored on the scene link.</summary>
+    public string? SourcePath { get; set; }
 }

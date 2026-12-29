@@ -17,6 +17,7 @@ public sealed class CadMaterialLibraryTests
         await Assert.That(resolved.Metalness).IsGreaterThan(0.8f);
         await Assert.That(resolved.Roughness).IsLessThan(0.35f);
         await Assert.That(resolved.Density).IsEqualTo(7850f);
+        await Assert.That(resolved.RecipeId).IsEqualTo("cad.stock.steel");
     }
 
     [Test]
@@ -40,6 +41,7 @@ public sealed class CadMaterialLibraryTests
         await Assert.That(yellow.Albedo[0]).IsGreaterThan(0.85f);
         await Assert.That(yellow.Albedo[1]).IsGreaterThan(0.65f);
         await Assert.That(yellow.Density).IsEqualTo(0f);
+        await Assert.That(yellow.CoatingRecipeId).IsEqualTo("cad.coating.industrial-yellow");
     }
 
     [Test]

@@ -250,9 +250,10 @@ public sealed class CadMaterialLibrary
             Anisotropy = PropertyOr(entity, "anisotropy", material?.Anisotropy ?? preset?.Anisotropy ?? 0f),
             Surface = material?.Surface ?? material?.Preset ?? preset?.Surface ?? shape?.Name,
         };
-        return TryGetCoating(coatingName, out var coating)
+        var finished = TryGetCoating(coatingName, out var coating)
             ? ApplyCoating(resolved, coating)
             : resolved;
+        return CadLookAdapter.AttachRecipeIds(finished, stockName, coatingName);
     }
 
     public static void ClearFinishOverrides(CadEntity entity)
@@ -294,6 +295,8 @@ public sealed class CadMaterialLibrary
             Alpha = coating.Alpha,
             Anisotropy = coating.Anisotropy,
             Surface = coating.Surface ?? coating.Name,
+            RecipeId = stock.RecipeId,
+            CoatingRecipeId = CadLookAdapter.CoatingRecipeId(coating.Name),
         };
 
     private bool TryGetCatalogCoating(string? name, out CadCatalogCoating coating)
