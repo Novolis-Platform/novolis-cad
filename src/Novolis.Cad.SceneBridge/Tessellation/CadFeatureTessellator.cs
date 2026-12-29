@@ -322,13 +322,34 @@ public static class CadFeatureTessellator
             for (var i = 0; i < count; i++)
             {
                 var j = (i + 1) % count;
-                mesh.AddTriangle(grid[s, i], grid[s + 1, i], grid[s + 1, j]);
-                mesh.AddTriangle(grid[s, i], grid[s + 1, j], grid[s, j]);
+                var a = grid[s, i];
+                var b = grid[s + 1, i];
+                var c = grid[s + 1, j];
+                var d = grid[s, j];
+                // Avoid a handed diagonal on warped quads so mirrored
+                // station profiles retain mirrored skins.
+                var center = mesh.AddVertex((mesh.Vertices[a] + mesh.Vertices[b] + mesh.Vertices[c] + mesh.Vertices[d]) * 0.25f);
+                mesh.AddTriangle(a, b, center);
+                mesh.AddTriangle(b, c, center);
+                mesh.AddTriangle(c, d, center);
+                mesh.AddTriangle(d, a, center);
             }
         }
 
-        Cap(mesh, Row(grid, 0, count), reverse: true);
-        Cap(mesh, Row(grid, stations.Count - 1, count), reverse: false);
+        // The first side-strip boundary runs against the station ring; the
+        // last runs with it. Cap edges must run in the opposite direction.
+        Cap(mesh, Row(grid, 0, count), reverse: false);
+        Cap(mesh, Row(grid, stations.Count - 1, count), reverse: true);
+        var signedVolume6 = 0d;
+        for (var i = 0; i < mesh.Indices.Count; i += 3)
+        {
+            var a = mesh.Vertices[mesh.Indices[i]];
+            var b = mesh.Vertices[mesh.Indices[i + 1]];
+            var c = mesh.Vertices[mesh.Indices[i + 2]];
+            signedVolume6 += Vector3.Dot(a, Vector3.Cross(b, c));
+        }
+        if (signedVolume6 < 0d)
+            mesh.ReverseWinding();
         return mesh;
     }
 
