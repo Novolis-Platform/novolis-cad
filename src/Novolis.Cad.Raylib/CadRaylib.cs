@@ -88,6 +88,7 @@ public static class CadRaylib
             Directory.CreateDirectory(dir);
 
         var textureFolder = dir ?? Path.GetTempPath();
+        CadStills.Release();
         using var renderer = new CadGpuRenderer(
             prepared.Resources,
             prepared.Lights,

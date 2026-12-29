@@ -65,6 +65,7 @@ public sealed class CadRaylibTests
     }
 
     [Test]
+    [NotInParallel("cad-raylib-gpu")]
     public async Task RenderDocument_WritesPreviewStillOnWindows()
     {
         if (!OperatingSystem.IsWindows())
@@ -84,6 +85,40 @@ public sealed class CadRaylibTests
         }
         finally
         {
+            CadStills.Release();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
+    [NotInParallel("cad-raylib-gpu")]
+    public async Task RenderDocument_ThenMovie_ThenStill_KeepsRaylibContextHandoff()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var plate = Body.Box(0.080f, 0.060f, 0.010f, "plate", [0.72f, 0.74f, 0.76f]);
+        var dir = Path.Combine(Path.GetTempPath(), "novolis-cad-raylib-handoff-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var first = CadRaylib.RenderDocument(dir, plate.Document, RenderPreset.Preview, views: ["iso"]);
+            await Assert.That(File.Exists(first[0])).IsTrue();
+
+            var movie = Path.Combine(dir, "orbit.mp4");
+            CadRaylib.EncodeMove(movie, plate.Document, "orbit", RenderPreset.Preview, fps: 8, seconds: 0.25);
+            await Assert.That(File.Exists(movie)).IsTrue();
+            await Assert.That(new FileInfo(movie).Length).IsGreaterThan(32);
+
+            var secondDir = Path.Combine(dir, "after");
+            Directory.CreateDirectory(secondDir);
+            var second = CadRaylib.RenderDocument(secondDir, plate.Document, RenderPreset.Preview, views: ["front"]);
+            await Assert.That(File.Exists(second[0])).IsTrue();
+            await Assert.That(new FileInfo(second[0]).Length).IsGreaterThan(1000);
+        }
+        finally
+        {
+            CadStills.Release();
             Directory.Delete(dir, recursive: true);
         }
     }

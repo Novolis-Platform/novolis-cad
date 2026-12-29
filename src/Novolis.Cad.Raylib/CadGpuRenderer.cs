@@ -29,6 +29,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     CadTourSolid[] solids;
     int regions;
     bool disposed;
+    bool ownsGate;
+    static readonly object RaylibGate = new();
     // 2 cm near keeps cabin close-ups. 4 km far covers exterior heroes; alongside aims at 98 m.
     // Shadow maps keep that near plane. The camera pass raises near from the closest solid so
     // 8 mm hull plate does not z-fight at exterior distances.
@@ -51,10 +53,12 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         this.height=height;
         lights=sources.Where(l=>l.Watts>0).ToArray();
         solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
-        Window.SetConfigFlags(WindowStateFlags.Hidden);
-        Window.Init(64,64,"CAD capture");
+        Monitor.Enter(RaylibGate);
+        ownsGate=true;
         try
         {
+            Window.SetConfigFlags(WindowStateFlags.Hidden);
+            Window.Init(64,64,"CAD capture");
             if (!Window.IsReady()) throw new InvalidOperationException("Raylib context failed");
             library=NativeLibrary.Load("opengl32.dll");
             gl=GL.GetApi(name=>NativeLibrary.TryGetExport(library,name,out var p)?p:wglGetProcAddress(name));
@@ -399,9 +403,18 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     {
         if(disposed)return;
         disposed=true;
-        if(gl!=null)ReleaseScene();
-        gl?.Dispose();
-        Window.Close();
-        if(library!=0)NativeLibrary.Free(library);
+        if(!Environment.HasShutdownStarted)
+        {
+            var ready=Window.IsReady();
+            if(ready && gl!=null)ReleaseScene();
+            gl?.Dispose();
+            if(ready)Window.Close();
+            if(library!=0)NativeLibrary.Free(library);
+        }
+        if(ownsGate)
+        {
+            ownsGate=false;
+            Monitor.Exit(RaylibGate);
+        }
     }
 }
