@@ -12,6 +12,46 @@ namespace Novolis.Cad.Unit;
 public sealed class CadHollowOpeningTests
 {
     [Test]
+    public async Task ShellHostAliasSurvivesBodyBooleanImport()
+    {
+        var session = CadSession.Create("shell boolean");
+        session.Add(Body.Box(4f, 4f, 4f, "hull"), "hull");
+        CadFeatureAuthoring.AddShell(session.Document, session.RequireRoot("hull").Id, 0.1f);
+        var addition = Body.Box(1f, 1f, 1f, "addition").Move(1.8f, 0f, 0f);
+
+        session.Replace("hull", session.Solid("hull") + addition);
+
+        var shell = session.Document.Entities.Single(e => CadFeatureKinds.Normalize(e.Kind) == CadFeatureKinds.Shell);
+        await Assert.That(shell.SourceId).IsEqualTo(shell.TargetId);
+        await Assert.That(session.Document.Entities.Any(e => e.Id == shell.SourceId)).IsTrue();
+        var mesh = CadStlWriter.Collect(session.Document, session.RequireRoot("hull").Id);
+        await Assert.That(mesh.TriangleCount).IsGreaterThan(0);
+        await Assert.That(mesh.FindBoundaryEdges()).IsEmpty();
+    }
+
+    [Test]
+    public async Task ShellWithDifferentSourceStillRejectsExternalDependency()
+    {
+        var session = CadSession.Create("invalid shell dependency");
+        session.Add(Body.Box(4f, 4f, 4f, "hull"), "hull");
+        var shell = CadFeatureAuthoring.AddShell(session.Document, session.RequireRoot("hull").Id, 0.1f);
+        shell.SourceId = Guid.NewGuid();
+        var initialCount = session.Document.Entities.Count;
+        var rejected = false;
+        try
+        {
+            _ = session.Solid("hull") + Body.Box(1f, 1f, 1f, "addition");
+        }
+        catch (InvalidOperationException)
+        {
+            rejected = true;
+        }
+
+        await Assert.That(rejected).IsTrue();
+        await Assert.That(session.Document.Entities.Count).IsEqualTo(initialCount);
+    }
+
+    [Test]
     public async Task SeparateOpeningsInThinHollowShellRemainOpenAndManifold()
     {
         var session = CadSession.Create("thin shell openings");

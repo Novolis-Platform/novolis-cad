@@ -296,7 +296,10 @@ public sealed class Workplane
         foreach (var (source, left, right) in order)
         {
             // This imports workplane solids only. Reject links to unsupported document structures.
-            if (source is { SourceId: not null } or { InputId: not null } or { PrototypeId: not null }
+            var shellSource = CadFeatureKinds.Normalize(source.Kind) == CadFeatureKinds.Shell
+                && source.SourceId is { } sourceId && sourceId == left;
+            if ((source.SourceId is not null && !shellSource)
+                || source is { InputId: not null } or { PrototypeId: not null }
                 or { ShapeId: not null } or { MemberIds.Count: > 0 } or { Hooks.Count: > 0 }
                 or { FloorShapeId: not null } or { CeilingShapeId: not null } or { HostWallId: not null }
                 || (source.ParentId is { } parent && !ids.ContainsKey(parent)))
@@ -311,6 +314,8 @@ public sealed class Workplane
             clone.ParentId = source.ParentId is { } parentId ? ids[parentId] : null;
             clone.LeftId = clone.TargetId = left is { } a ? ids[a] : null;
             clone.RightId = clone.CutterId = right is { } b ? ids[b] : null;
+            if (shellSource)
+                clone.SourceId = ids[source.SourceId!.Value];
             staged.Add(clone);
         }
 
