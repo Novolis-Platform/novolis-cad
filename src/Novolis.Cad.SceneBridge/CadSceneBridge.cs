@@ -68,6 +68,7 @@ public static class CadSceneBridge
 
             var meshNode = new MeshNode
             {
+                Id = entity.Id,
                 Name = string.IsNullOrWhiteSpace(entity.Name) ? entity.Kind : entity.Name,
                 ParentId = root.Id,
                 Primitive = MeshPrimitiveKind.Box,

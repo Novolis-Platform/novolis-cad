@@ -101,6 +101,12 @@ public sealed class CadSceneBridgeTests
         var scene = CadSceneBridge.ToSceneDocument(cad, new CadSceneBridgeOptions { EnsureStudioLights = true });
         await Assert.That(scene.Name).IsEqualTo("BridgeFixture");
         await Assert.That(scene.Nodes.OfType<MeshNode>().Count()).IsEqualTo(2);
+        foreach (var entity in cad.Entities)
+        {
+            var mesh = scene.Nodes.OfType<MeshNode>().FirstOrDefault(node => node.Id == entity.Id);
+            await Assert.That(mesh).IsNotNull();
+            await Assert.That(mesh!.Name).IsEqualTo(entity.Name);
+        }
         await Assert.That(scene.Nodes.OfType<MaterialNode>().Count()).IsGreaterThanOrEqualTo(1);
         await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(3);
 
