@@ -10,6 +10,7 @@
   <ItemGroup>
     <LibraryReference Include="Novolis.Math.Geometry" />
     <LibraryReference Include="Novolis.Modeling.Scene" />
+    <PackageReference Include="ManifoldSharp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Novolis.Cad.Primitives\Novolis.Cad.Primitives.csproj" />

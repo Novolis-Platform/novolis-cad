@@ -375,14 +375,7 @@ public static class CadFeatureRebuild
             return true;
         var thickness = entity.Thickness > 1e-5f ? entity.Thickness : 0.01f;
         var inner = CadFeatureTessellator.OffsetInward(target, thickness);
-        try
-        {
-            meshes[entity.Id] = CadMeshCsg.Apply(target, inner, MeshBooleanKind.Difference);
-        }
-        catch
-        {
-            meshes[entity.Id] = inner;
-        }
+        meshes[entity.Id] = CadMeshCsg.Apply(target, inner, MeshBooleanKind.Difference);
 
         _ = byId;
         return true;

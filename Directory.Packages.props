@@ -4,6 +4,7 @@
     <CentralPackageFloatingVersionsEnabled>true</CentralPackageFloatingVersionsEnabled>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="ManifoldSharp" Version="0.6.0" />
     <PackageVersion Include="Novolis.Raylib.Runtime" Version="2027.0.1.124" />
     <PackageVersion Include="Novolis.Raylib.Native" Version="2027.0.1.124" />
     <PackageVersion Include="Silk.NET.OpenGL" Version="2.23.0" />
