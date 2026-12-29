@@ -77,7 +77,10 @@ public sealed class CadCyclesResources
 
             if (overlay?.Invoke(solid) is { } extra)
                 finish = extra;
-            painted[i] = solid with { Color = color };
+            var tags = entities.TryGetValue(solid.EntityId, out var tagged) && tagged.Tags is { Count: > 0 }
+                ? solid.Tags.Concat(tagged.Tags).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                : solid.Tags;
+            painted[i] = solid with { Color = color, Tags = tags };
             finishes[solid.EntityId] = finish;
         }
 

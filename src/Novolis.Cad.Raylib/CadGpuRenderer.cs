@@ -96,7 +96,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             {
                 targets[i]=gl.GenTexture();
                 gl.BindTexture(TextureTarget.Texture2D,targets[i]);
-                gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.Rgba16f,(uint)width,(uint)height,0,PixelFormat.Rgba,PixelType.Float,null);
+                gl.TexImage2D(TextureTarget.Texture2D,0,i==0?InternalFormat.Rgba32f:InternalFormat.Rgba16f,(uint)width,(uint)height,0,PixelFormat.Rgba,PixelType.Float,null);
                 gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.Nearest);
                 gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMagFilter,(int)GLEnum.Nearest);
                 gl.FramebufferTexture2D(FramebufferTarget.Framebuffer,FramebufferAttachment.ColorAttachment0+i,TextureTarget.Texture2D,targets[i],0);
@@ -182,6 +182,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                 var surface=new Vector4((float)f.Metallic,(float)f.Roughness,(float)f.Emission,texture==0?0:f.Decal?2:f.Surface=="anti-glare-display"?3:1);
                 var lobe=new Vector4((float)f.Coat,(float)f.Sheen,(float)f.Transmission,(float)f.Alpha);
                 var film=new Vector4((float)f.Ior,(float)f.Anisotropy,(float)f.GrainMm,(float)f.ReliefMm);
+                var smooth=s.Tags.Contains("smooth-shading",StringComparer.OrdinalIgnoreCase)
+                    ? CadSmoothNormals.Calculate(s.Vertices,s.Indices,35f) : null;
                 for(int i=0;i<s.Indices.Length;i+=3)
                 {
                     V a=s.Vertices[s.Indices[i]],b=s.Vertices[s.Indices[i+1]],c=s.Vertices[s.Indices[i+2]];
@@ -194,7 +196,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                         var corner=f.UV==null?null:f.UV.Length==s.Indices.Length?f.UV[i+j]:f.UV[k];
                         // Screen UVs are V-up. Look-atlas UVs are already image-space, matching CadPreview.
                         Vector2 uv=corner==null?default:f.Decal?new(corner[0],corner[1]):new(corner[0],1-corner[1]);
-                        verts.Add(new(s.Vertices[k],n,s.Color/255f,uv,surface,lobe,film));
+                        verts.Add(new(s.Vertices[k],smooth?[i+j]??n,s.Color/255f,uv,surface,lobe,film));
                     }
                 }
             }

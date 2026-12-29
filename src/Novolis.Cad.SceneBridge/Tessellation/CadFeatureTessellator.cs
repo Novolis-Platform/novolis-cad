@@ -29,8 +29,8 @@ public static class CadFeatureTessellator
             top[i] = mesh.AddVertex(loop[i] + n * end);
         }
 
-        Cap(mesh, bottom, reverse: start > end);
-        Cap(mesh, top, reverse: start <= end);
+        CapSkin(mesh, bottom, reverse: start > end);
+        CapSkin(mesh, top, reverse: start <= end);
         for (var i = 0; i < loop.Count; i++)
         {
             var j = (i + 1) % loop.Count;
