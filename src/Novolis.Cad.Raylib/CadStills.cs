@@ -20,7 +20,7 @@ public static class CadStills
                 throw new ArgumentException("Invalid or duplicate capture name: " + view.Name, nameof(views));
 
         Directory.CreateDirectory(folder);
-        using var renderer = new CadGpuRenderer(scene, lights, folder, width, height, volumes, scale);
+        var renderer = Session(scene, lights, folder, width, height, volumes, scale);
         using var image0 = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
         using var image1 = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
         int stride = checked(width * 4);
@@ -48,5 +48,32 @@ public static class CadStills
             slot ^= 1;
         }
         encode?.GetAwaiter().GetResult();
+    }
+
+    static CadGpuRenderer? cached;
+    static int cachedWidth, cachedHeight, cachedScale;
+
+    static CadGpuRenderer Session(CadCyclesResources scene, IEnumerable<CadAreaLight> lights, string folder,
+        int width, int height, IReadOnlyList<AmbientVolume>? volumes, int scale)
+    {
+        if(cached!=null && cachedWidth==width && cachedHeight==height && cachedScale==scale)
+        {
+            cached.Reload(scene, lights, folder, volumes);
+            return cached;
+        }
+        cached?.Dispose();
+        cached=new CadGpuRenderer(scene, lights, folder, width, height, volumes, scale);
+        cachedWidth=width;
+        cachedHeight=height;
+        cachedScale=scale;
+        return cached;
+    }
+
+    /// <summary>Drop the process-wide renderer so a later movie capture can open its own context.</summary>
+    public static void Release()
+    {
+        cached?.Dispose();
+        cached=null;
+        cachedWidth=cachedHeight=cachedScale=0;
     }
 }

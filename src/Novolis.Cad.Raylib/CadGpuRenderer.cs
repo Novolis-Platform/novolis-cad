@@ -25,8 +25,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     readonly uint geometry, composite, framebuffer, array, buffer;
     readonly uint[] targets = new uint[5];
     readonly List<(uint texture,int first,uint count)> batches = [];
-    readonly CadAreaLight[] lights;
-    readonly CadTourSolid[] solids;
+    CadAreaLight[] lights;
+    CadTourSolid[] solids;
+    int regions;
     bool disposed;
     // 2 cm near keeps cabin close-ups. 4 km far covers exterior heroes; alongside aims at 98 m.
     // Shadow maps keep that near plane. The camera pass raises near from the closest solid so
@@ -66,14 +67,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.Uniform2(gl.GetUniformLocation(geometry,"clip"),ClipA,-ClipC);
             gl.UseProgram(composite);
             gl.Uniform2(gl.GetUniformLocation(composite,"depthClip"),DepthBias,DepthScale);
-            gl.Uniform1(gl.GetUniformLocation(composite,"regions"),volumes?.Count??0);
-            for(int i=0;i<(volumes?.Count??0);i++)
-            {
-                var zone=volumes![i];
-                gl.Uniform3(gl.GetUniformLocation(composite,$"mid[{i}]"),zone.Center);
-                gl.Uniform3(gl.GetUniformLocation(composite,$"spanBox[{i}]"),zone.Half);
-                gl.Uniform3(gl.GetUniformLocation(composite,$"bounce[{i}]"),zone.Irradiance);
-            }
+            ApplyVolumes(volumes);
             // The window manager may clamp even a hidden window to the desktop size.
             readback=gl.GenFramebuffer();
             gl.BindFramebuffer(FramebufferTarget.Framebuffer,readback);
@@ -266,6 +260,45 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(error!=GLEnum.NoError)throw new InvalidOperationException(error.ToString());
     }
 
+    /// <summary>Replace geometry, lights and bounce volumes without closing the Raylib context.</summary>
+    public void Reload(CadCyclesResources scene, IEnumerable<CadAreaLight> sources, string folder, IReadOnlyList<AmbientVolume>? volumes=null)
+    {
+        ObjectDisposedException.ThrowIf(disposed,this);
+        if(volumes?.Count>16)throw new ArgumentOutOfRangeException(nameof(volumes));
+        ReleaseScene();
+        lights=sources.Where(l=>l.Watts>0).ToArray();
+        solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
+        ApplyVolumes(volumes);
+        gl.BindVertexArray(array);
+        gl.BindBuffer(BufferTargetARB.ArrayBuffer,buffer);
+        Upload(scene,folder);
+        Bake();
+        Check();
+    }
+
+    void ApplyVolumes(IReadOnlyList<AmbientVolume>? volumes)
+    {
+        regions=volumes?.Count??0;
+        gl.UseProgram(composite);
+        gl.Uniform1(gl.GetUniformLocation(composite,"regions"),regions);
+        for(int i=0;i<regions;i++)
+        {
+            var zone=volumes![i];
+            gl.Uniform3(gl.GetUniformLocation(composite,$"mid[{i}]"),zone.Center);
+            gl.Uniform3(gl.GetUniformLocation(composite,$"spanBox[{i}]"),zone.Half);
+            gl.Uniform3(gl.GetUniformLocation(composite,$"bounce[{i}]"),zone.Irradiance);
+        }
+    }
+
+    void ReleaseScene()
+    {
+        foreach(var (texture,_,_) in batches)
+            if(texture!=0)gl.DeleteTexture(texture);
+        batches.Clear();
+        if(shadows!=0){gl.DeleteTexture(shadows);shadows=0;}
+        if(irradiance!=0){gl.DeleteTexture(irradiance);irradiance=0;}
+    }
+
     /// <summary>Width in pixels.</summary>
     public int Width=>width;
     /// <summary>Height in pixels.</summary>
@@ -366,6 +399,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     {
         if(disposed)return;
         disposed=true;
+        if(gl!=null)ReleaseScene();
         gl?.Dispose();
         Window.Close();
         if(library!=0)NativeLibrary.Free(library);

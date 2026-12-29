@@ -9,8 +9,9 @@ Pass area lights in world coordinates. The renderer samples the shadow maps into
 a low-frequency irradiance grid once per scene. This approximates diffuse bounce
 and can leak through thin partitions. For interiors, callers may supply up to
 16 ambient volumes in world coordinates. Their half extents set the size of
-each region. These adjustments stay fixed when the camera moves. Rebuild the
-renderer after changing scene geometry or lighting.
+each region. These adjustments stay fixed when the camera moves. Call `Reload`
+after changing scene geometry or lighting. Dispose only when the capture size
+changes or the process is finished.
 
 Set scale to 2 for supersampled edges. The output dimensions and RGBA buffer
 size stay the same. CadVideo.Encode writes H.264 through FFmpeg on PATH. An
@@ -25,7 +26,9 @@ CadStills.Render captures named PNG views in one batch. It uses a private
 readback framebuffer so a 4K output does not require a 4K monitor. Supply
 the directory containing the material textures and unique view names.
 GPU draws stay sequential on that renderer. PNG encode of the previous
-view overlaps the next draw.
+view overlaps the next draw. The same process reuses one renderer across
+batches of equal size and reloads the scene between them. Call
+`CadStills.Release` before a later movie capture opens its own context.
 
 `CadRaylib.RenderDocument` is the generic publication path for any `.cadjson`.
 It tessellates remaining roots, including holes, welds, and fillets, translates
