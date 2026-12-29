@@ -17,6 +17,8 @@ public static class CadMeshCsg
         ArgumentNullException.ThrowIfNull(right);
         if (kind == MeshBooleanKind.Difference && CadManifoldCsg.TrySubtract(left, right, out var manifold))
             return manifold;
+        if (kind == MeshBooleanKind.Union && CadManifoldCsg.TryUnion(left, right, out var union))
+            return union;
         EditableMesh result;
         var leftConvex = TryGetConvexPlanes(left, out var leftPlanes);
         var rightConvex = TryGetConvexPlanes(right, out var rightPlanes);

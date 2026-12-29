@@ -191,6 +191,52 @@ public sealed class CadSceneBridgeTests
     }
 
     [Test]
+    public async Task MeshCsg_UnionOfHubAndOverlappingTooth_IsClosed()
+    {
+        var hub = CadSolidTessellator.Cylinder(0.10f, 0.075f, 24);
+        var tooth = CadSolidTessellator.TryTessellate(new CadEntity
+        {
+            Kind = "box",
+            Center = [0.11f, 0, 0],
+            HalfExtents = [0.04f, 0.0375f, 0.02f],
+        })!;
+
+        var joined = CadMeshCsg.Apply(hub, tooth, MeshBooleanKind.Union);
+
+        await Assert.That(joined.FindBoundaryEdges()).IsEmpty();
+        await Assert.That(joined.Vertices.Any(v => v.X > 0.149f)).IsTrue();
+        await Assert.That(joined.TriangleCount).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task MeshCsg_RepeatedHubUnions_RemainClosed()
+    {
+        var joined = CadSolidTessellator.Cylinder(0.10f, 0.075f, 24);
+        foreach (var (center, halfExtents) in new[]
+        {
+            (new Vector3(0.11f, 0, 0), new Vector3(0.04f, 0.0375f, 0.02f)),
+            (new Vector3(-0.11f, 0, 0), new Vector3(0.04f, 0.0375f, 0.02f)),
+            (new Vector3(0, 0, 0.11f), new Vector3(0.02f, 0.0375f, 0.04f)),
+            (new Vector3(0, 0, -0.11f), new Vector3(0.02f, 0.0375f, 0.04f)),
+        })
+        {
+            var tooth = CadSolidTessellator.TryTessellate(new CadEntity
+            {
+                Kind = "box",
+                Center = [center.X, center.Y, center.Z],
+                HalfExtents = [halfExtents.X, halfExtents.Y, halfExtents.Z],
+            })!;
+            joined = CadMeshCsg.Apply(joined, tooth, MeshBooleanKind.Union);
+        }
+
+        await Assert.That(joined.FindBoundaryEdges()).IsEmpty();
+        await Assert.That(joined.Vertices.Any(v => v.X > 0.149f)).IsTrue();
+        await Assert.That(joined.Vertices.Any(v => v.X < -0.149f)).IsTrue();
+        await Assert.That(joined.Vertices.Any(v => v.Z > 0.149f)).IsTrue();
+        await Assert.That(joined.Vertices.Any(v => v.Z < -0.149f)).IsTrue();
+    }
+
+    [Test]
     public async Task MeshCsg_UnionOfHoledPlates_FinishesWithASeatOpening()
     {
         var outer = Plate(0.004f, 0.18f);

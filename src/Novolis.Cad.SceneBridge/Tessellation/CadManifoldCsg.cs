@@ -4,12 +4,21 @@ using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.SceneBridge.Tessellation;
 
-// The manifold kernel handles repeated openings without retriangulating separate
+// The manifold kernel handles booleans without retriangulating separate
 // coplanar patches as independent faces. Non-manifold legacy inputs remain on the
 // existing mesh path; a failure after a successful import must not be hidden.
 internal static class CadManifoldCsg
 {
-    public static bool TrySubtract(EditableMesh left, EditableMesh right, out EditableMesh resultMesh)
+    // Manifold unions can leave numerically collapsed faces at coplanar joins.
+    private const double UnionSimplificationTolerance = 1e-6;
+
+    public static bool TrySubtract(EditableMesh left, EditableMesh right, out EditableMesh resultMesh) =>
+        TryApply(left, right, union: false, out resultMesh);
+
+    public static bool TryUnion(EditableMesh left, EditableMesh right, out EditableMesh resultMesh) =>
+        TryApply(left, right, union: true, out resultMesh);
+
+    private static bool TryApply(EditableMesh left, EditableMesh right, bool union, out EditableMesh resultMesh)
     {
         static Manifold Import(EditableMesh source)
         {
@@ -29,9 +38,11 @@ internal static class CadManifoldCsg
             resultMesh = new EditableMesh();
             return false;
         }
-        var result = a.Difference(b);
+        var result = union ? (a + b).Simplify(UnionSimplificationTolerance) : a.Difference(b);
         if (result.Status() != Error.NoError)
             throw new InvalidOperationException($"Manifold boolean: {result.Status()}");
+        if (union && result.HasSelfIntersections())
+            throw new InvalidOperationException("Manifold union produced a self-intersecting mesh.");
         var output = result.GetMeshGL(-1);
         var vertices = new List<Vector3>();
         for (var i = 0; i < output.VertProperties.Count; i += (int)output.NumProp)
