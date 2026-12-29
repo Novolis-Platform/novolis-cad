@@ -413,7 +413,9 @@ public static class CadPreview
         var triangles = new List<PreviewTriangle>();
         var edges = new List<PreviewEdge>();
         var atlases = new List<SKBitmap>();
-        foreach (var part in CadStlWriter.CollectTourParts(document, solidId, classification, solidIds: solidIds))
+        var parts = CadStlWriter.CollectTourParts(document, solidId, classification, solidIds: solidIds);
+        CadTourSolids.DropFullQualityOverlay(document, parts);
+        foreach (var part in parts)
         {
             var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
             AddPart(document, entity, part.Mesh, part.Color, eye, right, up, forward, tanHalf, aspect, view, light, triangles, edges, atlases);
@@ -447,16 +449,9 @@ public static class CadPreview
         List<PreviewEdge> edges,
         List<SKBitmap> atlases)
     {
-        var look = entity is null ? null : CadLook.Resolve(document, entity);
+        var material = entity is null ? null : CadLook.Stock(document, entity);
         SKBitmap? atlas = null;
         float[][]? uv = null;
-        if (entity is not null
-            && CadLookAtlas.TryBake(document, mesh.Vertices, mesh.Indices, entity, out var texture, out uv))
-        {
-            atlas = SKBitmap.Decode(texture);
-            if (atlas is not null)
-                atlases.Add(atlas);
-        }
 
         var normals = SmoothNormals(mesh);
         var faces = new List<PreviewFace>(mesh.TriangleCount);
@@ -480,7 +475,6 @@ public static class CadPreview
                 || !TryProject(wb, eye, right, up, forward, tanHalf, aspect, view, out var pb, out var zb)
                 || !TryProject(wc, eye, right, up, forward, tanHalf, aspect, view, out var pc, out var zc))
                 continue;
-            var material = FaceShade(look, normal);
             var depth = (za + zb + zc) / 3f;
             var ua = 0f;
             var va = 0f;
@@ -507,9 +501,9 @@ public static class CadPreview
                 za,
                 zb,
                 zc,
-                Paint(normals[ia], light, Vector3.Normalize(eye - wa), color, material),
-                Paint(normals[ib], light, Vector3.Normalize(eye - wb), color, material),
-                Paint(normals[ic], light, Vector3.Normalize(eye - wc), color, material),
+                Paint(normals[ia], light, color, material),
+                Paint(normals[ib], light, color, material),
+                Paint(normals[ic], light, color, material),
                 depth,
                 atlas,
                 ua,
@@ -612,22 +606,6 @@ public static class CadPreview
     private static (int, int, int) Quant(Vector3 point) =>
         ((int)MathF.Round(point.X * 10000f), (int)MathF.Round(point.Y * 10000f), (int)MathF.Round(point.Z * 10000f));
 
-    private static CadResolvedMaterial? FaceShade(CadResolvedLook? look, Vector3 normal)
-    {
-        if (look is null)
-            return null;
-        var face = CadLookFaces.Match(look.Faces.Select(item => item.Frame).ToArray(), normal);
-        if (face is { } hit)
-        {
-            var resolved = look.Faces.FirstOrDefault(item =>
-                string.Equals(item.Name, hit.Name, StringComparison.OrdinalIgnoreCase));
-            if (resolved is not null)
-                return resolved.Shade;
-        }
-
-        return look.Material;
-    }
-
     private static SKColor Albedo(CadResolvedMaterial? material)
     {
         if (material is null)
@@ -648,14 +626,13 @@ public static class CadPreview
     private static SKColor Paint(
         Vector3 normal,
         Vector3 light,
-        Vector3 view,
         float[]? color,
         CadResolvedMaterial? material)
     {
         if (material is not null)
         {
-            var shaded = CadMaterialShade.Evaluate(material, normal, light, view);
-            return new SKColor(Channel(shaded[0]), Channel(shaded[1]), Channel(shaded[2]));
+            CadMaterialShade.EvaluateMeshRgb(material, normal, light, out var r, out var g, out var b);
+            return new SKColor(Channel(r), Channel(g), Channel(b));
         }
 
         var shade = 0.34f + 0.66f * MathF.Max(0f, Vector3.Dot(normal, light));

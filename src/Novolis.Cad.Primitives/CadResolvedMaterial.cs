@@ -18,4 +18,6 @@ public sealed class CadResolvedMaterial
     public float Alpha { get; init; } = 1f;
     public float Anisotropy { get; init; }
     public string? Surface { get; init; }
+    public string? RecipeId { get; init; }
+    public string? CoatingRecipeId { get; init; }
 }

@@ -25,7 +25,9 @@ public static class CadRenderSelection
         var roots = new List<Guid>();
         foreach (var id in remaining)
         {
-            if (wanted.Contains(id) || DependsOnAny(document, id, wanted))
+            if (wanted.Contains(id)
+                || CadImportedModel.IsOwnedBy(document, id, wanted)
+                || DependsOnAny(document, id, wanted))
                 roots.Add(id);
         }
 

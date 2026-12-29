@@ -153,6 +153,8 @@ public static class CadLookAtlas
         foreach (var decal in face.Decals)
         {
             using var art = CadLookArtwork.Load(document, decal.Artwork);
+            if (art.Width <= 1 && art.Height <= 1)
+                continue;
             var u0 = face.Frame.Width <= 0f ? 0f : (decal.U + face.Frame.Width * 0.5f) / face.Frame.Width;
             var v0 = face.Frame.Height <= 0f ? 0f : (decal.V + face.Frame.Height * 0.5f) / face.Frame.Height;
             var uw = face.Frame.Width <= 0f ? 1f : decal.Width / face.Frame.Width;

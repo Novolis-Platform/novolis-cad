@@ -97,6 +97,8 @@ public static class CadAssembly
         e.LayerId=instance.LayerId??part.LayerId;
         e.Level=instance.Level;
         if(part.ParentId is Guid parent)e.ParentId=instance.Members[parent];
+        else if(instance.RootMember is Guid root && part.Id!=root && instance.Members.TryGetValue(root,out var rootId))
+            e.ParentId=rootId;
         int turns=((instance.QuarterTurns%4)+4)%4;
         if(turns!=0 && e.RotationY!=0)throw new InvalidDataException("Use axis-aligned local stock");
         void Move(float[] point)

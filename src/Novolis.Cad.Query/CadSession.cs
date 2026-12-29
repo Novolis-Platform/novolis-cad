@@ -490,26 +490,10 @@ public sealed class CadSession
 
     private IReadOnlyList<string> ImportMeshes(IReadOnlyList<CadNamedMesh> meshes, string? name, string fallback)
     {
-        var added = new List<string>();
-        for (var i = 0; i < meshes.Count; i++)
-        {
-            var mesh = meshes[i];
-            var solid = meshes.Count == 1 && !string.IsNullOrWhiteSpace(name)
-                ? name
-                : string.IsNullOrWhiteSpace(mesh.Name) ? fallback : mesh.Name;
-            added.Add(AddMesh(UniqueRoot(solid), mesh.Vertices, mesh.Indices));
-        }
-
+        var modelName = string.IsNullOrWhiteSpace(name) ? fallback : name;
+        var added = CadMeshImport.Add(Document, meshes, modelName);
+        Touch();
         return added;
-    }
-
-    private string UniqueRoot(string name)
-    {
-        var candidate = name;
-        var n = 2;
-        while (RootNames().Any(existing => string.Equals(existing, candidate, StringComparison.OrdinalIgnoreCase)))
-            candidate = name + "-" + n++;
-        return candidate;
     }
 
     /// <summary>Place a relative unit file. Resolve copies that unit in as ordinary entities.</summary>

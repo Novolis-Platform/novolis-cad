@@ -108,6 +108,9 @@ public sealed class CadSceneBridgeTests
             await Assert.That(mesh!.Name).IsEqualTo(entity.Name);
         }
         await Assert.That(scene.Nodes.OfType<MaterialNode>().Count()).IsGreaterThanOrEqualTo(1);
+        await Assert.That(scene.Nodes.OfType<MaterialNode>().Any(material => material.RecipeId == "cad.stock.concrete")).IsTrue();
+        await Assert.That(scene.CadLinks).IsNotNull();
+        await Assert.That(scene.CadLinks!.Count).IsEqualTo(1);
         await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(3);
 
         var tmp = Path.Combine(Path.GetTempPath(), $"cad-bridge-{Guid.NewGuid():N}.nov3djson");
@@ -166,6 +169,63 @@ public sealed class CadSceneBridgeTests
         var scene = CadSceneBridge.ToSceneDocument(cad);
         await Assert.That(scene.Nodes.OfType<MeshNode>().Select(node => node.Name)).Contains("Shown");
         await Assert.That(scene.Nodes.OfType<MeshNode>().Any(node => node.Name == "Hidden hatch slab")).IsFalse();
+    }
+
+    [Test]
+    public async Task ToSceneDocument_ParentId_NestsChildMesh()
+    {
+        var parent = new CadEntity
+        {
+            Kind = "box",
+            Name = "Hull",
+            Center = [0, 0.5f, 0],
+            HalfExtents = [1, 0.5f, 1],
+        };
+        var child = new CadEntity
+        {
+            Kind = "box",
+            Name = "Hatch",
+            ParentId = parent.Id,
+            Center = [0, 1.2f, 0],
+            HalfExtents = [0.3f, 0.1f, 0.3f],
+        };
+        var cad = new CadDocument { Name = "HierarchyFixture" };
+        cad.Entities.Add(parent);
+        cad.Entities.Add(child);
+
+        var scene = CadSceneBridge.ToSceneDocument(cad);
+        var hull = scene.Nodes.OfType<MeshNode>().Single(node => node.Id == parent.Id);
+        var hatch = scene.Nodes.OfType<MeshNode>().Single(node => node.Id == child.Id);
+        await Assert.That(hatch.ParentId).IsEqualTo(hull.Id);
+        await Assert.That(scene.Nodes.OfType<GroupNode>().Any(group => group.Name == "Materials")).IsTrue();
+        await Assert.That(scene.CadLinks![0].EntityIds).Contains(scene.Nodes.OfType<GroupNode>().First(group => group.Name == "Materials").Id);
+    }
+
+    [Test]
+    public async Task ToSceneDocument_ImportedModel_NestsPartMeshes()
+    {
+        var model = new CadEntity
+        {
+            Kind = CadImportedModel.Kind,
+            Name = "crate",
+        };
+        var body = new CadEntity
+        {
+            Kind = "mesh",
+            Name = "body",
+            ParentId = model.Id,
+            MeshVertices = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(1, 0, 0), CadVec.Xyz(0, 1, 0)],
+            MeshIndices = [0, 1, 2],
+        };
+        var cad = new CadDocument { Name = "ImportFixture" };
+        cad.Entities.Add(model);
+        cad.Entities.Add(body);
+
+        var scene = CadSceneBridge.ToSceneDocument(cad);
+        var group = scene.Nodes.OfType<GroupNode>().Single(node => node.Id == model.Id);
+        var mesh = scene.Nodes.OfType<MeshNode>().Single(node => node.Id == body.Id);
+        await Assert.That(group.Name).IsEqualTo("crate");
+        await Assert.That(mesh.ParentId).IsEqualTo(group.Id);
     }
 
     [Test]

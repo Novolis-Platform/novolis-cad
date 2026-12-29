@@ -47,12 +47,19 @@ public static class CadLookArtwork
             ? name
             : Path.Combine(documentDirectory ?? ".", name);
         if (!File.Exists(path))
-            throw new FileNotFoundException($"Decal artwork '{artwork}' was not found.", path);
-        return SKBitmap.Decode(path) ?? throw new InvalidDataException(path);
+            return Missing();
+        return SKBitmap.Decode(path) ?? Missing();
     }
 
     public static bool IsBuiltIn(string artwork) =>
         BuiltIn.Any(name => string.Equals(name, artwork, StringComparison.OrdinalIgnoreCase));
+
+    private static SKBitmap Missing()
+    {
+        var bitmap = new SKBitmap(1, 1, SKColorType.Rgba8888, SKAlphaType.Premul);
+        bitmap.Erase(SKColors.Transparent);
+        return bitmap;
+    }
 
     private static SKBitmap DrawBuiltIn(string name)
     {

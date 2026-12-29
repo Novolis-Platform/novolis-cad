@@ -170,6 +170,64 @@ public sealed class CadExchangeTests
     }
 
     [Test]
+    public async Task MultiGroupObjImportsAsOneModel()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "cad-exchange-model-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var obj = Path.Combine(dir, "crate.obj");
+            await File.WriteAllTextAsync(obj, """
+                o body
+                v 0 0 0
+                v 1 0 0
+                v 0 1 0
+                f 1 2 3
+                o lid
+                v 0 0 1
+                v 1 0 1
+                v 0 1 1
+                f 4 5 6
+                """);
+
+            var session = CadSession.Create("from-crate");
+            var imported = session.ImportObj(obj, "crate");
+            await Assert.That(imported.Count).IsEqualTo(1);
+            await Assert.That(imported[0]).IsEqualTo("crate");
+            var model = session.Document.Entities.Single(entity => entity.Name == "crate");
+            await Assert.That(CadImportedModel.Is(model)).IsTrue();
+            var parts = session.Document.Entities.Where(entity => entity.ParentId == model.Id).ToList();
+            await Assert.That(parts.Count).IsEqualTo(2);
+            await Assert.That(parts.Select(part => part.Name)).Contains("body");
+            await Assert.That(parts.Select(part => part.Name)).Contains("lid");
+            var bounds = CadQuery.Bounds(session.Document, "crate");
+            await Assert.That(bounds.Size.Z).IsEqualTo(1f).Within(2e-4f);
+
+            var tree = CadQuery.Hierarchy(session.Document);
+            var node = FindNamed(tree, "crate");
+            await Assert.That(node).IsNotNull();
+            await Assert.That(node!.Children.Count).IsEqualTo(2);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static CadHierarchyNode? FindNamed(CadHierarchyNode node, string name)
+    {
+        if (string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase))
+            return node;
+        foreach (var child in node.Children)
+        {
+            if (FindNamed(child, name) is { } hit)
+                return hit;
+        }
+
+        return null;
+    }
+
+    [Test]
     public async Task DxfExportWritesWallsAndSpaces()
     {
         var dir = Path.Combine(Path.GetTempPath(), "cad-exchange-dxf-" + Guid.NewGuid().ToString("N"));

@@ -12,6 +12,9 @@ internal static class CadSolidBounds
         if (CadMannequin.Is(entity))
             return CadMannequinMesh.TryBounds(entity, out min, out max);
 
+        if (CadImportedModel.Is(entity))
+            return TryGetOwned(document, entity.Id, out min, out max);
+
         if (!CadSolidGraph.TryOrder(document, entity.Id, out var order, out _))
             return false;
 
@@ -126,6 +129,23 @@ internal static class CadSolidBounds
         }
 
         return true;
+    }
+
+    private static bool TryGetOwned(CadDocument document, Guid parentId, out Vector3 min, out Vector3 max)
+    {
+        min = new Vector3(float.MaxValue);
+        max = new Vector3(float.MinValue);
+        var any = false;
+        foreach (var child in CadImportedModel.Children(document, parentId))
+        {
+            if (!TryGet(document, child, out var lo, out var hi))
+                continue;
+            min = Vector3.Min(min, lo);
+            max = Vector3.Max(max, hi);
+            any = true;
+        }
+
+        return any;
     }
 
     public static bool TryGetDocument(CadDocument document, out Vector3 min, out Vector3 max)

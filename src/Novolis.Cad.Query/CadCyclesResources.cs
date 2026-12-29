@@ -67,14 +67,6 @@ public sealed class CadCyclesResources
                 finish = CadStillRig.DefaultFinish(solid);
             }
 
-            if (entities.TryGetValue(solid.EntityId, out var lookEntity)
-                && CadLookAtlas.TryBake(document, solid, lookEntity, out var texture, out var uv))
-            {
-                var shade = CadLook.Shade(document, lookEntity, V.UnitY);
-                color = Rgb(shade.Albedo);
-                finish = FromMaterial(shade) with { Texture = texture, UV = uv, Decal = true };
-            }
-
             if (overlay?.Invoke(solid) is { } extra)
                 finish = extra;
             var tags = entities.TryGetValue(solid.EntityId, out var tagged) && tagged.Tags is { Count: > 0 }

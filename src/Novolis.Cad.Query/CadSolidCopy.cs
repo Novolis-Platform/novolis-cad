@@ -32,6 +32,10 @@ internal static class CadSolidCopy
         if (roots.Count > 1)
             throw new InvalidOperationException($"More than one root solid is named '{name}'.");
 
+        var model = matches.FirstOrDefault(CadImportedModel.Is);
+        if (model is not null)
+            return model;
+
         var figure = matches.FirstOrDefault(CadMannequin.Is);
         if (figure is not null)
             return figure;

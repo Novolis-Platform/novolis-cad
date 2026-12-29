@@ -58,6 +58,17 @@ public static class CadSceneBridge
                 continue;
             }
 
+            if (CadImportedModel.Is(entity))
+            {
+                doc.Nodes.Add(new GroupNode
+                {
+                    Id = entity.Id,
+                    Name = string.IsNullOrWhiteSpace(entity.Name) ? "Model" : entity.Name,
+                    ParentId = root.Id,
+                });
+                continue;
+            }
+
             EditableMesh? mesh = rebuilt.TryGetValue(entity.Id, out var evaluated)
                 ? evaluated
                 : kind == "space"
@@ -76,6 +87,7 @@ public static class CadSceneBridge
             MeshEditBake.WriteBaked(meshNode, mesh);
 
             var resolved = library.Resolve(entity);
+            ApplyFaceSlots(doc, root.Id, materials, entity, meshNode, library);
             var materialKey = string.IsNullOrWhiteSpace(resolved.Name) ? entity.Id.ToString("N") : resolved.Name;
             meshNode.MaterialId = EnsureMaterial(doc, root.Id, materials, materialKey, resolved);
 
@@ -93,8 +105,45 @@ public static class CadSceneBridge
                 doc.ActiveCameraId = cam.Id;
         }
 
+        CadSceneHierarchy.Apply(doc, cad, root.Id);
+
+        var linkedIds = cad.Entities.Select(entity => entity.Id).ToList();
+        foreach (var group in doc.Nodes.OfType<GroupNode>())
+        {
+            if (group.Id != root.Id)
+                linkedIds.Add(group.Id);
+        }
+
+        doc.CadLinks =
+        [
+            new SceneCadLink
+            {
+                Path = options.SourcePath ?? "",
+                Stamp = CadDocumentStamp.Compute(cad),
+                EntityIds = linkedIds,
+            },
+        ];
+        doc.SchemaVersion = SceneSchemaMigration.CurrentSchemaVersion;
         doc.ModifiedAt = DateTimeOffset.UtcNow;
         return doc;
+    }
+
+    public static SceneDocument RefreshLinkedScene(
+        SceneDocument existing,
+        CadDocument cad,
+        CadSceneBridgeOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(existing);
+        ArgumentNullException.ThrowIfNull(cad);
+        options ??= new CadSceneBridgeOptions();
+        if (string.IsNullOrWhiteSpace(options.SourcePath)
+            && existing.CadLinks is { Count: > 0 })
+        {
+            options.SourcePath = existing.CadLinks[0].Path;
+        }
+
+        var bridged = ToSceneDocument(cad, options);
+        return SceneCadRefresh.Apply(existing, bridged);
     }
 
     public static void SaveNov3dJson(CadDocument cad, string path, CadSceneBridgeOptions? options = null)
@@ -118,6 +167,41 @@ public static class CadSceneBridge
         };
         doc.Nodes.Add(new GroupNode { Name = "Scene" });
         return doc;
+    }
+
+    private static void ApplyFaceSlots(
+        SceneDocument doc,
+        Guid rootId,
+        Dictionary<string, Guid> materials,
+        CadEntity entity,
+        MeshNode meshNode,
+        CadMaterialLibrary library)
+    {
+        if (entity.Faces is not { Count: > 0 })
+            return;
+
+        meshNode.MaterialSlots = [];
+        foreach (var face in entity.Faces)
+        {
+            if (string.IsNullOrWhiteSpace(face.Name))
+                continue;
+            var resolved = library.Resolve(new CadEntity
+            {
+                Material = entity.Material,
+                Coating = face.Coating ?? entity.Coating,
+                Color = entity.Color,
+            });
+            var key = string.IsNullOrWhiteSpace(resolved.CoatingRecipeId)
+                ? resolved.Name + ":" + face.Name
+                : resolved.CoatingRecipeId + ":" + face.Name;
+            meshNode.MaterialSlots.Add(new SceneMaterialSlot
+            {
+                Name = face.Name,
+                Face = face.Name,
+                MaterialId = EnsureMaterial(doc, rootId, materials, key, resolved),
+                RecipeId = resolved.CoatingRecipeId ?? resolved.RecipeId,
+            });
+        }
     }
 
     private static void ApplyWallSideMaterials(
@@ -168,6 +252,11 @@ public static class CadSceneBridge
             Transmission = resolved.Transmission,
             Ior = resolved.Ior,
             Alpha = resolved.Alpha,
+            GrainMm = resolved.GrainMm,
+            ReliefMm = resolved.ReliefMm,
+            Anisotropy = resolved.Anisotropy,
+            RecipeId = resolved.RecipeId,
+            CoatingRecipeId = resolved.CoatingRecipeId,
         };
         doc.Nodes.Add(mat);
         materials[key] = mat.Id;
