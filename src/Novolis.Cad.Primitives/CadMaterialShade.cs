@@ -15,6 +15,25 @@ public static class CadMaterialShade
         return [r, g, b];
     }
 
+    /// <summary>Simple mesh shade: stock albedo times Lambert. No PBR, coat, or transmission.</summary>
+    public static void EvaluateMeshRgb(
+        CadResolvedMaterial material,
+        Vector3 normal,
+        Vector3 light,
+        out float r,
+        out float g,
+        out float b)
+    {
+        ArgumentNullException.ThrowIfNull(material);
+        ReadAlbedo(material.Albedo, out var ar, out var ag, out var ab);
+        var n = normal.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(normal);
+        var l = light.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(light);
+        var lit = 0.32f + 0.68f * MathF.Max(0f, Vector3.Dot(n, l));
+        r = Saturate(ar * lit);
+        g = Saturate(ag * lit);
+        b = Saturate(ab * lit);
+    }
+
     /// <summary>Viewport shade without allocating an RGB array.</summary>
     public static void EvaluateRgb(
         CadResolvedMaterial material,

@@ -58,6 +58,17 @@ public static class CadSceneBridge
                 continue;
             }
 
+            if (CadImportedModel.Is(entity))
+            {
+                doc.Nodes.Add(new GroupNode
+                {
+                    Id = entity.Id,
+                    Name = string.IsNullOrWhiteSpace(entity.Name) ? "Model" : entity.Name,
+                    ParentId = root.Id,
+                });
+                continue;
+            }
+
             EditableMesh? mesh = rebuilt.TryGetValue(entity.Id, out var evaluated)
                 ? evaluated
                 : kind == "space"
@@ -94,13 +105,22 @@ public static class CadSceneBridge
                 doc.ActiveCameraId = cam.Id;
         }
 
+        CadSceneHierarchy.Apply(doc, cad, root.Id);
+
+        var linkedIds = cad.Entities.Select(entity => entity.Id).ToList();
+        foreach (var group in doc.Nodes.OfType<GroupNode>())
+        {
+            if (group.Id != root.Id)
+                linkedIds.Add(group.Id);
+        }
+
         doc.CadLinks =
         [
             new SceneCadLink
             {
                 Path = options.SourcePath ?? "",
                 Stamp = CadDocumentStamp.Compute(cad),
-                EntityIds = cad.Entities.Select(entity => entity.Id).ToList(),
+                EntityIds = linkedIds,
             },
         ];
         doc.SchemaVersion = SceneSchemaMigration.CurrentSchemaVersion;

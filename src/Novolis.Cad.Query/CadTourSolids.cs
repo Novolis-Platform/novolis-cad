@@ -1,5 +1,6 @@
 using System.Numerics;
 using Novolis.Cad.Primitives;
+using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.Query;
 
@@ -18,9 +19,11 @@ public static class CadTourSolids
     {
         ArgumentNullException.ThrowIfNull(document);
         var includeReferences = CadStlWriter.IncludesNamedMannequin(document, solidId, solidIds);
+        var parts = CadStlWriter.CollectTourParts(
+            document, solidId, classification, includeReferences, solidIds);
+        DropFullQualityOverlay(document, parts);
         var solids = new List<CadTourSolid>();
-        foreach (var (id, name, mesh, color) in CadStlWriter.CollectTourParts(
-                     document, solidId, classification, includeReferences, solidIds))
+        foreach (var (id, name, mesh, color) in parts)
         {
             if (mesh.TriangleCount == 0 || mesh.VertexCount == 0)
                 continue;
@@ -40,6 +43,33 @@ public static class CadTourSolids
         }
 
         return solids;
+    }
+
+    internal static void DropFullQualityOverlay(
+        CadDocument document,
+        List<(Guid Id, string Name, EditableMesh Mesh, float[]? Color)> parts)
+    {
+        var overlayOnly = parts.Count > 0;
+        foreach (var part in parts)
+        {
+            var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
+            if (entity is null || CadMeshPreview.IsPreviewVolume(entity.Kind))
+                continue;
+            if (!CadMeshPreview.IsFullQualityOverlay(entity))
+            {
+                overlayOnly = false;
+                break;
+            }
+        }
+
+        if (overlayOnly)
+            return;
+
+        parts.RemoveAll(part =>
+        {
+            var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
+            return entity is not null && CadMeshPreview.IsFullQualityOverlay(entity);
+        });
     }
 
     private static Vector3 Rgb(float[]? color)

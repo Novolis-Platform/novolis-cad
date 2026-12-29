@@ -25,7 +25,7 @@ public sealed class CadLookAtlasTests
     }
 
     [Test]
-    public async Task Preview_ShowsYellowTopAndLayeredBootprint()
+    public async Task Preview_ShadesStockWithoutFaceCoatOrDecals()
     {
         var session = CadSession.Create("preview-look");
         session.Add(Body.Box(0.100f, 0.060f, 0.012f, "plate"), "plate");
@@ -43,7 +43,7 @@ public sealed class CadLookAtlasTests
                 new CadView().Orbit(0).Elevation(89).AimAt(0, 0, 0).Size(240, 180));
             using var image = SKBitmap.Decode(path);
             var yellow = 0;
-            var dark = 0;
+            var shaded = 0;
             for (var y = 0; y < image.Height; y++)
             {
                 for (var x = 0; x < image.Width; x++)
@@ -51,13 +51,13 @@ public sealed class CadLookAtlasTests
                     var pixel = image.GetPixel(x, y);
                     if (pixel.Red > 160 && pixel.Green > 110 && pixel.Blue < 90)
                         yellow++;
-                    if (pixel.Red < 50 && pixel.Green < 50 && pixel.Blue < 50)
-                        dark++;
+                    if (pixel.Red > 40 || pixel.Green > 40 || pixel.Blue > 40)
+                        shaded++;
                 }
             }
 
-            await Assert.That(yellow).IsGreaterThan(200);
-            await Assert.That(dark).IsGreaterThan(8);
+            await Assert.That(yellow).IsEqualTo(0);
+            await Assert.That(shaded).IsGreaterThan(200);
         }
         finally
         {

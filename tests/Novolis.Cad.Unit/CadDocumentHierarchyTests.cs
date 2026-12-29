@@ -80,6 +80,11 @@ public sealed class CadDocumentHierarchyTests
         var registry = CadHierarchyRegistry.FromDocument(document);
         await Assert.That(registry.TryGetAssembly(AssemblyId.Of("SHIP"), out _)).IsTrue();
         await Assert.That(registry.Parts.Any(part => part.EntityId == chairId)).IsTrue();
+
+        var ship = tree.Children.First(child => child.Name == "Ship");
+        await Assert.That(ship.Children.Any(child => child.Name == "Bridge fit-out")).IsTrue();
+        await Assert.That(ship.Children.Any(child => child.Name == "Unplaced")).IsTrue();
+        await Assert.That(ship.Children.Any(child => child.Name == "bh-plate")).IsFalse();
     }
 
     [Test]
@@ -310,6 +315,37 @@ public sealed class CadDocumentHierarchyTests
         await Assert.That(tree.Children.Any(child => child.Name.StartsWith("AIR ", StringComparison.Ordinal))).IsFalse();
         var boxes = tree.Children.First(child => child.Name == "box");
         await Assert.That(boxes.Children.Count).IsEqualTo(20);
+    }
+
+    [Test]
+    public async Task Build_SplitsCrowdedSameRoleNames()
+    {
+        var document = new CadDocument { Name = "Engine" };
+        for (var i = 0; i < 40; i++)
+        {
+            document.Entities.Add(new CadEntity
+            {
+                Kind = "mesh",
+                Name = i < 20 ? $"ENG2 Wall placard {i}" : $"ENG2 Decal power {i}",
+                Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["role"] = JsonSerializer.SerializeToElement("visual-finish"),
+                },
+            });
+        }
+
+        var tree = CadDocumentHierarchy.Build(document);
+        await Assert.That(MaxChildren(tree)).IsLessThanOrEqualTo(32);
+        await Assert.That(FindNamed(tree, "ENG2 Wall")).IsNotNull();
+        await Assert.That(FindNamed(tree, "ENG2 Decal")).IsNotNull();
+    }
+
+    private static int MaxChildren(CadHierarchyNode node)
+    {
+        var max = node.Children.Count;
+        foreach (var child in node.Children)
+            max = System.Math.Max(max, MaxChildren(child));
+        return max;
     }
 
     private static CadHierarchyNode? FindNamed(CadHierarchyNode node, string name)

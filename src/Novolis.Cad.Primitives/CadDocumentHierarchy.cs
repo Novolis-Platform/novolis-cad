@@ -59,7 +59,10 @@ public static class CadDocumentHierarchy
 
         var nest = registryRoot is { Kind: "assembly" } ? registryRoot : root;
         PlaceRemaining(document, nest, registry, placed, byId);
-        GroupCrowdedHosts(nest, byId);
+        if (registry is null)
+            GroupCrowdedHosts(nest, byId);
+        else
+            HoldUnplacedLeftovers(nest, byId);
 
         CollectIds(root);
         root.Children.RemoveAll(child => child.Children.Count == 0 && child.EntityIds.Count == 0);
@@ -337,6 +340,26 @@ public static class CadDocumentHierarchy
         return spaces;
     }
 
+    private static void HoldUnplacedLeftovers(CadHierarchyNode nest, IReadOnlyDictionary<Guid, CadEntity> byId)
+    {
+        var leftovers = nest.Children
+            .Where(child => child.Kind != "assembly")
+            .ToList();
+        if (leftovers.Count == 0)
+            return;
+
+        nest.Children.RemoveAll(child => child.Kind != "assembly");
+        var unplaced = new CadHierarchyNode
+        {
+            Id = nest.Id + ":unplaced",
+            Name = "Unplaced",
+            Kind = "group",
+        };
+        unplaced.Children.AddRange(leftovers);
+        nest.Children.Add(unplaced);
+        GroupCrowdedHosts(unplaced, byId);
+    }
+
     private static void GroupCrowdedHosts(CadHierarchyNode node, IReadOnlyDictionary<Guid, CadEntity> byId)
     {
         foreach (var child in node.Children.ToList())
@@ -351,11 +374,7 @@ public static class CadDocumentHierarchy
         if (rest.Count <= 32)
             return;
 
-        var sharedRoles = SharedRoles(rest, byId);
-        var groups = rest
-            .GroupBy(child => GroupLabel(child, byId, sharedRoles), StringComparer.OrdinalIgnoreCase)
-            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var groups = SplitCrowded(rest, byId);
         if (groups.Count <= 1)
             return;
 
@@ -369,10 +388,70 @@ public static class CadDocumentHierarchy
                 Name = group.Key,
                 Kind = "group",
             };
-            bucket.Children.AddRange(group.OrderBy(child => child.Name, StringComparer.OrdinalIgnoreCase));
+            bucket.Children.AddRange(group.Children);
             node.Children.Add(bucket);
             GroupCrowdedHosts(bucket, byId);
         }
+    }
+
+    private static List<(string Key, List<CadHierarchyNode> Children)> SplitCrowded(
+        IReadOnlyList<CadHierarchyNode> rest,
+        IReadOnlyDictionary<Guid, CadEntity> byId)
+    {
+        var sharedRoles = SharedRoles(rest, byId);
+        var byRole = Bucket(rest, child => GroupLabel(child, byId, sharedRoles));
+        if (byRole.Count > 1)
+            return byRole;
+
+        for (var depth = 1; depth <= 8; depth++)
+        {
+            var tokenDepth = depth;
+            var byName = Bucket(rest, child => NameToken(child.Name, tokenDepth));
+            if (byName.Count > 1)
+                return byName;
+        }
+
+        return ChunkByName(rest, 32);
+    }
+
+    private static List<(string Key, List<CadHierarchyNode> Children)> Bucket(
+        IReadOnlyList<CadHierarchyNode> rest,
+        Func<CadHierarchyNode, string> keyOf) =>
+        rest
+            .GroupBy(keyOf, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (group.Key, group.OrderBy(child => child.Name, StringComparer.OrdinalIgnoreCase).ToList()))
+            .ToList();
+
+    private static string NameToken(string? name, int depth)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "Parts";
+        var tokens = name.Split([' ', '-', '_', '/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length == 0)
+            return name;
+        var take = System.Math.Min(depth, tokens.Length);
+        return string.Join(" ", tokens.Take(take));
+    }
+
+    private static List<(string Key, List<CadHierarchyNode> Children)> ChunkByName(
+        IReadOnlyList<CadHierarchyNode> rest,
+        int size)
+    {
+        var ordered = rest.OrderBy(child => child.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        var groups = new List<(string Key, List<CadHierarchyNode> Children)>();
+        for (var start = 0; start < ordered.Count; start += size)
+        {
+            var slice = ordered.Skip(start).Take(size).ToList();
+            var first = slice[0].Name;
+            var last = slice[^1].Name;
+            var key = string.Equals(first, last, StringComparison.OrdinalIgnoreCase)
+                ? first
+                : first + " … " + last;
+            groups.Add((key, slice));
+        }
+
+        return groups;
     }
 
     private static HashSet<string> SharedRoles(

@@ -1,3 +1,4 @@
+using System.Numerics;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.Query;
 using Novolis.Cad.SceneBridge;
@@ -7,6 +8,29 @@ namespace Novolis.Cad.Unit;
 
 public sealed class CadMaterialLibraryTests
 {
+    [Test]
+    public async Task EvaluateMeshRgb_UsesAlbedoAndLambertOnly()
+    {
+        var material = new CadResolvedMaterial
+        {
+            Albedo = [0.8f, 0.4f, 0.2f],
+            Roughness = 0.04f,
+            Metalness = 1f,
+            Coat = 1f,
+            Sheen = 1f,
+            Transmission = 0.9f,
+        };
+        CadMaterialShade.EvaluateMeshRgb(material, Vector3.UnitY, Vector3.UnitY, out var r, out var g, out var b);
+        await Assert.That(r).IsEqualTo(0.8f);
+        await Assert.That(g).IsEqualTo(0.4f);
+        await Assert.That(b).IsEqualTo(0.2f);
+
+        CadMaterialShade.EvaluateRgb(material, Vector3.UnitY, Vector3.UnitY, Vector3.UnitY, out var pr, out var pg, out var pb);
+        await Assert.That(pr).IsNotEqualTo(r);
+        _ = pg;
+        _ = pb;
+    }
+
     [Test]
     public async Task Resolve_SteelPreset_HasMetalFinish()
     {
