@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Novolis.Cad.Atlas</PackageId>
+    <IsPackable>true</IsPackable>
+    <Description>Avalonia-free CAD atlas: isolated sheet subjects from a .cadatlas.json companion, PNG visual plates and SVG technical drawings.</Description>
+    <RootNamespace>Novolis.Cad.Atlas</RootNamespace>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Novolis.Cad.Primitives\Novolis.Cad.Primitives.csproj" />
+    <ProjectReference Include="..\Novolis.Cad.Evaluation\Novolis.Cad.Evaluation.csproj" />
+    <ProjectReference Include="..\Novolis.Cad.Hierarchy\Novolis.Cad.Hierarchy.csproj" />
+    <ProjectReference Include="..\Novolis.Cad.Drawing\Novolis.Cad.Drawing.csproj" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
+  </ItemGroup>
+</Project>

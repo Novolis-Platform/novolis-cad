@@ -14,3 +14,5 @@
 `Novolis.Cad.Query` is the typed Workplane authoring and compact query API over the same `.cadjson` documents, including STL, OBJ, STEP, PNG, SVG, walkthrough, and Cycles export. `CadSession` opens an existing document so a host or the `novolis-cad` tool can inspect, edit, and save named solids. `Novolis.Cad.Rendering` launches headless Blender 5 Cycles workers for photoreal stills.
 
 `Novolis.Cad.Dxf` imports architectural DXF into walls, spaces, and openings, and exports a `.cadjson` document back to DXF.
+
+`Novolis.Cad.Atlas` draws a `.cadatlas.json` companion as PNG visual plates and SVG technical drawings. Domain sheet lists stay in the host atlas file.

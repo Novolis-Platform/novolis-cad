@@ -8,7 +8,7 @@
 
 Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` documents.
 
-- Document / entity / layer DTOs (`CadDocument`, `CadEntity`, …). `CadJson.Options` writes LF, omits numeric defaults, and stores number arrays on one line.
+- Document / entity / layer DTOs (`CadDocument`, `CadEntity`, …). `CadJson.Options` writes LF, omits numeric defaults, and stores number arrays on one line. Named working sets live on `CadDocument.Selections`; `CadSelections.Read` also accepts `properties.selections`.
 - Classification query over layers, spaces, and tags (`CadClassificationQuery`)
 - Document tree from `properties.semanticRegistry`, `parentId`, spaces, and layers (`CadDocumentHierarchy`)
 - Working-set isolate and commit with local versus document space (`CadWorkFrame`)
@@ -22,7 +22,7 @@ Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` document
 - Unit inserts (`CadInsert`, `CadDocumentMerge`, `CadDocumentXform`, `CadDocumentResolve`): place a relative `.cadjson` unit, then flatten it into one self-contained document
 - Phys mesh / collider DTOs (`CadPhysDocument`)
 
-Contextual companion **`CadBlueprint`** (walls / interiors / exteriors / openings + smart sheets) lives in [`Novolis.Cad.Blueprint`](../Novolis.Cad.Blueprint/README.md).
+Contextual companion **`CadBlueprint`** (walls / interiors / exteriors / openings + smart sheets) lives in [`Novolis.Cad.Blueprint`](../Novolis.Cad.Blueprint/README.md). Drawing-set companion **`CadAtlas`** (PNG and SVG sheet pairs) lives in [`Novolis.Cad.Atlas`](../Novolis.Cad.Atlas/README.md).
 
 Schemas and docs live in [novolis-governance](https://github.com/Novolis-Platform/novolis-governance) (`schemas/cad`, `docs/cadjson.md`, `docs/smart-blueprint.md`). UI stays in `Novolis.Avalonia.Cad`.
 

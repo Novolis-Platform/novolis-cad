@@ -41,6 +41,7 @@
 
 | Package | Install | Package README |
 |---------|---------|----------------|
+| `Novolis.Cad.Atlas` | `dotnet add package Novolis.Cad.Atlas` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Atlas/README.md) |
 | `Novolis.Cad.Blueprint` | `dotnet add package Novolis.Cad.Blueprint` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Blueprint/README.md) |
 | `Novolis.Cad.Drawing` | `dotnet add package Novolis.Cad.Drawing` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Drawing/README.md) |
 | `Novolis.Cad.Dxf` | `dotnet add package Novolis.Cad.Dxf` | [README](https://github.com/Novolis-Platform/novolis-cad/blob/main/src/Novolis.Cad.Dxf/README.md) |
@@ -67,6 +68,7 @@ Avalonia-free CAD interchange packages for Novolis. Mesh scene graphs (`.nov3djs
 | Package | Role |
 |---------|------|
 | [`Novolis.Cad.Primitives`](src/Novolis.Cad.Primitives/README.md) | `.cadjson` / `.cadphys` DTOs, workspace enums, vec helpers |
+| [`Novolis.Cad.Atlas`](src/Novolis.Cad.Atlas/README.md) | Drawing-set PNG and SVG pairs from a `.cadatlas.json` companion |
 | [`Novolis.Cad.Blueprint`](src/Novolis.Cad.Blueprint/README.md) | `CadBlueprint` companion — walls, interiors, exteriors, openings + smart sheets |
 | [`Novolis.Cad.Evaluation`](src/Novolis.Cad.Evaluation/README.md) | Staged CadDocument eval + phys export |
 | [`Novolis.Cad.SceneBridge`](src/Novolis.Cad.SceneBridge/README.md) | `CadDocument` → `SceneDocument` tessellation bridge |
@@ -80,6 +82,7 @@ Schemas: [novolis-governance](https://github.com/Novolis-Platform/novolis-govern
 
 ```bash
 dotnet add package Novolis.Cad.Primitives
+dotnet add package Novolis.Cad.Atlas
 dotnet add package Novolis.Cad.Blueprint
 dotnet add package Novolis.Cad.Evaluation
 dotnet add package Novolis.Cad.SceneBridge

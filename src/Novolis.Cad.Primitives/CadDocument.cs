@@ -51,5 +51,8 @@ public sealed class CadDocument
     /// <summary>Named configurations and authored limits for movable CAD state.</summary>
     public CadDocumentStates? States { get; set; }
 
+    /// <summary>Named working sets of entity ids. Older documents may store the same map in <c>properties.selections</c>.</summary>
+    public Dictionary<string, Guid[]>? Selections { get; set; }
+
     public Dictionary<string, JsonElement>? Properties { get; set; }
 }
