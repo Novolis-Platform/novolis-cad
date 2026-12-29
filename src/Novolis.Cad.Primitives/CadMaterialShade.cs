@@ -11,8 +11,22 @@ public static class CadMaterialShade
         Vector3 light,
         Vector3 view)
     {
+        EvaluateRgb(material, normal, light, view, out var r, out var g, out var b);
+        return [r, g, b];
+    }
+
+    /// <summary>Viewport shade without allocating an RGB array.</summary>
+    public static void EvaluateRgb(
+        CadResolvedMaterial material,
+        Vector3 normal,
+        Vector3 light,
+        Vector3 view,
+        out float r,
+        out float g,
+        out float b)
+    {
         ArgumentNullException.ThrowIfNull(material);
-        var albedo = Normalize(material.Albedo);
+        ReadAlbedo(material.Albedo, out var ar, out var ag, out var ab);
         var n = normal.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(normal);
         var l = light.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(light);
         var v = view.LengthSquared() < 1e-12f ? l : Vector3.Normalize(view);
@@ -34,25 +48,36 @@ public static class CadMaterialShade
         var dielectric = MathF.Pow((ior - 1f) / (ior + 1f), 2f);
         spec *= 0.65f + 8f * dielectric;
         var diffuse = (0.32f + 0.68f * nDotL) * (1f - 0.72f * System.Math.Clamp(material.Transmission, 0f, 1f));
-        var specR = albedo[0] * metal + (1f - metal);
-        var specG = albedo[1] * metal + (1f - metal);
-        var specB = albedo[2] * metal + (1f - metal);
+        var specR = ar * metal + (1f - metal);
+        var specG = ag * metal + (1f - metal);
+        var specB = ab * metal + (1f - metal);
         var emit = MathF.Max(0f, material.Emission);
         var metalKeep = 1f - metal * 0.22f;
-        return
-        [
-            Saturate(albedo[0] * diffuse * metalKeep + spec * specR + sheen + emit * albedo[0]),
-            Saturate(albedo[1] * diffuse * metalKeep + spec * specG + sheen + emit * albedo[1]),
-            Saturate(albedo[2] * diffuse * metalKeep + spec * specB + sheen + emit * albedo[2]),
-        ];
+        r = Saturate(ar * diffuse * metalKeep + spec * specR + sheen + emit * ar);
+        g = Saturate(ag * diffuse * metalKeep + spec * specG + sheen + emit * ag);
+        b = Saturate(ab * diffuse * metalKeep + spec * specB + sheen + emit * ab);
     }
 
     public static float[] Normalize(float[]? albedo)
     {
+        ReadAlbedo(albedo, out var r, out var g, out var b);
+        return [r, g, b];
+    }
+
+    private static void ReadAlbedo(float[]? albedo, out float r, out float g, out float b)
+    {
         if (albedo is not { Length: >= 3 })
-            return [0.64f, 0.72f, 0.75f];
+        {
+            r = 0.64f;
+            g = 0.72f;
+            b = 0.75f;
+            return;
+        }
+
         var scale = albedo[0] > 1f || albedo[1] > 1f || albedo[2] > 1f ? 1f / 255f : 1f;
-        return [Saturate(albedo[0] * scale), Saturate(albedo[1] * scale), Saturate(albedo[2] * scale)];
+        r = Saturate(albedo[0] * scale);
+        g = Saturate(albedo[1] * scale);
+        b = Saturate(albedo[2] * scale);
     }
 
     private static float Saturate(float value) => System.Math.Clamp(value, 0f, 1f);

@@ -223,11 +223,14 @@ public static class CadSceneBridge
         });
     }
 
+    private static float StudioKeyIntensity(float span) =>
+        System.Math.Max(6f, span * span * 0.07f);
+
     private static void EnsureStudioLights(SceneDocument doc, Guid rootId)
     {
         var (center, span) = SceneBounds(doc);
         var lift = System.Math.Max(span * 0.9f, 0.35f);
-        var key = System.Math.Max(18f, span * span * 8f);
+        var key = StudioKeyIntensity(span);
         doc.Nodes.Add(new LightNode
         {
             Name = "Key",
