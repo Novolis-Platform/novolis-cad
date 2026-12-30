@@ -36,13 +36,20 @@ public static class CadMeshPreview
     public static bool SkipDefaultShade(CadEntity entity, bool overlaysOnly) =>
         IsFullQualityOverlay(entity) && !overlaysOnly;
 
-    public static bool SkipDefaultShade(CadDocument document, CadEntity entity, bool overlaysOnly)
+    public static bool SkipDefaultShade(CadDocument document, CadEntity entity, bool overlaysOnly) =>
+        SkipDefaultShade(document, entity, overlaysOnly, ShowsLookOverlays(document));
+
+    public static bool SkipDefaultShade(
+        CadDocument document,
+        CadEntity entity,
+        bool overlaysOnly,
+        bool showsLookOverlays)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(entity);
         if (overlaysOnly)
             return false;
-        if (ShowsLookOverlays(document))
+        if (showsLookOverlays)
         {
             if (IsExteriorHullMesh(entity) || IsInnerMould(entity))
                 return true;

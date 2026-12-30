@@ -35,9 +35,8 @@ public static class CadLookAtlas
         var tile = look.Faces.Max(TileSize);
         var columns = System.Math.Max(1, (int)System.Math.Ceiling(System.Math.Sqrt(look.Faces.Count)));
         var rows = System.Math.Max(1, (int)System.Math.Ceiling(look.Faces.Count / (double)columns));
-        using var atlas = new SKBitmap(columns * tile, rows * tile, SKColorType.Rgba8888, SKAlphaType.Premul);
-        using var canvas = new SKCanvas(atlas);
-        canvas.Clear(SKColors.Transparent);
+        var atlasWidth = columns * tile;
+        var atlasHeight = rows * tile;
 
         var tiles = new Dictionary<string, SKRectI>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < look.Faces.Count; i++)
@@ -45,21 +44,25 @@ public static class CadLookAtlas
             var face = look.Faces[i];
             var col = i % columns;
             var row = i / columns;
-            var dest = new SKRectI(col * tile, row * tile, (col + 1) * tile, (row + 1) * tile);
-            tiles[face.Name] = dest;
-            PaintFace(canvas, dest, face, document);
+            tiles[face.Name] = new SKRectI(col * tile, row * tile, (col + 1) * tile, (row + 1) * tile);
         }
 
         var artwork = look.Faces
             .SelectMany(face => face.Decals)
             .Select(decal => ArtworkStamp(document, decal.Artwork))
             .ToArray();
-        var hash = CadFingerprints.Of(new { entity.Id, entity.Coating, entity.Faces, entity.Material, artwork, vertices, indices, tile });
+        var faceNames = look.Faces.Select(face => face.Name).ToArray();
+        var hash = CadFingerprints.Of(new { entity.Id, entity.Coating, entity.Faces, entity.Material, artwork, faceNames, tile });
         var folder = Path.Combine(CadFingerprints.CacheRoot, "looks");
         Directory.CreateDirectory(folder);
         texturePath = Path.Combine(folder, hash + ".png");
         if (!File.Exists(texturePath))
         {
+            using var atlas = new SKBitmap(atlasWidth, atlasHeight, SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var canvas = new SKCanvas(atlas);
+            canvas.Clear(SKColors.Transparent);
+            for (var i = 0; i < look.Faces.Count; i++)
+                PaintFace(canvas, tiles[look.Faces[i].Name], look.Faces[i], document);
             using var image = SKImage.FromBitmap(atlas);
             using var data = image.Encode(SKEncodedImageFormat.Png, 100);
             using var output = File.Create(texturePath);
@@ -87,7 +90,7 @@ public static class CadLookAtlas
                 ? found
                 : new SKRectI(0, 0, tile, tile);
             for (var j = 0; j < 3; j++)
-                uv[i + j] = Uv(vertices[indices[i + j]], face, tileRect, atlas.Width, atlas.Height);
+                uv[i + j] = Uv(vertices[indices[i + j]], face, tileRect, atlasWidth, atlasHeight);
         }
 
         for (var i = 0; i < uv.Length; i++)
@@ -116,7 +119,10 @@ public static class CadLookAtlas
             var path = Path.IsPathRooted(name)
                 ? name
                 : Path.Combine(library.DocumentDirectory ?? ".", name);
-            return File.Exists(path) ? CadFingerprints.Of(File.ReadAllBytes(path)) : name;
+            if (!File.Exists(path))
+                return name;
+            var info = new FileInfo(path);
+            return info.Length + ":" + info.LastWriteTimeUtc.Ticks;
         }
         catch (Exception)
         {

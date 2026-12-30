@@ -22,6 +22,13 @@ public sealed class CadLookAtlasTests
         await Assert.That(File.Exists(path)).IsTrue();
         await Assert.That(uv.Length).IsEqualTo(solid.Indices.Length);
         await Assert.That(new FileInfo(path).Length).IsGreaterThan(100);
+        var written = File.GetLastWriteTimeUtc(path);
+        await Task.Delay(20);
+        var moved = solid.Vertices.Select(vertex => vertex + new Vector3(4f, 0f, -2f)).ToArray();
+        await Assert.That(CadLookAtlas.TryBake(session.Document, moved, solid.Indices, entity, out var reused, out var movedUv)).IsTrue();
+        await Assert.That(reused).IsEqualTo(path);
+        await Assert.That(File.GetLastWriteTimeUtc(path)).IsEqualTo(written);
+        await Assert.That(movedUv.Length).IsEqualTo(uv.Length);
     }
 
     [Test]
