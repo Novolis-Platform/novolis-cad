@@ -16,11 +16,19 @@ public sealed unsafe class CadGpuRenderer : IDisposable
 {
     [DllImport("opengl32.dll", CharSet=CharSet.Ansi, ExactSpelling=true)]
     static extern nint wglGetProcAddress(string name);
+    [DllImport("opengl32.dll", ExactSpelling=true)]
+    static extern nint wglGetCurrentDC();
+    [DllImport("opengl32.dll", ExactSpelling=true)]
+    static extern nint wglGetCurrentContext();
+    [DllImport("opengl32.dll", ExactSpelling=true)]
+    static extern bool wglMakeCurrent(nint hdc, nint hglrc);
 
     readonly GL gl;
     readonly int scale;
     readonly uint resolve, readback;
     readonly nint library;
+    readonly nint hdc;
+    readonly nint hglrc;
     readonly int width, height;
     readonly uint geometry, composite, framebuffer, array, buffer;
     readonly uint[] targets = new uint[5];
@@ -60,6 +68,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             Window.SetConfigFlags(WindowStateFlags.Hidden);
             Window.Init(64,64,"CAD capture");
             if (!Window.IsReady()) throw new InvalidOperationException("Raylib context failed");
+            hdc=wglGetCurrentDC();
+            hglrc=wglGetCurrentContext();
+            if(hdc==0||hglrc==0)throw new InvalidOperationException("Raylib GL context failed");
             library=NativeLibrary.Load("opengl32.dll");
             gl=GL.GetApi(name=>NativeLibrary.TryGetExport(library,name,out var p)?p:wglGetProcAddress(name));
             gl.Disable(EnableCap.CullFace);
@@ -220,7 +231,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     static V Side(V axis)=>V.Normalize(V.Cross(MathF.Abs(axis.Y)>.96f?V.UnitZ:V.UnitY,axis));
     void Bake()
     {
+        BindContext();
         gl.GetInteger(GetPName.MaxArrayTextureLayers,out int limit);
+        if(limit<=0)throw new InvalidOperationException("Raylib GL context is not current");
         if(lights.Length>limit)throw new InvalidOperationException("Shadow array capacity exceeded");
         shadows=gl.GenTexture();
         gl.BindTexture(TextureTarget.Texture2DArray,shadows);
@@ -272,6 +285,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed,this);
         if(volumes?.Count>16)throw new ArgumentOutOfRangeException(nameof(volumes));
+        BindContext();
         ReleaseScene();
         lights=sources.Where(l=>l.Watts>0).ToArray();
         solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
@@ -315,6 +329,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     public void Draw(CadRenderView view,Span<byte> pixels,bool enhanced=true)
     {
         ObjectDisposedException.ThrowIf(disposed,this);
+        BindContext();
         if(pixels.Length!=checked(width*height*4))throw new ArgumentException("Expected RGBA buffer",nameof(pixels));
         var f=V.Normalize(view.Target-view.Eye);
         var r=V.Normalize(V.Cross(V.UnitY,f));
@@ -401,6 +416,22 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         return MathF.Min(near,closest*0.5f);
     }
 
+    /// <summary>Makes the hidden Raylib GL context current on this thread.</summary>
+    public void BindContext()
+    {
+        if(hdc==0||hglrc==0)return;
+        if(wglGetCurrentContext()==hglrc)return;
+        if(!wglMakeCurrent(hdc,hglrc))
+            throw new InvalidOperationException("Raylib GL context is busy on another thread.");
+    }
+
+    /// <summary>Releases the Raylib GL context so another still can bind it.</summary>
+    public void ReleaseContext()
+    {
+        if(hglrc!=0 && wglGetCurrentContext()==hglrc)
+            wglMakeCurrent(0,0);
+    }
+
     /// <summary>Closing the owned context releases all of its GPU objects.</summary>
     public void Dispose()
     {
@@ -409,6 +440,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(!Environment.HasShutdownStarted)
         {
             var ready=Window.IsReady();
+            if(ready)BindContext();
             if(ready && gl!=null)ReleaseScene();
             gl?.Dispose();
             if(ready)Window.Close();
