@@ -503,7 +503,7 @@ public static class CadDocumentHierarchy
         var registered = owner.Keys.ToHashSet();
         var nodes = new Dictionary<Guid, CadHierarchyNode>();
         IndexEntityNodes(nest, nodes);
-        var instanceHost = InstanceHost(document, nest, registry);
+        var instanceHost = InstanceHost(document, nest, registry, byId);
         foreach (var entity in pending)
             owner[entity.Id] = ResolveHost(entity, nest, registry, owner, registered, instanceHost, byId, []);
 
@@ -592,17 +592,28 @@ public static class CadDocumentHierarchy
     private static Dictionary<Guid, CadHierarchyNode> InstanceHost(
         CadDocument document,
         CadHierarchyNode nest,
-        CadSemanticRegistry? registry)
+        CadSemanticRegistry? registry,
+        IReadOnlyDictionary<Guid, CadEntity> byId)
     {
         var map = new Dictionary<Guid, CadHierarchyNode>();
         if (document.Instances is not { Count: > 0 })
             return map;
 
-        var host = registry is null
-            ? nest
-            : FindAssembly(nest, registry, "CargoStack", "Cargo and logistics", "Cargo") ?? nest;
+        var definitions = (document.Definitions ?? [])
+            .GroupBy(definition => definition.Id)
+            .ToDictionary(group => group.Key, group => group.First());
         foreach (var instance in document.Instances.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
         {
+            definitions.TryGetValue(instance.DefinitionId, out var definition);
+            CadEntity? rootEntity = null;
+            Guid? rootId = null;
+            if (instance.RootMember is { } root && instance.Members.TryGetValue(root, out var resolvedRoot))
+            {
+                rootId = resolvedRoot;
+                byId.TryGetValue(resolvedRoot, out rootEntity);
+            }
+
+            var host = HostForInstance(instance, definition, rootEntity, nest, registry);
             var node = new CadHierarchyNode
             {
                 Id = "instance:" + instance.Id.ToString("N"),
@@ -610,15 +621,15 @@ public static class CadDocumentHierarchy
                 Kind = "assembly",
             };
             host.Children.Add(node);
-            if (instance.RootMember is { } root && instance.Members.TryGetValue(root, out var rootId))
+            if (rootId is { } entityId)
             {
                 node = new CadHierarchyNode
                 {
                     Id = node.Id,
                     Name = node.Name,
                     Kind = "assembly",
-                    EntityId = rootId,
-                    EntityIds = [rootId],
+                    EntityId = entityId,
+                    EntityIds = [entityId],
                 };
                 host.Children[^1] = node;
             }
@@ -628,6 +639,28 @@ public static class CadDocumentHierarchy
         }
 
         return map;
+    }
+
+    private static CadHierarchyNode HostForInstance(
+        CadInstance instance,
+        CadDefinition? definition,
+        CadEntity? root,
+        CadHierarchyNode nest,
+        CadSemanticRegistry? registry)
+    {
+        if (registry is null)
+            return nest;
+
+        var label = $"{instance.Name} {definition?.Name}";
+        var role = root is null ? "" : RoleOf(root);
+        var rootName = root?.Name ?? "";
+        if (IsLoadedCargo(role, label) || IsLoadedCargo(role, rootName))
+            return LoadedCargoHost(nest, registry);
+        if (IsCargoSystem(role, label) || IsCargoSystem(role, rootName))
+            return CargoSystemsHost(nest, registry);
+        if (root is not null && HostFor(root, nest, registry) is { } matched)
+            return matched;
+        return nest;
     }
 
     private static CadHierarchyNode ResolveHost(
@@ -725,8 +758,10 @@ public static class CadDocumentHierarchy
             return FindAssembly(nest, registry, "Closures", "Access and closures", "Hatches, doors and airlocks");
         if (kind is "wall" || name.StartsWith("w-", StringComparison.OrdinalIgnoreCase) || ContainsAny(role, "partition", "wall"))
             return FindAssembly(nest, registry, "PartitionGroup", "Partitions");
-        if (ContainsAny(role, "cargo", "freight", "stowed") || ContainsAny(name, "cargo", "freight"))
-            return FindAssembly(nest, registry, "CargoStack", "Cargo and logistics", "Cargo");
+        if (IsLoadedCargo(role, name))
+            return LoadedCargoHost(nest, registry);
+        if (IsCargoSystem(role, name) || HasFlag(entity, "cargoCatwalk") || HasFlag(entity, "cargoRigging"))
+            return CargoSystemsHost(nest, registry);
         if (ContainsAny(role, "outfit", "plinth", "furniture", "luminaire", "civilian", "arrangement", "fitout", "liner"))
             return FindAssembly(nest, registry, "OutfitGroup", "Furniture and fixtures", "Habitability and interior");
         if (ContainsAny(role, "engineering", "technical", "machinery", "system", "visual-finish", "visual-refit")
@@ -766,6 +801,30 @@ public static class CadDocumentHierarchy
 
         return best;
     }
+
+    private static CadHierarchyNode LoadedCargoHost(CadHierarchyNode nest, CadSemanticRegistry registry) =>
+        FindAssembly(nest, registry, "CargoStack")
+        ?? FindAssembly(nest, registry, "Cargo and logistics")
+        ?? nest;
+
+    private static CadHierarchyNode CargoSystemsHost(CadHierarchyNode nest, CadSemanticRegistry registry) =>
+        FindAssembly(nest, registry, "CargoSystems", "Cargo systems and hatch gear")
+        ?? FindAssembly(nest, registry, "Cargo and logistics")
+        ?? nest;
+
+    private static bool IsLoadedCargo(string role, string name) =>
+        ContainsAny(role, "stowed", "freight", "loaded-cargo", "loaded cargo")
+        || name.StartsWith("C40", StringComparison.OrdinalIgnoreCase)
+        || ContainsAny(name, "freight container", "freight-container");
+
+    private static bool IsCargoSystem(string role, string name) =>
+        ContainsAny(role, "cargo-catwalk", "cargo-rigging", "hold-rigging", "cargo-system", "cargo handling")
+        || ContainsAny(name, "cargo-catwalk", "cargo-winch", "hold-rigging", "pallet-jack", "pallet jack");
+
+    private static bool HasFlag(CadEntity entity, string key) =>
+        entity.Properties is not null
+        && entity.Properties.TryGetValue(key, out var value)
+        && value.ValueKind is JsonValueKind.True;
 
     private static CadHierarchyNode? FindAssembly(
         CadHierarchyNode nest,

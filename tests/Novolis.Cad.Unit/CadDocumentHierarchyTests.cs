@@ -281,6 +281,25 @@ public sealed class CadDocumentHierarchyTests
     }
 
     [Test]
+    public async Task Build_KeepsLoadedCargoSeparateFromHoldGear()
+    {
+        var document = HoldCargoDocument(out var catwalkId, out var winchId, out var accessId);
+        var tree = CadDocumentHierarchy.Build(document);
+        var loaded = FindNamed(tree, "C40 hold cargo");
+        var systems = FindNamed(tree, "Cargo systems and hatch gear");
+        var refs = FindNamed(tree, "Reference geometry");
+        await Assert.That(FindNamed(loaded!, "C40-c0-t0")).IsNotNull();
+        await Assert.That(FindNamed(loaded!, "pallet-jack-chassis")).IsNull();
+        await Assert.That(FindNamed(loaded!, "cargo-catwalk-d0-landing")).IsNull();
+        await Assert.That(FindNamed(loaded!, "hold-rigging-port-cargo-winch")).IsNull();
+        await Assert.That(FindNamed(loaded!, "ext-access-host-CARGO-AFT")).IsNull();
+        await Assert.That(FindNamed(systems!, "pallet-jack-chassis")).IsNotNull();
+        await Assert.That(FindNode(systems!, catwalkId)).IsNotNull();
+        await Assert.That(FindNode(systems!, winchId)).IsNotNull();
+        await Assert.That(FindNode(refs!, accessId)).IsNotNull();
+    }
+
+    [Test]
     public async Task Build_GroupsCrowdedUniqueRolesByKind()
     {
         var document = new CadDocument { Name = "Courier" };
@@ -339,6 +358,90 @@ public sealed class CadDocumentHierarchyTests
         await Assert.That(FindNamed(tree, "ENG2 Wall")).IsNotNull();
         await Assert.That(FindNamed(tree, "ENG2 Decal")).IsNotNull();
     }
+
+    private static CadDocument HoldCargoDocument(out Guid catwalkId, out Guid winchId, out Guid accessId)
+    {
+        catwalkId = Guid.NewGuid();
+        winchId = Guid.NewGuid();
+        accessId = Guid.NewGuid();
+        var c40Root = Guid.NewGuid();
+        var jackRoot = Guid.NewGuid();
+        var c40Definition = Guid.NewGuid();
+        var jackDefinition = Guid.NewGuid();
+        var document = new CadDocument { Name = "Hold" };
+        document.Definitions =
+        [
+            new CadDefinition(c40Definition, "C40 freight container"),
+            new CadDefinition(jackDefinition, "Manual pallet jack"),
+        ];
+        document.Instances =
+        [
+            HoldInstance(c40Definition, "C40-c0-t0", c40Root),
+            HoldInstance(jackDefinition, "pallet-jack-chassis", jackRoot),
+        ];
+        document.Entities.Add(HoldBox(c40Root, "C40-c0-t0-shell"));
+        document.Entities.Add(HoldBox(jackRoot, "pallet-jack-chassis"));
+        document.Entities.Add(HoldPart(catwalkId, "solid", "cargo-catwalk-d0-landing", "cargo-catwalk", "cargoCatwalk"));
+        document.Entities.Add(HoldPart(winchId, "box", "hold-rigging-port-cargo-winch", "arrangement-fitout", "cargoRigging"));
+        document.Entities.Add(new CadEntity { Id = accessId, Kind = "reference", Name = "ext-access-host-CARGO-AFT" });
+        document.Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+        {
+            [CadSemanticRegistry.DocumentPropertyKey] = JsonSerializer.SerializeToElement(HoldRegistry(), CadJson.Options),
+        };
+        return document;
+    }
+
+    private static CadInstance HoldInstance(Guid definitionId, string name, Guid root) =>
+        new(Guid.NewGuid(), definitionId, name, [0, 0, 0], new Dictionary<Guid, Guid> { [root] = root }, RootMember: root);
+
+    private static CadEntity HoldBox(Guid id, string name) =>
+        new()
+        {
+            Id = id,
+            Kind = "box",
+            Name = name,
+            Points = [CadVec.Xyz(0, 0.2f, 0), CadVec.Xyz(0.4f, 0.2f, 1)],
+        };
+
+    private static CadEntity HoldPart(Guid id, string kind, string name, string role, string flag) =>
+        new()
+        {
+            Id = id,
+            Kind = kind,
+            Name = name,
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["role"] = JsonSerializer.SerializeToElement(role),
+                [flag] = JsonSerializer.SerializeToElement(true),
+            },
+        };
+
+    private static CadSemanticRegistry HoldRegistry() =>
+        new()
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "SHIP", DisplayName = "Ship", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "CARGO", DisplayName = "Cargo and logistics", ParentId = "SHIP", Kind = "SystemGroup" },
+                new CadSemanticAssembly
+                {
+                    Id = "CARGO-SYSTEMS",
+                    DisplayName = "Cargo systems and hatch gear",
+                    ParentId = "CARGO",
+                    Kind = "SystemGroup",
+                    System = "Cargo",
+                },
+                new CadSemanticAssembly
+                {
+                    Id = "LOADED",
+                    DisplayName = "C40 hold cargo",
+                    ParentId = "CARGO",
+                    Kind = "CargoStack",
+                    System = "Cargo",
+                },
+                new CadSemanticAssembly { Id = "REFS", DisplayName = "Reference geometry", ParentId = "SHIP", Kind = "ReferenceGeometry" },
+            ],
+        };
 
     private static int MaxChildren(CadHierarchyNode node)
     {
