@@ -96,4 +96,84 @@ public sealed class CadTourSolidsTests
         await Assert.That(hidden.Any(solid => solid.EntityId == panel.Id)).IsFalse();
         await Assert.That(hidden.Any(solid => solid.EntityId == frame.Id)).IsTrue();
     }
+
+    [Test]
+    public async Task Remaining_DrawsLookBearingShellPanelsInsteadOfTheHullProxy()
+    {
+        var document = new CadDocument { Name = "look-overlays" };
+        var hull = new CadEntity
+        {
+            Kind = "mesh",
+            Name = "ext-oml-hull",
+            MeshVertices =
+            [
+                CadVec.Xyz(-0.5f, 0f, -0.5f),
+                CadVec.Xyz(0.5f, 0f, -0.5f),
+                CadVec.Xyz(0f, 0.8f, 0.5f),
+            ],
+            MeshIndices = [0, 1, 2],
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["role"] = System.Text.Json.JsonSerializer.SerializeToElement("outer hull (manufacturer OML)"),
+            },
+        };
+        var panel = new CadEntity
+        {
+            Kind = "box",
+            Name = "shell-panel-s0-e0",
+            Center = [0f, 0.4f, 0f],
+            HalfExtents = [0.45f, 0.4f, 0.45f],
+            Coating = "hull-grey",
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["cadPartKind"] = System.Text.Json.JsonSerializer.SerializeToElement("ShellPanel"),
+            },
+        };
+        document.Entities.Add(hull);
+        document.Entities.Add(panel);
+
+        var whole = CadTourSolids.Remaining(document);
+        await Assert.That(whole.Any(solid => solid.EntityId == panel.Id)).IsTrue();
+        await Assert.That(whole.Any(solid => solid.EntityId == hull.Id)).IsFalse();
+    }
+
+    [Test]
+    public async Task Remaining_DrawsVisualFinishThatCarriesAMaterial()
+    {
+        var document = new CadDocument { Name = "finish-material" };
+        var hull = new CadEntity
+        {
+            Kind = "mesh",
+            Name = "ext-oml-hull",
+            MeshVertices =
+            [
+                CadVec.Xyz(-0.5f, 0f, -0.5f),
+                CadVec.Xyz(0.5f, 0f, -0.5f),
+                CadVec.Xyz(0f, 0.8f, 0.5f),
+            ],
+            MeshIndices = [0, 1, 2],
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["role"] = System.Text.Json.JsonSerializer.SerializeToElement("outer hull (manufacturer OML)"),
+            },
+        };
+        var finish = new CadEntity
+        {
+            Kind = "box",
+            Name = "ENG2 Wall finish seam fastener",
+            Center = [0f, 0.4f, 0f],
+            HalfExtents = [0.04f, 0.04f, 0.01f],
+            Material = "anodized-aluminum",
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["role"] = System.Text.Json.JsonSerializer.SerializeToElement("visual-finish"),
+            },
+        };
+        document.Entities.Add(hull);
+        document.Entities.Add(finish);
+
+        var whole = CadTourSolids.Remaining(document);
+        await Assert.That(whole.Any(solid => solid.EntityId == finish.Id)).IsTrue();
+        await Assert.That(whole.Any(solid => solid.EntityId == hull.Id)).IsFalse();
+    }
 }

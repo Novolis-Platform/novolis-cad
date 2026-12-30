@@ -21,7 +21,7 @@ internal static class Shaders
         void main(){
             p=position-eye;
             float z=dot(p,forwardDir);
-            gl_Position=vec4(lens*vec2(dot(p,rightDir),dot(p,cross(rightDir,forwardDir))),clip.x*z+clip.y,z);
+            gl_Position=vec4(lens*vec2(dot(p,rightDir),dot(p,cross(forwardDir,rightDir))),clip.x*z+clip.y,z);
             n=normal;c=base;coord=uv;finish=surface;lobe=extra;glass=film;
         }
         """;
@@ -85,7 +85,7 @@ internal static class Shaders
         uniform vec3 forwardDir,rightDir;
         uniform vec2 lens,depthClip;
         vec3 environment(vec3 start,vec3 ray,vec3 sky){
-            vec3 up=cross(rightDir,forwardDir);
+            vec3 up=cross(forwardDir,rightDir);
             float stepSize=.025;
             vec3 p=start;
             for(int i=0;i<36;i++){

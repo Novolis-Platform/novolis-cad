@@ -449,9 +449,11 @@ public static class CadPreview
         List<PreviewEdge> edges,
         List<SKBitmap> atlases)
     {
-        var material = entity is null ? null : CadLook.Stock(document, entity);
+        var material = entity is null ? null : CadLook.Shade(document, entity, Vector3.UnitY);
         SKBitmap? atlas = null;
         float[][]? uv = null;
+        if (entity is not null)
+            LoadLook(document, entity, mesh, atlases, out atlas, out uv);
 
         var normals = SmoothNormals(mesh);
         var faces = new List<PreviewFace>(mesh.TriangleCount);
@@ -557,6 +559,34 @@ public static class CadPreview
                 continue;
             edges.Add(new PreviewEdge(a, b, za, zb));
         }
+    }
+
+    private static void LoadLook(
+        CadDocument document,
+        CadEntity entity,
+        EditableMesh mesh,
+        List<SKBitmap> atlases,
+        out SKBitmap? atlas,
+        out float[][]? uv)
+    {
+        atlas = null;
+        uv = null;
+        var vertices = mesh.Vertices.ToArray();
+        var indices = mesh.Indices.ToArray();
+        if (vertices.Length == 0 || indices.Length == 0)
+            return;
+        if (CadLookAtlas.TryBake(document, vertices, indices, entity, out var baked, out var bakedUv)
+            && TryDecode(baked, atlases, out atlas))
+            uv = bakedUv;
+    }
+
+    private static bool TryDecode(string path, List<SKBitmap> atlases, out SKBitmap? atlas)
+    {
+        atlas = SKBitmap.Decode(path);
+        if (atlas is null)
+            return false;
+        atlases.Add(atlas);
+        return true;
     }
 
     private static void AddLink(Dictionary<(int, int), List<int>> links, int a, int b, int face)

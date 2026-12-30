@@ -31,10 +31,47 @@ public static class CadMeshPreview
         CadDocument document,
         CadEntity entity,
         Func<CadEntity, bool>? include = null) =>
-        SkipDefaultShade(entity, ShowsOnlyOverlays(document, include));
+        SkipDefaultShade(document, entity, ShowsOnlyOverlays(document, include));
 
     public static bool SkipDefaultShade(CadEntity entity, bool overlaysOnly) =>
         IsFullQualityOverlay(entity) && !overlaysOnly;
+
+    public static bool SkipDefaultShade(CadDocument document, CadEntity entity, bool overlaysOnly)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        if (overlaysOnly)
+            return false;
+        if (ShowsLookOverlays(document))
+        {
+            if (IsExteriorHullMesh(entity) || IsInnerMould(entity))
+                return true;
+            return IsFullQualityOverlay(entity) && !HasAuthoredLook(entity);
+        }
+
+        return IsFullQualityOverlay(entity);
+    }
+
+    public static bool ShowsLookOverlays(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        foreach (var entity in document.Entities)
+        {
+            if (entity.Visible && IsFullQualityOverlay(entity) && HasAuthoredLook(entity))
+                return true;
+        }
+
+        return false;
+    }
+
+    public static bool HasAuthoredLook(CadEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (!string.IsNullOrWhiteSpace(entity.Material) || !string.IsNullOrWhiteSpace(entity.Coating))
+            return true;
+        return entity.Faces?.Any(face =>
+            !string.IsNullOrWhiteSpace(face.Coating) || face.Decals is { Count: > 0 }) == true;
+    }
 
     public static bool ShowsOnlyOverlays(
         CadDocument document,

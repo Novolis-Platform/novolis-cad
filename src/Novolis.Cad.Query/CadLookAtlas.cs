@@ -1,6 +1,7 @@
 using System.Numerics;
 using Novolis.Cad.Primitives;
 using SkiaSharp;
+using System.Linq;
 
 namespace Novolis.Cad.Query;
 
@@ -31,7 +32,7 @@ public static class CadLookAtlas
         if (!look.Faces.Any(face => face.Decals.Count > 0 || !string.IsNullOrWhiteSpace(face.Coating)))
             return false;
 
-        const int tile = 256;
+        var tile = look.Faces.Max(TileSize);
         var columns = System.Math.Max(1, (int)System.Math.Ceiling(System.Math.Sqrt(look.Faces.Count)));
         var rows = System.Math.Max(1, (int)System.Math.Ceiling(look.Faces.Count / (double)columns));
         using var atlas = new SKBitmap(columns * tile, rows * tile, SKColorType.Rgba8888, SKAlphaType.Premul);
@@ -53,7 +54,7 @@ public static class CadLookAtlas
             .SelectMany(face => face.Decals)
             .Select(decal => ArtworkStamp(document, decal.Artwork))
             .ToArray();
-        var hash = CadFingerprints.Of(new { entity.Id, entity.Coating, entity.Faces, entity.Material, artwork });
+        var hash = CadFingerprints.Of(new { entity.Id, entity.Coating, entity.Faces, entity.Material, artwork, vertices, indices, tile });
         var folder = Path.Combine(CadFingerprints.CacheRoot, "looks");
         Directory.CreateDirectory(folder);
         texturePath = Path.Combine(folder, hash + ".png");
@@ -150,10 +151,16 @@ public static class CadLookAtlas
                 (byte)System.Math.Clamp(albedo[2] * 255f, 0, 255)),
         };
         canvas.DrawRect(dest, fill);
+        canvas.Save();
+        canvas.ClipRect(dest);
         foreach (var decal in face.Decals)
         {
             using var art = CadLookArtwork.Load(document, decal.Artwork);
             if (art.Width <= 1 && art.Height <= 1)
+                continue;
+            if (face.Frame.Width > 0f && decal.Width > face.Frame.Width * 1.25f)
+                continue;
+            if (face.Frame.Height > 0f && decal.Height > face.Frame.Height * 1.25f)
                 continue;
             var u0 = face.Frame.Width <= 0f ? 0f : (decal.U + face.Frame.Width * 0.5f) / face.Frame.Width;
             var v0 = face.Frame.Height <= 0f ? 0f : (decal.V + face.Frame.Height * 0.5f) / face.Frame.Height;
@@ -169,6 +176,19 @@ public static class CadLookAtlas
             canvas.DrawBitmap(art, rect, new SKSamplingOptions(SKFilterMode.Linear));
             canvas.Restore();
         }
+        canvas.Restore();
+    }
+
+    private static int TileSize(CadResolvedFaceLook face)
+    {
+        const int floor = 256;
+        const int ceiling = 2048;
+        const float metresPerPixel = 0.004f;
+        if (face.Decals.Count == 0)
+            return floor;
+        var metres = System.Math.Max(face.Frame.Width, face.Frame.Height);
+        var pixels = (int)System.Math.Ceiling(metres / metresPerPixel);
+        return System.Math.Clamp(System.Math.Max(floor, pixels), floor, ceiling);
     }
 
     private static bool NeedsAtlas(CadEntity entity) =>

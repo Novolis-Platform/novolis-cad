@@ -32,14 +32,18 @@ public static class CadTourSolids
             var indices = mesh.Indices.ToArray();
             var lo = vertices.Aggregate(Vector3.Min);
             var hi = vertices.Aggregate(Vector3.Max);
-            solids.Add(new CadTourSolid(
+            var solid = new CadTourSolid(
                 vertices,
                 indices,
                 (lo + hi) * 0.5f,
                 (hi - lo) * 0.5f,
                 Rgb(color),
                 name,
-                id));
+                id);
+            var entity = document.Entities.FirstOrDefault(item => item.Id == id);
+            if (entity?.Tags is { Count: > 0 })
+                solid = solid with { Tags = entity.Tags };
+            solids.Add(solid);
         }
 
         return solids;
@@ -65,10 +69,15 @@ public static class CadTourSolids
         if (overlayOnly)
             return;
 
+        var lookOverlays = CadMeshPreview.ShowsLookOverlays(document);
         parts.RemoveAll(part =>
         {
             var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
-            return entity is not null && CadMeshPreview.IsFullQualityOverlay(entity);
+            if (entity is null)
+                return false;
+            if (lookOverlays && (CadMeshPreview.IsExteriorHullMesh(entity) || CadMeshPreview.IsInnerMould(entity)))
+                return true;
+            return CadMeshPreview.SkipDefaultShade(document, entity, overlaysOnly: false);
         });
     }
 

@@ -25,7 +25,7 @@ public sealed class CadLookAtlasTests
     }
 
     [Test]
-    public async Task Preview_ShadesStockWithoutFaceCoatOrDecals()
+    public async Task Preview_BakesFaceCoatAndDecals()
     {
         var session = CadSession.Create("preview-look");
         session.Add(Body.Box(0.100f, 0.060f, 0.012f, "plate"), "plate");
@@ -56,7 +56,7 @@ public sealed class CadLookAtlasTests
                 }
             }
 
-            await Assert.That(yellow).IsEqualTo(0);
+            await Assert.That(yellow).IsGreaterThan(200);
             await Assert.That(shaded).IsGreaterThan(200);
         }
         finally

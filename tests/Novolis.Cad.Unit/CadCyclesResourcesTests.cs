@@ -69,4 +69,39 @@ public sealed class CadCyclesResourcesTests
         await Assert.That(finish.Ior).IsGreaterThan(1.4d);
         await Assert.That(finish.Alpha).IsLessThan(0.4d);
     }
+
+    [Test]
+    public async Task Translate_BakesFaceDecalsIntoTheFinish()
+    {
+        var session = CadSession.Create("decal-finish");
+        session.Add(Body.Box(0.100f, 0.060f, 0.012f, "plate"), "plate");
+        var entity = session.Document.Entities.Single(item => item.Name == "plate");
+        entity.Material = "Stainless";
+        CadLook.Paint(session.Document, entity, "Industrial-yellow", "top");
+        CadLook.AddDecal(session.Document, entity, "top", "warning-stripe", -0.04f, -0.015f, 0.08f, 0.03f);
+        var resources = CadCyclesResources.Translate(session.Document);
+        var finish = resources.Finish(resources.Solids[0]);
+        await Assert.That(finish.Texture).IsNotNull();
+        await Assert.That(File.Exists(finish.Texture)).IsTrue();
+        await Assert.That(finish.UV).IsNotNull();
+        await Assert.That(finish.Decal).IsTrue();
+    }
+
+    [Test]
+    public async Task Translate_AppliesEntityCoatingOverStockMaterial()
+    {
+        var session = CadSession.Create("coated-finish");
+        session.Add(Body.Box(0.20f, 0.10f, 0.04f, "panel"), "panel");
+        var entity = session.Document.Entities.Single(item => item.Name == "panel");
+        entity.Material = "steel";
+        entity.Coating = "hull-grey";
+        CadMaterialLibrary.Bind(session.Document, null);
+        CadMaterialLibrary.For(session.Document).EnsureCoating("hull-grey");
+
+        var resources = CadCyclesResources.Translate(session.Document);
+        var finish = resources.Finish(resources.Solids[0]);
+        var shade = CadLook.Shade(session.Document, entity, System.Numerics.Vector3.UnitY);
+        await Assert.That(finish.Surface).IsEqualTo(shade.Surface);
+        await Assert.That(resources.Solids[0].Color.X).IsEqualTo(System.Math.Clamp(MathF.Round(shade.Albedo[0] * 255f), 0f, 255f));
+    }
 }

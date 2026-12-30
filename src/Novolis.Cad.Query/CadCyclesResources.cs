@@ -69,6 +69,12 @@ public sealed class CadCyclesResources
 
             if (overlay?.Invoke(solid) is { } extra)
                 finish = extra;
+            if (finish.Texture is null
+                && entities.TryGetValue(solid.EntityId, out var looked)
+                && CadLookAtlas.TryBake(document, solid, looked, out var atlas, out var uv))
+            {
+                finish = finish with { Texture = atlas, UV = uv, Decal = true };
+            }
             var tags = entities.TryGetValue(solid.EntityId, out var tagged) && tagged.Tags is { Count: > 0 }
                 ? solid.Tags.Concat(tagged.Tags).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
                 : solid.Tags;

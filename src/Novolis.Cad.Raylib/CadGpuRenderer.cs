@@ -333,13 +333,14 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(pixels.Length!=checked(width*height*4))throw new ArgumentException("Expected RGBA buffer",nameof(pixels));
         var f=V.Normalize(view.Target-view.Eye);
         var worldUp=MathF.Abs(f.Y)>.98f?V.UnitZ:V.UnitY;
-        var r=V.Normalize(V.Cross(f,worldUp));
+        var r=V.Normalize(V.Cross(worldUp,f));
         if(!float.IsFinite(r.X)||view.LensMm<=0)throw new ArgumentException("Invalid view",nameof(view));
         gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
         gl.Enable(EnableCap.DepthTest);
         gl.ClearColor(0,0,0,0);
         gl.Clear(ClearBufferMask.ColorBufferBit|ClearBufferMask.DepthBufferBit);
         gl.UseProgram(geometry);
+        gl.Uniform1(gl.GetUniformLocation(geometry,"paint"),0);
         gl.Uniform3(gl.GetUniformLocation(geometry,"eye"),view.Eye);
         gl.Uniform3(gl.GetUniformLocation(geometry,"forwardDir"),f);
         gl.Uniform3(gl.GetUniformLocation(geometry,"rightDir"),r);
