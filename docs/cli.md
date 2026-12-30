@@ -47,6 +47,9 @@ ship.Save(@"D:\ship\vessel.cadjson");
 | `CadSession.Tag` / `AssignSpace` | Add tags and space membership so `select --tag` and `select --space` can isolate a part |
 | `insert` / `resolve` / `import --merge` | Place a unit file, flatten inserts, or copy a unit in raw |
 | `CadSession.Measure` / `CadQuery.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
+| `CadSession.Gap` / `CadQuery.Gap` / `CadQuery.Joint` | Mesh-to-mesh clearance between live solids |
+| `CadSession.ContactPath` / `CadQuery.ContactPath` | Sampled contact path, open gap after squeeze, and leak-path area |
+| `CadQuery.Plate` | Simply supported plate screening: deflection and bending stress |
 | `CadSession.ExportBom` / `CadQuery.Bom` | Bill of materials as JSON or CSV |
 | `CadSession.Material` | Named material for density (`steel`, `aluminum`, `oak`, …) |
 | `CadSession.Paint` / `Decal` / `Looks` | Face coating and layered decals. Default decal order is 0. Same-order footprints cannot overlap. |

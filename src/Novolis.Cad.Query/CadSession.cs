@@ -476,6 +476,16 @@ public sealed class CadSession
     public Novolis.Cad.Evaluation.CadValidationReport Validate(CadClassificationFilter? classification = null) =>
         CadQuery.Validate(Document, classification);
 
+    public float Gap(string aName, string bName) =>
+        CadQuery.Gap(Document, aName, bName);
+
+    public Novolis.Cad.Evaluation.CadContactPath ContactPath(
+        string leafName,
+        string seatName,
+        IReadOnlyList<System.Numerics.Vector3> stations,
+        float squeezeM = 0f) =>
+        CadQuery.ContactPath(Document, leafName, seatName, stations, squeezeM);
+
     private static IEnumerable<string> FaceNames(Body body)
     {
         foreach (var face in body.FaceTable)

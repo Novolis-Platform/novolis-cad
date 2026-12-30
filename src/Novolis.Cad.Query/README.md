@@ -65,6 +65,14 @@ session.Tag(CadPick.Named("plinth"), "bridge", "captain-chair", "plinth");
 session.AssignSpace(CadPick.Named("plinth"), "BRIDGE");
 var bounds = CadQuery.Bounds(doc);
 var mass = CadQuery.Measure(doc, "plate");
+var gap = CadQuery.Gap(doc, "leaf", "seat");
+var path = CadQuery.ContactPath(
+    doc,
+    "leaf",
+    "seat",
+    Novolis.Cad.Evaluation.CadMeshClearance.LineStations(new(0, 0, 0), new(1, 0, 0), 24),
+    squeezeM: 0.0015f);
+var plate = CadQuery.Plate(1.08f, 1.98f, 0.052f, 101_300f);
 CadQuery.Bom(doc);
 var check = CadQuery.Validate(doc);
 var spec = CadSpec.Emit(doc, "plate.cadjson");

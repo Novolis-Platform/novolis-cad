@@ -164,6 +164,46 @@ public static class CadQuery
     public static CadQueryJoint Joint(CadDocument document, string aName, string bName) =>
         CadQueryJointMeasure.Measure(document, aName, bName);
 
+    /// <summary>Mesh-to-mesh gap between two live named solids.</summary>
+    public static float Gap(CadDocument document, string aName, string bName) =>
+        CadQueryMesh.Gap(Live(document, aName), Live(document, bName));
+
+    /// <summary>Mesh-to-mesh gap between two live solids.</summary>
+    public static float Gap(CadTourSolid a, CadTourSolid b) =>
+        CadQueryMesh.Gap(a, b);
+
+    /// <summary>Closest point on a live named solid.</summary>
+    public static System.Numerics.Vector3 Closest(CadDocument document, string name, System.Numerics.Vector3 point) =>
+        Novolis.Cad.Evaluation.CadMeshClearance.ClosestOnMesh(point, CadQueryMesh.From(Live(document, name)));
+
+    /// <summary>
+    /// Sample a contact path on the seat solid and measure the gap to the leaf at each station.
+    /// </summary>
+    public static Novolis.Cad.Evaluation.CadContactPath ContactPath(
+        CadDocument document,
+        string leafName,
+        string seatName,
+        IReadOnlyList<System.Numerics.Vector3> stations,
+        float squeezeM = 0f) =>
+        CadQueryMesh.ContactPath(Live(document, leafName), Live(document, seatName), stations, squeezeM);
+
+    /// <summary>Contact path between two live solids.</summary>
+    public static Novolis.Cad.Evaluation.CadContactPath ContactPath(
+        CadTourSolid leaf,
+        CadTourSolid seat,
+        IReadOnlyList<System.Numerics.Vector3> stations,
+        float squeezeM = 0f) =>
+        CadQueryMesh.ContactPath(leaf, seat, stations, squeezeM);
+
+    /// <summary>Simply supported plate screening on measured spans.</summary>
+    public static Novolis.Cad.Evaluation.CadPlateResult Plate(
+        float spanA,
+        float spanB,
+        float thickness,
+        float pressurePa,
+        int terms = 19) =>
+        Novolis.Cad.Evaluation.CadPlateStudy.Solve(spanA, spanB, thickness, pressurePa, terms);
+
     /// <summary>Entity ids in a live solid graph, including sketches and consumed operands.</summary>
     public static IReadOnlyList<Guid> GraphIds(CadDocument document, Guid rootId)
     {

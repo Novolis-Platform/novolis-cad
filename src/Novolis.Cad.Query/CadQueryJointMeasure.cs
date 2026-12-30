@@ -13,7 +13,8 @@ internal static class CadQueryJointMeasure
         if (a.Vertices.Length == 0 || b.Vertices.Length == 0)
             throw new InvalidOperationException($"Joint '{aName}'/'{bName}' has an empty live mesh.");
 
-        ClosestPair(a, b, out var min, out var pointA, out var pointB);
+        ClosestPair(a, b, out _, out var pointA, out var pointB);
+        var min = CadQueryMesh.Gap(a, b);
         return new CadQueryJoint(aName, bName, min, CountHits(a, b), pointA, pointB);
     }
 
