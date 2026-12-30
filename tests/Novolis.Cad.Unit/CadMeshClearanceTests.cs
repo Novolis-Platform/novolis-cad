@@ -35,6 +35,27 @@ public sealed class CadMeshClearanceTests
     }
 
     [Test]
+    public async Task ContactPath_UsesFacingGapFromAMidplaneStation()
+    {
+        var leaf = BoxMesh(-0.010f, 0.000f);
+        var seat = BoxMesh(0.000f, 0.012f);
+        var midplane = CadMeshClearance.LineStations(new Vector3(0.02f, 0f, 0.006f), new Vector3(0.08f, 0f, 0.006f), 5);
+        var contact = CadMeshClearance.LineStations(new Vector3(0.02f, 0f, 0.000f), new Vector3(0.08f, 0f, 0.000f), 5);
+        var midPath = CadMeshClearance.ContactPath(leaf, seat, midplane);
+        var contactPath = CadMeshClearance.ContactPath(leaf, seat, contact);
+
+        await Assert.That(midPath.MaxGapM).IsLessThan(0.0002f);
+        await Assert.That(contactPath.MaxGapM).IsLessThan(0.0002f);
+
+        var overlapped = BoxMesh(-0.010f, 0.004f);
+        var overlapPath = CadMeshClearance.ContactPath(
+            overlapped,
+            seat,
+            CadMeshClearance.LineStations(new Vector3(0.02f, 0f, 0.012f), new Vector3(0.08f, 0f, 0.012f), 5));
+        await Assert.That(overlapPath.MaxGapM).IsLessThan(0.0002f);
+    }
+
+    [Test]
     public async Task Plate_SimplySupportedSquareMatchesNavierOrder()
     {
         var plate = CadQuery.Plate(1.0f, 1.0f, 0.010f, 100_000f);
@@ -52,6 +73,30 @@ public sealed class CadMeshClearanceTests
         var d = mesh.AddVertex(new Vector3(0f, 0.05f, z));
         mesh.AddTriangle(a, b, c);
         mesh.AddTriangle(a, c, d);
+        return mesh;
+    }
+
+    private static EditableMesh BoxMesh(float z0, float z1)
+    {
+        var mesh = new EditableMesh();
+        var p = new Vector3[]
+        {
+            new(0f, -0.02f, z0), new(0.10f, -0.02f, z0), new(0.10f, 0.02f, z0), new(0f, 0.02f, z0),
+            new(0f, -0.02f, z1), new(0.10f, -0.02f, z1), new(0.10f, 0.02f, z1), new(0f, 0.02f, z1),
+        };
+        var i = p.Select(mesh.AddVertex).ToArray();
+        mesh.AddTriangle(i[0], i[2], i[1]);
+        mesh.AddTriangle(i[0], i[3], i[2]);
+        mesh.AddTriangle(i[4], i[5], i[6]);
+        mesh.AddTriangle(i[4], i[6], i[7]);
+        mesh.AddTriangle(i[0], i[1], i[5]);
+        mesh.AddTriangle(i[0], i[5], i[4]);
+        mesh.AddTriangle(i[1], i[2], i[6]);
+        mesh.AddTriangle(i[1], i[6], i[5]);
+        mesh.AddTriangle(i[2], i[3], i[7]);
+        mesh.AddTriangle(i[2], i[7], i[6]);
+        mesh.AddTriangle(i[3], i[0], i[4]);
+        mesh.AddTriangle(i[3], i[4], i[7]);
         return mesh;
     }
 }

@@ -87,9 +87,7 @@ public static class CadMeshClearance
         for (var i = 0; i < stations.Count; i++)
         {
             var station = stations[i];
-            var onSeat = ClosestOnMesh(station, seat);
-            var onLeaf = ClosestOnMesh(onSeat, leaf);
-            var gap = Vector3.Distance(onSeat, onLeaf);
+            FacingGap(station, leaf, seat, out var onSeat, out var onLeaf, out var gap);
             var open = MathF.Max(0f, gap - squeezeM);
             samples[i] = new CadContactSample(station, onSeat, onLeaf, gap, open);
             maxGap = MathF.Max(maxGap, gap);
@@ -102,6 +100,16 @@ public static class CadMeshClearance
         }
 
         return new CadContactPath(maxGap, maxOpen, length, area, samples);
+    }
+
+    /// <summary>
+    /// Facing gap at a station: nearest leaf-to-seat pair through the station,
+    /// so a mid-thickness sample does not jump to a far outer face.
+    /// </summary>
+    public static float FacingGap(Vector3 station, EditableMesh leaf, EditableMesh seat)
+    {
+        FacingGap(station, leaf, seat, out _, out _, out var gap);
+        return gap;
     }
 
     public static CadContactPath Combine(IEnumerable<CadContactPath> paths)
@@ -165,6 +173,87 @@ public static class CadMeshClearance
         }
 
         return stations;
+    }
+
+    private static void FacingGap(
+        Vector3 station,
+        EditableMesh leaf,
+        EditableMesh seat,
+        out Vector3 onSeat,
+        out Vector3 onLeaf,
+        out float gap)
+    {
+        var seatFromStation = ClosestOnMesh(station, seat);
+        var leafFromSeat = ClosestOnMesh(seatFromStation, leaf);
+        var gapSeat = Vector3.Distance(seatFromStation, leafFromSeat);
+
+        var leafFromStation = ClosestOnMesh(station, leaf);
+        var seatFromLeaf = ClosestOnMesh(leafFromStation, seat);
+        var gapLeaf = Vector3.Distance(leafFromStation, seatFromLeaf);
+
+        if (gapLeaf < gapSeat)
+        {
+            onSeat = seatFromLeaf;
+            onLeaf = leafFromStation;
+            gap = gapLeaf;
+        }
+        else
+        {
+            onSeat = seatFromStation;
+            onLeaf = leafFromSeat;
+            gap = gapSeat;
+        }
+
+        if (gap > 1e-6f && ((IsClosedVolume(leaf) && Contains(leaf, onSeat)) || (IsClosedVolume(seat) && Contains(seat, onLeaf))))
+            gap = 0f;
+    }
+
+    private static bool IsClosedVolume(EditableMesh mesh)
+    {
+        var min = new Vector3(float.PositiveInfinity);
+        var max = new Vector3(float.NegativeInfinity);
+        foreach (var vertex in mesh.Vertices)
+        {
+            min = Vector3.Min(min, vertex);
+            max = Vector3.Max(max, vertex);
+        }
+
+        var size = max - min;
+        return size.X > 1e-4f && size.Y > 1e-4f && size.Z > 1e-4f;
+    }
+
+    public static bool Contains(EditableMesh mesh, Vector3 point)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        var hits = 0;
+        var direction = Vector3.Normalize(new Vector3(0.137f, 0.311f, 0.941f));
+        foreach (var (a, b, c) in Triangles(mesh))
+        {
+            if (RayHits(point, direction, a, b, c))
+                hits++;
+        }
+
+        return (hits & 1) == 1;
+    }
+
+    private static bool RayHits(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c)
+    {
+        var edge1 = b - a;
+        var edge2 = c - a;
+        var p = Vector3.Cross(direction, edge2);
+        var det = Vector3.Dot(edge1, p);
+        if (MathF.Abs(det) < 1e-8f)
+            return false;
+        var inv = 1f / det;
+        var tvec = origin - a;
+        var u = Vector3.Dot(tvec, p) * inv;
+        if (u is < 0f or > 1f)
+            return false;
+        var q = Vector3.Cross(tvec, edge1);
+        var v = Vector3.Dot(direction, q) * inv;
+        if (v < 0f || u + v > 1f)
+            return false;
+        return Vector3.Dot(edge2, q) * inv > 1e-7f;
     }
 
     private static float EdgeMeshGap(EditableMesh edges, EditableMesh faces)
