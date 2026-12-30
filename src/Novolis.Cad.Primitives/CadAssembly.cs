@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace Novolis.Cad.Primitives;
 
-/// <summary>Either inline entities or a pinned, self-contained sibling document.</summary>
+/// <summary>Either inline entities or a pinned document relative to the importing file.</summary>
 public sealed record CadDefinition(Guid Id, string Name, List<CadEntity>? Entities = null,
     string? Import = null, string? Sha256 = null);
 
@@ -15,7 +15,11 @@ public sealed record CadInstanceFinish(Guid? ShapeId, string? Material, float[]?
 public sealed record CadInstance(Guid Id, Guid DefinitionId, string Name, float[] Translation,
     Dictionary<Guid,Guid> Members, Guid? LayerId = null, int Level = 0,
     Dictionary<Guid,CadInstanceFinish>? Finishes = null,
-    Dictionary<Guid,Dictionary<string,JsonElement>>? Properties = null, Guid? RootMember = null, Dictionary<string,JsonElement>? CommonProperties = null, int QuarterTurns = 0);
+    Dictionary<Guid,Dictionary<string,JsonElement>>? Properties = null, Guid? RootMember = null, Dictionary<string,JsonElement>? CommonProperties = null, int QuarterTurns = 0)
+{
+    public List<string>? Tags { get; init; }
+    public List<Guid>? SpaceIds { get; init; }
+}
 
 /// <summary>Expand nested rigid mesh and box assemblies for ordinary editor, collider and rendering APIs.</summary>
 public static class CadAssembly
@@ -24,9 +28,36 @@ public static class CadAssembly
     private static readonly ConditionalWeakTable<CadDocument,Snapshot> Expanded = new();
 
     public static CadDefinition Import(Guid id,string path)
+        => Import(id,Path.GetFullPath(path),path);
+
+    /// <summary>Store a relocatable path from the importing document to the source document.</summary>
+    public static CadDefinition Import(Guid id,string path,string importingFile)
     {
+        var directory=Path.GetDirectoryName(Path.GetFullPath(importingFile))!;
+        var relative=Path.GetRelativePath(directory,
+            Path.GetFullPath(path.Replace('\\','/'),directory)).Replace('\\','/');
+        path=ResolvePath(importingFile,relative);
         var bytes=File.ReadAllBytes(path);
-        return new(id,Parse(bytes).Name,Import:Path.GetFileName(path),Sha256:Convert.ToHexString(SHA256.HashData(bytes)));
+        return new(id,Parse(bytes).Name,Import:relative,Sha256:Convert.ToHexString(SHA256.HashData(bytes)));
+    }
+
+    private static string ResolvePath(string owner,string file)
+    {
+        file=file.Replace('\\','/');
+        if(file.StartsWith('/') || file.Contains(':') || Path.IsPathRooted(file) ||
+            !file.EndsWith(".cadjson",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Expected a relative .cadjson path");
+        var directory=Path.GetDirectoryName(Path.GetFullPath(owner))!;
+        var target=Path.GetFullPath(file,directory);
+        var current=directory;
+        foreach(var segment in Path.GetRelativePath(directory,target).Split(Path.DirectorySeparatorChar).SkipLast(1))
+        {
+            current=Path.GetFullPath(segment,current);
+            if(segment!=".." && new DirectoryInfo(current).LinkTarget!=null)
+                throw new InvalidDataException("Linked definition directory");
+        }
+        if(new FileInfo(target).LinkTarget!=null)throw new InvalidDataException("Linked definition path");
+        return target;
     }
 
     private static CadDocument Parse(byte[] bytes) =>
@@ -42,11 +73,8 @@ public static class CadAssembly
     {
         if(definition.Import is not string file)
             return definition.Entities ?? throw new InvalidDataException("Missing local definition");
-        if(definition.Entities!=null || file.IndexOfAny(['/', '\\', ':'])>=0 ||
-            !file.EndsWith(".cadjson",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Expected a sibling .cadjson file");
-        var sibling=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,file);
-        if(new FileInfo(sibling).LinkTarget!=null)throw new InvalidDataException("Linked definition path");
+        if(definition.Entities!=null)throw new InvalidDataException("Mixed inline and imported geometry");
+        var sibling=ResolvePath(path,file);
         var bytes=File.ReadAllBytes(sibling);
         if(!Convert.ToHexString(SHA256.HashData(bytes)).Equals(definition.Sha256,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Definition revision requires approval: "+file);
@@ -95,6 +123,8 @@ public static class CadAssembly
         e.Id=instance.Members[part.Id];
         e.Name=instance.Name+(part.Id==instance.RootMember || string.IsNullOrEmpty(part.Name)?"":"-"+part.Name);
         e.LayerId=instance.LayerId??part.LayerId;
+        if(instance.Tags is {Count:>0})e.Tags=[..(e.Tags??[]).Union(instance.Tags)];
+        if(instance.SpaceIds is {Count:>0})e.SpaceIds=[..instance.SpaceIds];
         e.Level=instance.Level;
         if(part.ParentId is Guid parent)e.ParentId=instance.Members[parent];
         else if(instance.RootMember is Guid root && part.Id!=root && instance.Members.TryGetValue(root,out var rootId))

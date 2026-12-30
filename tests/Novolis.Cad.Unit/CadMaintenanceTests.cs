@@ -136,10 +136,47 @@ public sealed class CadMaintenanceTests
             Reject(()=>CadDocumentFile.Open(file));
             Reject(()=>CadDocumentFile.Save(loaded,file));
             await Assert.That(CadPublication.Hash(file)).IsEqualTo(hash);
-            loaded.Definitions![0]=definition with{Import="../part.cadjson"};
+            loaded.Definitions![0]=definition with{Import=source};
             Reject(()=>CadAssembly.Refresh(loaded,file));
         }
         finally {folder.Delete(true);}
+    }
+
+    [Test]
+    public async Task ImportsResolveFromTheirOwnFileAcrossFolders()
+    {
+        var dir=Directory.CreateTempSubdirectory();
+        try
+        {
+            string part=Path.Combine(dir.CreateSubdirectory("modules/parts").FullName,"panel.cadjson");
+            string door=Path.Combine(dir.FullName,"modules","door.cadjson");
+            string ship=Path.Combine(dir.CreateSubdirectory("ships/courier").FullName,"ship.cadjson");
+            var box=new CadEntity{Name="panel",Kind="box",Points=[[1,0,0],[.5f,.5f,.5f]],Tags=["panel"]};
+            CadDocumentFile.Save(new CadDocument{Entities=[box]},part);
+            var local=CadAssembly.Import(Guid.NewGuid(),@"parts\panel.cadjson",door);
+            var member=Guid.NewGuid();
+            CadDocumentFile.Save(new CadDocument{Definitions=[local],Instances=[
+                new(Guid.NewGuid(),local.Id,"frame",[0,1,0],new(){[box.Id]=member})]},door);
+            var def=CadAssembly.Import(Guid.NewGuid(),door,ship);
+            await Assert.That(def.Import).IsEqualTo("../../modules/door.cadjson");
+            var room=Guid.NewGuid();
+            CadDocumentFile.Save(new CadDocument{Definitions=[def],Instances=[
+                new(Guid.NewGuid(),def.Id,"aft",[0,0,2],new(){[member]=Guid.NewGuid()}){Tags=["aft"],SpaceIds=[room]},
+                new(Guid.NewGuid(),def.Id,"fore",[0,0,4],new(){[member]=Guid.NewGuid()})]},ship);
+            var loaded=CadDocumentFile.Open(ship);
+            await Assert.That(loaded.Entities[0].SpaceIds!.Single()).IsEqualTo(room);
+            await Assert.That(loaded.Entities[0].Tags!.Contains("aft")).IsTrue();
+            await Assert.That(loaded.Entities[1].Tags!.Contains("aft")).IsFalse();
+            await Assert.That(loaded.Entities[1].Points![0][2]).IsEqualTo(4f);
+            foreach(var invalid in new[]{door,@"C:\folder\door.cadjson",@"\\host\share\door.cadjson","../../door.txt"})
+            {
+                loaded.Definitions![0]=def with{Import=invalid};
+                Reject(()=>CadAssembly.Refresh(loaded,ship));
+            }
+            File.AppendAllText(part," ");
+            Reject(()=>CadDocumentFile.Open(ship));
+        }
+        finally {dir.Delete(true);}
     }
 
     [Test]
