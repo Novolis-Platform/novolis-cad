@@ -1,4 +1,6 @@
+using System.Numerics;
 using System.Text.Json;
+using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.Primitives;
 
@@ -29,7 +31,10 @@ public static class CadMeshPreview
         CadDocument document,
         CadEntity entity,
         Func<CadEntity, bool>? include = null) =>
-        IsFullQualityOverlay(entity) && !ShowsOnlyOverlays(document, include);
+        SkipDefaultShade(entity, ShowsOnlyOverlays(document, include));
+
+    public static bool SkipDefaultShade(CadEntity entity, bool overlaysOnly) =>
+        IsFullQualityOverlay(entity) && !overlaysOnly;
 
     public static bool ShowsOnlyOverlays(
         CadDocument document,
@@ -98,6 +103,95 @@ public static class CadMeshPreview
     {
         ArgumentNullException.ThrowIfNull(entity);
         return string.Equals(Text(entity, "role"), "visual-finish", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Draft 3D pick and software-shade proxy. Open-grating profiles and weldment
+    /// gratings keep their manufacturing mesh; the live viewport uses the plate.
+    /// </summary>
+    public static bool UsesDraftProxy(CadEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (string.Equals(entity.SolidKernel, "grating", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (entity.Name is not null
+            && entity.Name.Contains("grating", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return CountSubtractiveProfileOps(entity) >= 8;
+    }
+
+    public static EditableMesh DraftMesh(CadEntity entity, EditableMesh mesh)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(mesh);
+        if (!UsesDraftProxy(entity) || mesh.TriangleCount <= 12 || mesh.Vertices.Count == 0)
+            return mesh;
+        return BoxFromVertices(mesh.Vertices);
+    }
+
+    private static int CountSubtractiveProfileOps(CadEntity entity)
+    {
+        if (entity.Properties is null
+            || !entity.Properties.TryGetValue("fittedProfile", out var recipe)
+            || recipe.ValueKind != JsonValueKind.Object
+            || !TryGetProperty(recipe, "operations", out var operations)
+            || operations.ValueKind != JsonValueKind.Array)
+            return 0;
+
+        var cuts = 0;
+        foreach (var operation in operations.EnumerateArray())
+        {
+            if (operation.ValueKind != JsonValueKind.Object)
+                continue;
+            if (TryGetProperty(operation, "add", out var add) && add.ValueKind == JsonValueKind.True)
+                continue;
+            cuts++;
+        }
+
+        return cuts;
+    }
+
+    private static EditableMesh BoxFromVertices(IReadOnlyList<Vector3> vertices)
+    {
+        var min = vertices[0];
+        var max = vertices[0];
+        for (var i = 1; i < vertices.Count; i++)
+        {
+            min = Vector3.Min(min, vertices[i]);
+            max = Vector3.Max(max, vertices[i]);
+        }
+
+        Vector3[] corners =
+        [
+            new(min.X, min.Y, min.Z),
+            new(max.X, min.Y, min.Z),
+            new(max.X, max.Y, min.Z),
+            new(min.X, max.Y, min.Z),
+            new(min.X, min.Y, max.Z),
+            new(max.X, min.Y, max.Z),
+            new(max.X, max.Y, max.Z),
+            new(min.X, max.Y, max.Z),
+        ];
+        int[] indices =
+        [
+            0, 2, 1, 0, 3, 2,
+            4, 5, 6, 4, 6, 7,
+            0, 1, 5, 0, 5, 4,
+            3, 7, 6, 3, 6, 2,
+            0, 4, 7, 0, 7, 3,
+            1, 2, 6, 1, 6, 5,
+        ];
+        return new EditableMesh(corners, indices);
+    }
+
+    private static bool TryGetProperty(JsonElement element, string camelName, out JsonElement value)
+    {
+        if (element.TryGetProperty(camelName, out value))
+            return true;
+        if (camelName.Length == 0)
+            return false;
+        var pascal = char.ToUpperInvariant(camelName[0]) + camelName[1..];
+        return element.TryGetProperty(pascal, out value);
     }
 
     private static bool Flag(CadEntity entity, string name) =>

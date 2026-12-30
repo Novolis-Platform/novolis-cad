@@ -142,4 +142,61 @@ public sealed class CadPrimitivesTests
         await Assert.That(max.Y - min.Y).IsEqualTo(0.14f).Within(0.0001f);
         await Assert.That(max.Z - min.Z).IsEqualTo(0.14f).Within(0.0001f);
     }
+
+    [Test]
+    public async Task DraftMesh_ProxiesOpenGratingProfiles()
+    {
+        var entity = new CadEntity
+        {
+            Name = "cargo-catwalk-d0",
+            Kind = "mesh",
+            SolidKernel = "fittedProfile",
+            MeshVertices =
+            [
+                CadVec.Xyz(-1f, 0f, -1f),
+                CadVec.Xyz(1f, 0f, -1f),
+                CadVec.Xyz(1f, 0.1f, 1f),
+                CadVec.Xyz(-1f, 0.1f, 1f),
+            ],
+            MeshIndices = [0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2],
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["fittedProfile"] = System.Text.Json.JsonSerializer.SerializeToElement(new
+                {
+                    Kind = "box",
+                    Operations = Enumerable.Range(0, 8).Select(i => new { Add = false, Detail = "open grating" }).ToArray(),
+                }),
+            },
+        };
+        var dense = new Novolis.Math.Geometry.EditableMesh(
+            [
+                new Vector3(-1f, 0f, -1f),
+                new Vector3(1f, 0f, -1f),
+                new Vector3(1f, 0.1f, 1f),
+                new Vector3(-1f, 0.1f, 1f),
+            ],
+            [0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2, 0, 2, 3, 0, 1, 2]);
+
+        await Assert.That(CadMeshPreview.UsesDraftProxy(entity)).IsTrue();
+        var preview = CadMeshPreview.DraftMesh(entity, dense);
+        await Assert.That(preview.TriangleCount).IsEqualTo(12);
+
+        entity.SolidKernel = null;
+        entity.Name = "deck-plate";
+        entity.Properties = null;
+        await Assert.That(CadMeshPreview.UsesDraftProxy(entity)).IsFalse();
+        await Assert.That(CadMeshPreview.DraftMesh(entity, dense).TriangleCount).IsEqualTo(dense.TriangleCount);
+
+        entity.SolidKernel = "fittedProfile";
+        entity.Name = "cargo-catwalk-d0";
+        entity.Properties = new Dictionary<string, System.Text.Json.JsonElement>
+        {
+            ["fittedProfile"] = System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                kind = "box",
+                operations = Enumerable.Range(0, 8).Select(i => new { add = false, detail = "open grating" }).ToArray(),
+            }),
+        };
+        await Assert.That(CadMeshPreview.UsesDraftProxy(entity)).IsTrue();
+    }
 }

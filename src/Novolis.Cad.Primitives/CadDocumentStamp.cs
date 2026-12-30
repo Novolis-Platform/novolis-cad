@@ -90,33 +90,58 @@ public static class CadDocumentStamp
     {
         if (values is null)
             return;
+        hash.Add(values.Length);
+        var mix = 2166136261u;
         foreach (var value in values)
-            hash.Add(value);
+            mix = Mix(mix, BitConverter.SingleToUInt32Bits(value));
+        hash.Add(mix);
     }
 
     private static void Add(ref HashCode hash, int[]? values)
     {
         if (values is null)
             return;
+        hash.Add(values.Length);
+        var mix = 2166136261u;
         foreach (var value in values)
-            hash.Add(value);
+            mix = Mix(mix, (uint)value);
+        hash.Add(mix);
     }
 
     private static void Add(ref HashCode hash, List<float[]>? values)
     {
         if (values is null)
             return;
+        hash.Add(values.Count);
+        var mix = 2166136261u;
         foreach (var value in values)
-            Add(ref hash, value);
+        {
+            if (value is null)
+            {
+                mix = Mix(mix, 0);
+                continue;
+            }
+
+            mix = Mix(mix, (uint)value.Length);
+            foreach (var component in value)
+                mix = Mix(mix, BitConverter.SingleToUInt32Bits(component));
+        }
+
+        hash.Add(mix);
     }
 
     private static void Add(ref HashCode hash, List<int>? values)
     {
         if (values is null)
             return;
+        hash.Add(values.Count);
+        var mix = 2166136261u;
         foreach (var value in values)
-            hash.Add(value);
+            mix = Mix(mix, (uint)value);
+        hash.Add(mix);
     }
+
+    private static uint Mix(uint hash, uint value) => (hash ^ value) * 16777619u;
 
     private static void Add(ref HashCode hash, List<Guid>? values)
     {
