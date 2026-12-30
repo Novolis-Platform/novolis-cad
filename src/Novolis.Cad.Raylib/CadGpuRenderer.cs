@@ -332,7 +332,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         BindContext();
         if(pixels.Length!=checked(width*height*4))throw new ArgumentException("Expected RGBA buffer",nameof(pixels));
         var f=V.Normalize(view.Target-view.Eye);
-        var r=V.Normalize(V.Cross(V.UnitY,f));
+        var worldUp=MathF.Abs(f.Y)>.98f?V.UnitZ:V.UnitY;
+        var r=V.Normalize(V.Cross(f,worldUp));
         if(!float.IsFinite(r.X)||view.LensMm<=0)throw new ArgumentException("Invalid view",nameof(view));
         gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
         gl.Enable(EnableCap.DepthTest);
@@ -437,19 +438,29 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     {
         if(disposed)return;
         disposed=true;
-        if(!Environment.HasShutdownStarted)
+        try
         {
-            var ready=Window.IsReady();
-            if(ready)BindContext();
-            if(ready && gl!=null)ReleaseScene();
-            gl?.Dispose();
-            if(ready)Window.Close();
-            if(library!=0)NativeLibrary.Free(library);
+            if(!Environment.HasShutdownStarted)
+            {
+                var ready=Window.IsReady();
+                if(ready)
+                {
+                    try { BindContext(); }
+                    catch (InvalidOperationException) { }
+                }
+                if(ready && gl!=null)ReleaseScene();
+                gl?.Dispose();
+                if(ready)Window.Close();
+                if(library!=0)NativeLibrary.Free(library);
+            }
         }
-        if(ownsGate)
+        finally
         {
-            ownsGate=false;
-            Monitor.Exit(RaylibGate);
+            if(ownsGate)
+            {
+                ownsGate=false;
+                Monitor.Exit(RaylibGate);
+            }
         }
     }
 }

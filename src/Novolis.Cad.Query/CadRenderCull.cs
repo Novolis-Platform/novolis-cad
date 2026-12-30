@@ -85,8 +85,8 @@ public static class CadRenderCull
     {
         forward = V.Normalize(view.Target - view.Eye);
         var worldUp = MathF.Abs(forward.Y) > .98f ? V.UnitZ : V.UnitY;
-        right = V.Normalize(V.Cross(worldUp, forward));
-        up = V.Cross(forward, right);
+        right = V.Normalize(V.Cross(forward, worldUp));
+        up = V.Cross(right, forward);
     }
 
     static V[] Planes(V forward, V right, V up, float tanH, float tanV) =>

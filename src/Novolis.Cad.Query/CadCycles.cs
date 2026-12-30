@@ -69,7 +69,8 @@ public static class CadCycles
     views.Any(v => string.IsNullOrWhiteSpace(v.Name) || v.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || v.Eye == v.Target || v.LensMm <= 0))
       throw new ArgumentException("Expected unique valid camera names and nondegenerate views.", nameof(views));
     folder = Directory.CreateDirectory(folder).FullName;
-    static float[] XYZ(V v) => [v.X, v.Z, v.Y];
+    // Y-up CAD to Z-up Blender is a rotation. [X,Z,Y] is a reflection and points the camera at the opposite side.
+    static float[] XYZ(V v) => [v.X, -v.Z, v.Y];
     var geometry = solids as CadTourSolid[] ?? solids.ToArray();
     var rig = lights as CadAreaLight[] ?? lights.ToArray();
     var keep = new CadRenderKeep[views.Count];
