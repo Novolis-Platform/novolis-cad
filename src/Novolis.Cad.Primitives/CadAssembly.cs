@@ -17,6 +17,7 @@ public sealed record CadInstance(Guid Id, Guid DefinitionId, string Name, float[
     Dictionary<Guid,CadInstanceFinish>? Finishes = null,
     Dictionary<Guid,Dictionary<string,JsonElement>>? Properties = null, Guid? RootMember = null, Dictionary<string,JsonElement>? CommonProperties = null, int QuarterTurns = 0)
 {
+    public float? Position { get; init; }
     public List<string>? Tags { get; init; }
     public List<Guid>? SpaceIds { get; init; }
 }
@@ -24,7 +25,8 @@ public sealed record CadInstance(Guid Id, Guid DefinitionId, string Name, float[
 /// <summary>Expand nested rigid mesh and box assemblies for ordinary editor, collider and rendering APIs.</summary>
 public static class CadAssembly
 {
-    private sealed record Snapshot(Dictionary<Guid,string> Members);
+    private sealed record Mechanism(List<CadMotion> Tracks, Dictionary<Guid,CadEntity> Parts);
+    private sealed record Snapshot(Dictionary<Guid,string> Members, Dictionary<Guid,Mechanism> Movable);
     private static readonly ConditionalWeakTable<CadDocument,Snapshot> Expanded = new();
 
     public static CadDefinition Import(Guid id,string path)
@@ -69,10 +71,10 @@ public static class CadAssembly
         layersDocument is null ||
         layersDocument.Equals(Path.GetFileNameWithoutExtension(file) + ".cadlayers.json", StringComparison.OrdinalIgnoreCase);
 
-    private static List<CadEntity> Read(CadDefinition definition,CadDocument owner,string path,HashSet<string> active)
+    private static (List<CadEntity> Parts, List<CadMotion> Tracks) Read(CadDefinition definition,CadDocument owner,string path,HashSet<string> active)
     {
         if(definition.Import is not string file)
-            return definition.Entities ?? throw new InvalidDataException("Missing local definition");
+            return (definition.Entities ?? throw new InvalidDataException("Missing local definition"), []);
         if(definition.Entities!=null)throw new InvalidDataException("Mixed inline and imported geometry");
         var sibling=ResolvePath(path,file);
         var bytes=File.ReadAllBytes(sibling);
@@ -85,32 +87,39 @@ public static class CadAssembly
             child.ShapesDocument!=null || !IsDefaultLayersSidecar(child.LayersDocument, file))
             throw new InvalidDataException("Expected a self-contained definition with matching units and axes: "+file);
         if(active.Count>=16 || !active.Add(sibling))throw new InvalidDataException("Recursive or excessively deep assembly");
-        try {return [..child.Entities,..Resolve(child,sibling,active)];}
+        try {return ([..child.Entities,..Resolve(child,sibling,active)], child.Motion ?? []);}
         finally {active.Remove(sibling);}
     }
 
     private static string Signature(CadEntity e) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(e,CadJson.Options)));
 
-    private static IEnumerable<CadEntity> Resolve(CadDocument doc,string path,HashSet<string> active)
+    private static IEnumerable<CadEntity> Resolve(CadDocument doc,string path,HashSet<string> active,Dictionary<Guid,Mechanism>? movable=null)
     {
         var definitions=(doc.Definitions??[]).ToDictionary(d=>d.Id,d=>Read(d,doc,path,active));
         var ids=new HashSet<Guid>();
         foreach(var instance in doc.Instances??[])
         {
             if(instance.Id==Guid.Empty || !ids.Add(instance.Id) || instance.Translation is not {Length:3} ||
-                !instance.Translation.All(float.IsFinite) || !definitions.TryGetValue(instance.DefinitionId,out var parts))
+                !instance.Translation.All(float.IsFinite) || !definitions.TryGetValue(instance.DefinitionId,out var source))
                 throw new InvalidDataException("Invalid placement "+instance.Name);
+            var (parts, tracks) = source;
+
+            if (instance.Position is float pos && (!float.IsFinite(pos) || pos < 0 || pos > 100 || tracks.Count == 0))
+                throw new InvalidDataException("Invalid position for " + instance.Name);
             var keys=parts.Select(p=>p.Id).ToHashSet();
             if(instance.RootMember is Guid root && !keys.Contains(root) || keys.Count==0 || keys.Count!=parts.Count || keys.Contains(Guid.Empty) || !keys.SetEquals(instance.Members.Keys) ||
                 instance.Finishes?.Keys.Any(k=>!keys.Contains(k))==true || instance.Properties?.Keys.Any(k=>!keys.Contains(k))==true)
                 throw new InvalidDataException("Invalid member map "+instance.Name);
+            var transforms = CadMotion.Compose(tracks, instance.Position ?? 0, keys);
+            if (tracks.Count > 0)
+                movable?.Add(instance.Id, new(tracks, parts.Where(p => transforms.ContainsKey(p.Id)).ToDictionary(p => p.Id)));
             foreach(var part in parts)
-                yield return Place(part,instance);
+                yield return Place(part,instance,transforms);
         }
     }
 
-    private static CadEntity Place(CadEntity part,CadInstance instance)
+    private static CadEntity Place(CadEntity part,CadInstance instance,Dictionary<Guid,System.Numerics.Matrix4x4> transforms)
     {
         if(part.Kind is not ("mesh" or "box") || part.A!=null || part.B!=null || part.Center!=null ||
             part.Min!=null || part.Max!=null || part.Footprint!=null || part.SpaceIds?.Count>0 ||
@@ -118,6 +127,7 @@ public static class CadAssembly
             part.LeftId!=null || part.RightId!=null || part.TargetId!=null || part.CutterId!=null)
             throw new InvalidDataException("Unsupported placement geometry "+part.Name);
         var e=JsonSerializer.Deserialize<CadEntity>(JsonSerializer.SerializeToUtf8Bytes(part,CadJson.Options),CadJson.Options)!;
+        if (transforms.TryGetValue(part.Id, out var transform)) CadMotion.Transform(e, transform);
         e.SolidOffset=null;
         e.SolidKernel=null; // The definition owns the recipe. Only the copy moves.
         e.Id=instance.Members[part.Id];
@@ -175,13 +185,62 @@ public static class CadAssembly
 
     public static void Refresh(CadDocument doc,string path)
     {
-        var members=Resolve(doc,path,new(StringComparer.OrdinalIgnoreCase){Path.GetFullPath(path)}).ToList();
+        var movable = new Dictionary<Guid,Mechanism>();
+        var members=Resolve(doc,path,new(StringComparer.OrdinalIgnoreCase){Path.GetFullPath(path)},movable).ToList();
         var originals=Local(doc);
         var ids=originals.Select(e=>e.Id).ToHashSet();
         if(members.Any(e=>e.Id==Guid.Empty || !ids.Add(e.Id)))throw new InvalidDataException("Duplicate assembly member ID");
-        var snapshot=new Snapshot(members.ToDictionary(e=>e.Id,Signature));
+        var snapshot=new Snapshot(members.ToDictionary(e=>e.Id,Signature), movable);
         doc.Entities=[..originals,..members];
         Expanded.AddOrUpdate(doc,snapshot);
+    }
+
+    public static IEnumerable<CadInstance> Movable(CadDocument doc) =>
+        Expanded.TryGetValue(doc, out var snapshot)
+            ? (doc.Instances ?? []).Where(i => snapshot.Movable.ContainsKey(i.Id)) : [];
+
+    /// <summary>Sample an occurrence timeline. The module maps its own position to each track.</summary>
+    public static Dictionary<Guid,float> Interpolate(IReadOnlyDictionary<Guid,float> from,
+        IReadOnlyDictionary<Guid,float> to, float fraction)
+    {
+        if (!(fraction >= 0 && fraction <= 1)) throw new ArgumentOutOfRangeException(nameof(fraction));
+        return to.ToDictionary(pair => pair.Key, pair => float.Lerp(from[pair.Key], pair.Value, fraction));
+    }
+
+    /// <summary>Repose only the affected meshes from their pinned rest geometry, without accumulating rotations.</summary>
+    public static void SetPositions(CadDocument doc, IReadOnlyDictionary<Guid, float> positions)
+    {
+        if (!Expanded.TryGetValue(doc, out var snapshot) || doc.Instances == null ||
+            positions.Any(p => !snapshot.Movable.ContainsKey(p.Key) || !(p.Value >= 0 && p.Value <= 100)))
+            throw new InvalidDataException("Unknown or fixed assembly occurrence or invalid position");
+        var instances = doc.Instances.ToDictionary(i => i.Id);
+        var current = doc.Entities.ToDictionary(e => e.Id);
+        var replacements = new Dictionary<Guid,CadEntity>();
+        foreach (var (id, value) in positions)
+        {
+            var instance = instances[id];
+            var source = snapshot.Movable[id];
+            var transforms = CadMotion.Compose(source.Tracks, value, source.Parts.Keys.ToHashSet());
+            foreach (var part in source.Parts.Values)
+            {
+                var member = instance.Members[part.Id];
+                if (!current.TryGetValue(member, out var old) || snapshot.Members[member] != Signature(old))
+                    throw new InvalidDataException("Cannot pose a removed or directly edited assembly member");
+                replacements.Add(member, Place(part, instance, transforms));
+            }
+        }
+        var signatures = replacements.ToDictionary(p => p.Key, p => Signature(p.Value));
+        doc.Entities = doc.Entities.Select(e => replacements.GetValueOrDefault(e.Id, e)).ToList();
+        doc.Instances = doc.Instances.Select(i => positions.TryGetValue(i.Id, out float value)
+            ? i with { Position = value } : i).ToList();
+        foreach (var (id, signature) in signatures) snapshot.Members[id] = signature;
+        if (doc.States is not { } states) return;
+        states.Current = null;
+        foreach (var (id, value) in positions)
+        {
+            var key = $"instance/{id}/position";
+            if (states.Values?.ContainsKey(key) == true) states.Values[key] = value;
+        }
     }
 
     private static List<CadEntity> Local(CadDocument doc)

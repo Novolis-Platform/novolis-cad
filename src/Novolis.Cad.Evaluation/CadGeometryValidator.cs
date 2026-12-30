@@ -166,6 +166,10 @@ public static class CadGeometryValidator
             && !HasInteriorPoint(right.Mesh, left.Mesh))
             return false;
 
+        // Thin articulated panels can share an edge while their bounds overlap substantially.
+        if (SceneBridge.Tessellation.CadMeshCsg.TryIntersectionVolume(left.Mesh, right.Mesh, out overlap))
+            return overlap > OverlapVolumeToleranceM3;
+
         overlap = MathF.Max(OverlapBoxVolume(left.Bounds, right.Bounds), OverlapVolumeToleranceM3 * 2f);
         return overlap > OverlapVolumeToleranceM3;
     }

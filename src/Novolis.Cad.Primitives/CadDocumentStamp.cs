@@ -10,6 +10,7 @@ public static class CadDocumentStamp
         hash.Add(document.Entities.Count);
         hash.Add(document.ModifiedAt);
         hash.Add(document.Name);
+        foreach (var instance in document.Instances ?? []) hash.Add(instance.Position);
         foreach (var entity in document.Entities)
             Add(ref hash, entity);
         return hash.ToHashCode();

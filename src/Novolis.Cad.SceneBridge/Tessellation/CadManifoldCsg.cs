@@ -18,19 +18,32 @@ internal static class CadManifoldCsg
     public static bool TryUnion(EditableMesh left, EditableMesh right, out EditableMesh resultMesh) =>
         TryApply(left, right, union: true, out resultMesh);
 
+    static Manifold Import(EditableMesh source)
+    {
+        var mesh = MeshWeld.Apply(source, new WeldOptions(1e-6f));
+        var raw = new MeshGL { NumProp = 3 };
+        foreach (var vertex in mesh.Vertices)
+            raw.VertProperties.AddRange([vertex.X, vertex.Y, vertex.Z]);
+        foreach (var index in mesh.Indices)
+            raw.TriVerts.Add((uint)index);
+        return Manifold.FromMeshGL(raw);
+    }
+
+    internal static bool TryIntersectionVolume(EditableMesh left, EditableMesh right, out float volume)
+    {
+        volume = 0;
+        var a = Import(left);
+        var b = Import(right);
+        if (a.Status() != Error.NoError || b.Status() != Error.NoError || a.Volume() <= 0 || b.Volume() <= 0)
+            return false;
+        var intersection = a.Intersection(b);
+        if (intersection.Status() != Error.NoError) return false;
+        volume = (float)intersection.Volume();
+        return float.IsFinite(volume) && volume >= 0;
+    }
+
     private static bool TryApply(EditableMesh left, EditableMesh right, bool union, out EditableMesh resultMesh)
     {
-        static Manifold Import(EditableMesh source)
-        {
-            var mesh = MeshWeld.Apply(source, new WeldOptions(1e-6f));
-            var raw = new MeshGL { NumProp = 3 };
-            foreach (var vertex in mesh.Vertices)
-                raw.VertProperties.AddRange([vertex.X, vertex.Y, vertex.Z]);
-            foreach (var index in mesh.Indices)
-                raw.TriVerts.Add((uint)index);
-            return Manifold.FromMeshGL(raw);
-        }
-
         var a = Import(left);
         var b = Import(right);
         if (a.Status() != Error.NoError || b.Status() != Error.NoError || a.Volume() <= 0 || b.Volume() <= 0)

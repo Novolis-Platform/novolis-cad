@@ -42,6 +42,8 @@ public sealed class CadDocument
 
     /// <summary>Reusable local definitions or hash-pinned sibling documents.</summary>
     public List<CadDefinition>? Definitions { get; set; }
+    public List<CadMotion>? Motion { get; set; }
+
     public List<CadInstance>? Instances { get; set; }
 
     public List<CadEntity> Entities { get; set; } = [];

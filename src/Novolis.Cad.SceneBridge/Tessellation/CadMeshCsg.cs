@@ -11,6 +11,9 @@ public static class CadMeshCsg
 
     private readonly record struct CutPlane(Vector3 Normal, float Offset);
 
+    public static bool TryIntersectionVolume(EditableMesh left, EditableMesh right, out float volume) =>
+        CadManifoldCsg.TryIntersectionVolume(left, right, out volume);
+
     public static EditableMesh Apply(EditableMesh left, EditableMesh right, MeshBooleanKind kind)
     {
         ArgumentNullException.ThrowIfNull(left);

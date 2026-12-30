@@ -16,4 +16,5 @@ public enum CadStateKind
     Height,
     Yaw,
     Joint,
+    Position,
 }

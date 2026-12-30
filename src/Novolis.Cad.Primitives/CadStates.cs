@@ -159,6 +159,9 @@ public static class CadStates
                 space.Id));
         }
 
+        foreach (var instance in CadAssembly.Movable(document))
+            channels.Add(new CadStateChannel { Id = $"instance/{instance.Id}/position",
+                Kind = CadStateKind.Position, EntityId = instance.Id, Value = instance.Position ?? 0 });
         ApplyAuthoredLimits(document, channels);
         return channels;
     }
@@ -305,6 +308,9 @@ public static class CadStates
     {
         switch (channel.Kind)
         {
+            case CadStateKind.Position:
+                CadAssembly.SetPositions(document, new Dictionary<Guid,float> { [channel.EntityId!.Value] = value });
+                return;
             case CadStateKind.LayerVisible:
                 var layer = document.Layers.First(item => item.Id == channel.LayerId);
                 layer.Visible = value >= 0.5f;
