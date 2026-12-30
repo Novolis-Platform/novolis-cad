@@ -123,7 +123,10 @@ else:
     s.view_settings.view_transform = "AgX"
     s.view_settings.look = "AgX - Medium High Contrast"
     s.world = bpy.data.worlds.new("World")
-    s.world.color = (0.04, 0.05, 0.06)
+    s.world.use_nodes = True
+    background = s.world.node_tree.nodes["Background"]
+    background.inputs[0].default_value = (0.42, 0.48, 0.56, 1.0)
+    background.inputs[1].default_value = 0.85
 
     def link(obj):
         s.collection.objects.link(obj)
