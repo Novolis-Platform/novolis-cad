@@ -287,6 +287,23 @@ public static class CadWorkFrame
         return [0f, floor ?? 0f, 0f];
     }
 
+    /// <summary>Finished overhead of a named space, in the space entity's current frame.</summary>
+    public static bool TryCeilingY(CadEntity space, out float ceiling)
+    {
+        ArgumentNullException.ThrowIfNull(space);
+        ceiling = 0f;
+        float? top = null;
+        foreach (var point in CadVec.EnumerateWorldPoints(space))
+            top = top is { } current ? MathF.Max(current, point.Y) : point.Y;
+
+        if (top is null && FloorY(space) is { } floor && space.Height is { } height && height > 0f)
+            top = floor + height;
+        if (top is not { } value)
+            return false;
+        ceiling = value;
+        return true;
+    }
+
     public static bool TryPose(CadEntity entity, out float[] pose)
     {
         pose = [0f, 0f, 0f];

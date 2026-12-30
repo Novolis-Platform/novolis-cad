@@ -176,4 +176,15 @@ public sealed class CadTourSolidsTests
         await Assert.That(whole.Any(solid => solid.EntityId == finish.Id)).IsTrue();
         await Assert.That(whole.Any(solid => solid.EntityId == hull.Id)).IsFalse();
     }
+
+    [Test]
+    public async Task Remaining_ClipsSolidsAtTheOverheadPlane()
+    {
+        var wall = Body.Box(0.20f, 0.08f, 2.40f, "bulkhead", [0.72f, 0.74f, 0.76f]);
+        var open = CadTourSolids.Remaining(wall.Document).Single();
+        var clipped = CadTourSolids.Remaining(wall.Document, clipY: 1.0f).Single();
+        await Assert.That(open.Vertices.Max(vertex => vertex.Y)).IsGreaterThan(1.1f);
+        await Assert.That(clipped.Vertices.Max(vertex => vertex.Y)).IsLessThanOrEqualTo(1.0f + 1e-3f);
+        await Assert.That(clipped.Vertices.Min(vertex => vertex.Y)).IsLessThan(0.2f);
+    }
 }

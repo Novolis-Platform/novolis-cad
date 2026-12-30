@@ -1,5 +1,6 @@
 using System.Numerics;
 using Novolis.Cad.Primitives;
+using Novolis.Cad.SceneBridge;
 using Novolis.Math.Geometry;
 
 namespace Novolis.Cad.Query;
@@ -15,7 +16,8 @@ public static class CadTourSolids
         CadDocument document,
         Guid? solidId = null,
         CadClassificationFilter? classification = null,
-        IReadOnlyCollection<Guid>? solidIds = null)
+        IReadOnlyCollection<Guid>? solidIds = null,
+        float? clipY = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var includeReferences = CadStlWriter.IncludesNamedMannequin(document, solidId, solidIds);
@@ -25,11 +27,13 @@ public static class CadTourSolids
         var solids = new List<CadTourSolid>();
         foreach (var (id, name, mesh, color) in parts)
         {
-            if (mesh.TriangleCount == 0 || mesh.VertexCount == 0)
+            if (!TryClipOverhead(mesh, clipY, out var clipped))
+                continue;
+            if (clipped.TriangleCount == 0 || clipped.VertexCount == 0)
                 continue;
 
-            var vertices = mesh.Vertices.ToArray();
-            var indices = mesh.Indices.ToArray();
+            var vertices = clipped.Vertices.ToArray();
+            var indices = clipped.Indices.ToArray();
             var lo = vertices.Aggregate(Vector3.Min);
             var hi = vertices.Aggregate(Vector3.Max);
             var solid = new CadTourSolid(
@@ -79,6 +83,18 @@ public static class CadTourSolids
                 return true;
             return CadMeshPreview.SkipDefaultShade(document, entity, overlaysOnly: false);
         });
+    }
+
+    static bool TryClipOverhead(EditableMesh mesh, float? clipY, out EditableMesh clipped)
+    {
+        clipped = mesh;
+        if (clipY is not { } clip)
+            return true;
+        if (CadMeshSectionClip.Crosses(mesh, clip))
+            clipped = CadMeshSectionClip.ClipBelow(mesh, clip);
+        else if (mesh.Vertices.Count > 0 && mesh.Vertices.Min(vertex => vertex.Y) > clip)
+            return false;
+        return clipped.TriangleCount > 0;
     }
 
     private static Vector3 Rgb(float[]? color)
