@@ -50,8 +50,9 @@ public static class CadClassification
 
     /// <summary>
     /// Space isolate contents: tagged members, solids whose center sits in the space volume,
-    /// and ownership descendants. Large hull plates that only graze the volume stay out.
-    /// Untagged bars and hollow rings that only pass through the volume stay out.
+    /// and ownership descendants that still belong to this space. Large hull plates that only
+    /// graze the volume stay out. Untagged bars and hollow rings that only pass through the
+    /// volume stay out. Shared bulkheads and deck plates do not pull neighbouring rooms.
     /// </summary>
     public static HashSet<Guid> ContentsOfSpace(CadDocument document, CadEntity space)
     {
@@ -61,7 +62,7 @@ public static class CadClassification
         var ids = new HashSet<Guid> { space.Id };
         AddTaggedMembers(document, space, ids);
         AddVolumeMembers(document, space, ids);
-        AddOwnedDescendants(document, ids);
+        AddOwnedDescendants(document, space, ids);
         return ids;
     }
 
@@ -74,15 +75,15 @@ public static class CadClassification
         }
     }
 
+    const float VolumeXzMargin = 0.45f;
+    const float VolumeYMargin = 0.08f;
+
     static void AddVolumeMembers(CadDocument document, CadEntity space, HashSet<Guid> ids)
     {
         if (!TryBounds(space, out var min, out var max))
             return;
 
         var spaceDiag = (max - min).Length();
-        const float margin = 0.45f;
-        min -= new Vector3(margin);
-        max += new Vector3(margin);
         foreach (var entity in document.Entities)
         {
             if (!CanJoinVolume(entity, ids, spaceDiag, min, max))
@@ -95,8 +96,8 @@ public static class CadClassification
         CadEntity entity,
         HashSet<Guid> ids,
         float spaceDiag,
-        Vector3 min,
-        Vector3 max)
+        Vector3 spaceMin,
+        Vector3 spaceMax)
     {
         if (ids.Contains(entity.Id))
             return false;
@@ -108,11 +109,18 @@ public static class CadClassification
             return false;
         if (IsPassingMember(entity, emin, emax))
             return false;
+        if (!OverlapsSpace(emin, emax, spaceMin, spaceMax))
+            return false;
         var center = (emin + emax) * 0.5f;
-        return center.X >= min.X && center.X <= max.X
-            && center.Y >= min.Y && center.Y <= max.Y
-            && center.Z >= min.Z && center.Z <= max.Z;
+        return center.X >= spaceMin.X - VolumeXzMargin && center.X <= spaceMax.X + VolumeXzMargin
+            && center.Y >= spaceMin.Y - VolumeYMargin && center.Y <= spaceMax.Y + VolumeYMargin
+            && center.Z >= spaceMin.Z - VolumeXzMargin && center.Z <= spaceMax.Z + VolumeXzMargin;
     }
+
+    static bool OverlapsSpace(Vector3 emin, Vector3 emax, Vector3 spaceMin, Vector3 spaceMax) =>
+        emax.X >= spaceMin.X - VolumeXzMargin && emin.X <= spaceMax.X + VolumeXzMargin
+        && emax.Y >= spaceMin.Y - VolumeYMargin && emin.Y <= spaceMax.Y + VolumeYMargin
+        && emax.Z >= spaceMin.Z - VolumeXzMargin && emin.Z <= spaceMax.Z + VolumeXzMargin;
 
     static bool IsPassingMember(CadEntity entity, Vector3 min, Vector3 max)
     {
@@ -160,8 +168,9 @@ public static class CadClassification
         return new Vector3(point[0], point[1], point[2]);
     }
 
-    static void AddOwnedDescendants(CadDocument document, HashSet<Guid> ids)
+    static void AddOwnedDescendants(CadDocument document, CadEntity space, HashSet<Guid> ids)
     {
+        var hasBounds = TryBounds(space, out var spaceMin, out var spaceMax);
         var grew = true;
         while (grew)
         {
@@ -170,13 +179,35 @@ public static class CadClassification
             {
                 if (ids.Contains(entity.Id))
                     continue;
-                if (CadEntityOwnership.ParentOf(entity) is { } parent && ids.Contains(parent))
-                {
-                    ids.Add(entity.Id);
-                    grew = true;
-                }
+                if (CadEntityOwnership.ParentOf(entity) is not { } parent || !ids.Contains(parent))
+                    continue;
+                if (!CanJoinOwnedDescendant(entity, space, hasBounds, spaceMin, spaceMax))
+                    continue;
+                ids.Add(entity.Id);
+                grew = true;
             }
         }
+    }
+
+    static bool CanJoinOwnedDescendant(
+        CadEntity entity,
+        CadEntity space,
+        bool hasBounds,
+        Vector3 spaceMin,
+        Vector3 spaceMax)
+    {
+        if (string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var membership = SpaceMembership(entity);
+        if (membership.Count > 0)
+            return membership.Contains(space.Id);
+
+        if (!hasBounds)
+            return true;
+        if (!TryBounds(entity, out var emin, out var emax))
+            return false;
+        return OverlapsSpace(emin, emax, spaceMin, spaceMax);
     }
 
     private static bool TryBounds(CadEntity entity, out Vector3 min, out Vector3 max)
