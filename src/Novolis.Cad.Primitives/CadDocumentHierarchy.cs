@@ -656,8 +656,12 @@ public static class CadDocumentHierarchy
         var rootName = root?.Name ?? "";
         if (IsLoadedCargo(role, label) || IsLoadedCargo(role, rootName))
             return LoadedCargoHost(nest, registry);
-        if (IsCargoSystem(role, label) || IsCargoSystem(role, rootName))
-            return CargoSystemsHost(nest, registry);
+        if (IsHoldCatwalk(role, label) || IsHoldCatwalk(role, rootName))
+            return HoldCatwalkHost(nest, registry);
+        if (IsPalletJack(label) || IsPalletJack(rootName))
+            return CargoLogisticsHost(nest, registry);
+        if (IsCargoHandling(role, label) || IsCargoHandling(role, rootName))
+            return CargoHandlingHost(nest, registry);
         if (root is not null && HostFor(root, nest, registry) is { } matched)
             return matched;
         return nest;
@@ -760,8 +764,12 @@ public static class CadDocumentHierarchy
             return FindAssembly(nest, registry, "PartitionGroup", "Partitions");
         if (IsLoadedCargo(role, name))
             return LoadedCargoHost(nest, registry);
-        if (IsCargoSystem(role, name) || HasFlag(entity, "cargoCatwalk") || HasFlag(entity, "cargoRigging"))
-            return CargoSystemsHost(nest, registry);
+        if (IsHoldCatwalk(role, name) || HasFlag(entity, "cargoCatwalk"))
+            return HoldCatwalkHost(nest, registry);
+        if (IsPalletJack(name))
+            return CargoLogisticsHost(nest, registry);
+        if (IsCargoHandling(role, name) || HasFlag(entity, "cargoRigging"))
+            return CargoHandlingHost(nest, registry);
         if (ContainsAny(role, "outfit", "plinth", "furniture", "luminaire", "civilian", "arrangement", "fitout", "liner"))
             return FindAssembly(nest, registry, "OutfitGroup", "Furniture and fixtures", "Habitability and interior");
         if (ContainsAny(role, "engineering", "technical", "machinery", "system", "visual-finish", "visual-refit")
@@ -807,19 +815,50 @@ public static class CadDocumentHierarchy
         ?? FindAssembly(nest, registry, "Cargo and logistics")
         ?? nest;
 
-    private static CadHierarchyNode CargoSystemsHost(CadHierarchyNode nest, CadSemanticRegistry registry) =>
-        FindAssembly(nest, registry, "CargoSystems", "Cargo systems and hatch gear")
-        ?? FindAssembly(nest, registry, "Cargo and logistics")
+    private static CadHierarchyNode CargoLogisticsHost(CadHierarchyNode nest, CadSemanticRegistry registry) =>
+        FindAssembly(nest, registry, "Cargo and logistics")
         ?? nest;
+
+    private static CadHierarchyNode HoldCatwalkHost(CadHierarchyNode nest, CadSemanticRegistry registry) =>
+        EnsureChild(CargoLogisticsHost(nest, registry), "hold-catwalks", "Hold catwalks");
+
+    private static CadHierarchyNode CargoHandlingHost(CadHierarchyNode nest, CadSemanticRegistry registry) =>
+        EnsureChild(CargoLogisticsHost(nest, registry), "cargo-handling", "Cargo handling");
+
+    private static CadHierarchyNode EnsureChild(CadHierarchyNode parent, string id, string name)
+    {
+        foreach (var child in parent.Children)
+        {
+            if (string.Equals(child.Id, id, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(child.Name, name, StringComparison.OrdinalIgnoreCase))
+                return child;
+        }
+
+        var node = new CadHierarchyNode
+        {
+            Id = id,
+            Name = name,
+            Kind = "assembly",
+        };
+        parent.Children.Add(node);
+        return node;
+    }
 
     private static bool IsLoadedCargo(string role, string name) =>
         ContainsAny(role, "stowed", "freight", "loaded-cargo", "loaded cargo")
         || name.StartsWith("C40", StringComparison.OrdinalIgnoreCase)
         || ContainsAny(name, "freight container", "freight-container");
 
-    private static bool IsCargoSystem(string role, string name) =>
-        ContainsAny(role, "cargo-catwalk", "cargo-rigging", "hold-rigging", "cargo-system", "cargo handling")
-        || ContainsAny(name, "cargo-catwalk", "cargo-winch", "hold-rigging", "pallet-jack", "pallet jack");
+    private static bool IsHoldCatwalk(string role, string name) =>
+        ContainsAny(role, "cargo-catwalk")
+        || ContainsAny(name, "cargo-catwalk");
+
+    private static bool IsPalletJack(string name) =>
+        ContainsAny(name, "pallet-jack", "pallet jack");
+
+    private static bool IsCargoHandling(string role, string name) =>
+        ContainsAny(role, "goods-only", "cargo-rigging", "hold-rigging", "cargo handling")
+        || ContainsAny(name, "pallet-lift", "hold-rigging", "cargo-winch");
 
     private static bool HasFlag(CadEntity entity, string key) =>
         entity.Properties is not null

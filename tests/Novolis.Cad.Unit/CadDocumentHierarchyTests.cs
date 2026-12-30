@@ -283,19 +283,22 @@ public sealed class CadDocumentHierarchyTests
     [Test]
     public async Task Build_KeepsLoadedCargoSeparateFromHoldGear()
     {
-        var document = HoldCargoDocument(out var catwalkId, out var winchId, out var accessId);
+        var document = HoldCargoDocument(out var catwalkId, out var winchId, out var accessId, out var liftId);
         var tree = CadDocumentHierarchy.Build(document);
         var loaded = FindNamed(tree, "C40 hold cargo");
-        var systems = FindNamed(tree, "Cargo systems and hatch gear");
+        var cargo = FindNamed(tree, "Cargo and logistics");
+        var catwalks = FindNamed(tree, "Hold catwalks");
+        var handling = FindNamed(tree, "Cargo handling");
         var refs = FindNamed(tree, "Reference geometry");
         await Assert.That(FindNamed(loaded!, "C40-c0-t0")).IsNotNull();
         await Assert.That(FindNamed(loaded!, "pallet-jack-chassis")).IsNull();
-        await Assert.That(FindNamed(loaded!, "cargo-catwalk-d0-landing")).IsNull();
-        await Assert.That(FindNamed(loaded!, "hold-rigging-port-cargo-winch")).IsNull();
-        await Assert.That(FindNamed(loaded!, "ext-access-host-CARGO-AFT")).IsNull();
-        await Assert.That(FindNamed(systems!, "pallet-jack-chassis")).IsNotNull();
-        await Assert.That(FindNode(systems!, catwalkId)).IsNotNull();
-        await Assert.That(FindNode(systems!, winchId)).IsNotNull();
+        await Assert.That(FindNamed(catwalks!, "pallet-jack-chassis")).IsNull();
+        await Assert.That(FindNamed(handling!, "pallet-jack-chassis")).IsNull();
+        await Assert.That(cargo!.Children.Any(child => child.Name == "pallet-jack-chassis")).IsTrue();
+        await Assert.That(FindNode(catwalks!, catwalkId)).IsNotNull();
+        await Assert.That(FindNode(handling!, winchId)).IsNotNull();
+        await Assert.That(FindNode(handling!, liftId)).IsNotNull();
+        await Assert.That(FindNode(catwalks!, winchId)).IsNull();
         await Assert.That(FindNode(refs!, accessId)).IsNotNull();
     }
 
@@ -359,11 +362,16 @@ public sealed class CadDocumentHierarchyTests
         await Assert.That(FindNamed(tree, "ENG2 Decal")).IsNotNull();
     }
 
-    private static CadDocument HoldCargoDocument(out Guid catwalkId, out Guid winchId, out Guid accessId)
+    private static CadDocument HoldCargoDocument(
+        out Guid catwalkId,
+        out Guid winchId,
+        out Guid accessId,
+        out Guid liftId)
     {
         catwalkId = Guid.NewGuid();
         winchId = Guid.NewGuid();
         accessId = Guid.NewGuid();
+        liftId = Guid.NewGuid();
         var c40Root = Guid.NewGuid();
         var jackRoot = Guid.NewGuid();
         var c40Definition = Guid.NewGuid();
@@ -383,6 +391,7 @@ public sealed class CadDocumentHierarchyTests
         document.Entities.Add(HoldBox(jackRoot, "pallet-jack-chassis"));
         document.Entities.Add(HoldPart(catwalkId, "solid", "cargo-catwalk-d0-landing", "cargo-catwalk", "cargoCatwalk"));
         document.Entities.Add(HoldPart(winchId, "box", "hold-rigging-port-cargo-winch", "arrangement-fitout", "cargoRigging"));
+        document.Entities.Add(HoldPart(liftId, "box", "pallet-lift-platform", "goods-only", "interiorOnly"));
         document.Entities.Add(new CadEntity { Id = accessId, Kind = "reference", Name = "ext-access-host-CARGO-AFT" });
         document.Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
         {
