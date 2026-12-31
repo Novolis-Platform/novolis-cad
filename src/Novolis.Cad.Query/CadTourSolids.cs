@@ -80,7 +80,7 @@ public static class CadTourSolids
             var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
             if (entity is null)
                 return false;
-            if (hullLook && (CadMeshPreview.IsShellPanel(entity) || CadMeshPreview.IsInnerMould(entity)))
+            if (hullLook && CadMeshPreview.IsShellPanel(entity))
                 return true;
             if (!hullLook && lookOverlays && (CadMeshPreview.IsExteriorHullMesh(entity) || CadMeshPreview.IsInnerMould(entity)))
                 return true;

@@ -171,11 +171,29 @@ public sealed class CadTourSolidsTests
                 ["cadPartKind"] = System.Text.Json.JsonSerializer.SerializeToElement("ShellPanel"),
             },
         };
+        var mould = new CadEntity
+        {
+            Kind = "mesh",
+            Name = "int-iml-hull",
+            MeshVertices =
+            [
+                CadVec.Xyz(-0.4f, 0.05f, -0.4f),
+                CadVec.Xyz(0.4f, 0.05f, -0.4f),
+                CadVec.Xyz(0f, 0.7f, 0.4f),
+            ],
+            MeshIndices = [0, 1, 2],
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["role"] = System.Text.Json.JsonSerializer.SerializeToElement("inner mold line — interiors nest inside this"),
+            },
+        };
         document.Entities.Add(hull);
         document.Entities.Add(panel);
+        document.Entities.Add(mould);
 
         var whole = CadTourSolids.Remaining(document);
         await Assert.That(whole.Any(solid => solid.EntityId == hull.Id)).IsTrue();
+        await Assert.That(whole.Any(solid => solid.EntityId == mould.Id)).IsTrue();
         await Assert.That(whole.Any(solid => solid.EntityId == panel.Id)).IsFalse();
 
         var isolated = CadTourSolids.Remaining(document, panel.Id);

@@ -8,7 +8,8 @@ namespace Novolis.Cad.Primitives;
 /// Draft 3D mesh preview. Shell plates, the inner mould, and visual finish stay
 /// in the tree and draw when isolated, including hull-hidden and slice views.
 /// When the exterior hull carries coating or face decals, that hull is the
-/// dressed skin and the shell plates stay structure.
+/// dressed outer skin, the inner mould stays the interior skin, and the shell
+/// plates stay structure.
 /// </summary>
 public static class CadMeshPreview
 {
@@ -61,7 +62,7 @@ public static class CadMeshPreview
             return false;
         if (hullCarriesLook)
         {
-            if (IsInnerMould(entity) || IsShellPanel(entity))
+            if (IsShellPanel(entity))
                 return true;
             return IsVisualFinish(entity) && !HasAuthoredLook(entity);
         }
