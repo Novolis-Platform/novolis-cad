@@ -10,7 +10,8 @@ public static class CadTourSolids
 {
     /// <summary>
     /// Evaluates remaining solids, including boolean, hole, fillet, and moved meshes.
-    /// Operand cutters stay out of the scene. A whole-document collect skips mannequins.
+    /// Operand cutters stay out of the scene. A whole-document collect skips mannequins
+    /// and preview volumes such as spaces. Isolate still draws a requested volume.
     /// </summary>
     public static List<CadTourSolid> Remaining(
         CadDocument document,

@@ -242,6 +242,29 @@ public sealed class CadTourSolidsTests
     }
 
     [Test]
+    public async Task Remaining_DropsSpaceVolumesUnlessIsolated()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate", [0.72f, 0.74f, 0.76f]);
+        var space = new CadEntity
+        {
+            Kind = "space",
+            Name = "FUEL",
+            Level = 0,
+            Height = 2.4f,
+            Points = [CadVec.Xz(0, 0), CadVec.Xz(4, 0), CadVec.Xz(4, 3), CadVec.Xz(0, 3)],
+        };
+        plate.Document.Entities.Add(space);
+
+        var whole = CadTourSolids.Remaining(plate.Document);
+        await Assert.That(whole.Any(solid => solid.EntityId == space.Id)).IsFalse();
+        await Assert.That(whole.Count).IsEqualTo(1);
+
+        var isolated = CadTourSolids.Remaining(plate.Document, space.Id);
+        await Assert.That(isolated.Count).IsEqualTo(1);
+        await Assert.That(isolated[0].EntityId).IsEqualTo(space.Id);
+    }
+
+    [Test]
     public async Task Remaining_ClipsSolidsAtTheOverheadPlane()
     {
         var wall = Body.Box(0.20f, 0.08f, 2.40f, "bulkhead", [0.72f, 0.74f, 0.76f]);

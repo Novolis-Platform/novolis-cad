@@ -77,6 +77,8 @@ public static class CadStlWriter
                 continue;
             if (!includeReferences && CadMannequin.Is(entity))
                 continue;
+            if (CadMeshPreview.IsPreviewVolume(entity.Kind))
+                continue;
             if (classification is { IsEmpty: false }
                 && !CadClassificationQuery.Matches(document, entity, classification))
                 continue;
