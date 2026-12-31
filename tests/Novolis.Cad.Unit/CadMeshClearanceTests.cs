@@ -64,6 +64,43 @@ public sealed class CadMeshClearanceTests
         await Assert.That(plate.MaxStressMPa).IsLessThan(400f);
     }
 
+    [Test]
+    public async Task PlanArea_ClosedBoxUsesSilhouette()
+    {
+        var session = CadSession.Create("plan");
+        session.Add(Body.Box(0.100f, 0.020f, 0.080f, "plate"), "plate");
+        var area = CadQuery.PlanArea(session.Document, "plate");
+        await Assert.That(area).IsEqualTo(0.008f).Within(0.0004f);
+        await Assert.That(session.PlanArea("plate")).IsEqualTo(area).Within(1e-6f);
+    }
+
+    [Test]
+    public async Task ExposedPlan_AssignsOverlapToTheFacingMesh()
+    {
+        var lower = BoxMesh(0.000f, 0.010f);
+        var upper = BoxMesh(0.020f, 0.030f);
+        var cabin = CadPlanExposure.Measure([lower, upper], Vector3.UnitZ);
+        var fault = CadPlanExposure.Measure([lower, upper], -Vector3.UnitZ);
+
+        await Assert.That(cabin.UnionAreaM2).IsEqualTo(0.004f).Within(0.0003f);
+        await Assert.That(cabin.FullAreaSumM2).IsGreaterThan(cabin.UnionAreaM2);
+        await Assert.That(cabin.Parts[1].ExposedAreaM2).IsEqualTo(cabin.UnionAreaM2).Within(0.0003f);
+        await Assert.That(cabin.Parts[0].ExposedAreaM2).IsLessThan(0.0002f);
+        await Assert.That(fault.Parts[0].ExposedAreaM2).IsEqualTo(fault.UnionAreaM2).Within(0.0003f);
+        await Assert.That(cabin.ExposedAreaSumM2).IsEqualTo(cabin.UnionAreaM2).Within(1e-6f);
+    }
+
+    [Test]
+    public async Task Cantilever_MatchesBeamFormula()
+    {
+        var beam = CadQuery.Cantilever(1.0f, 0.10f, 0.010f, 100_000f);
+        var inertia = 0.10f * 0.010f * 0.010f * 0.010f / 12f;
+        var expectedDeflection = 10_000f * 1f / (8f * CadPlateStudy.SteelModulusPa * inertia);
+        var expectedStress = (10_000f * 0.5f) * 0.005f / inertia / 1_000_000f;
+        await Assert.That(beam.MaxDeflectionM).IsEqualTo(expectedDeflection).Within(1e-6f);
+        await Assert.That(beam.MaxStressMPa).IsEqualTo(expectedStress).Within(0.05f);
+    }
+
     private static EditableMesh Quad(float z)
     {
         var mesh = new EditableMesh();

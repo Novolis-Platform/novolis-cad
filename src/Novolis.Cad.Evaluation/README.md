@@ -24,5 +24,9 @@ dotnet add package Novolis.Cad.Evaluation
 | `CadMassProperties.Measure` | Volume, area, mass, weight, centroid, and buoyancy |
 | `CadMassProperties.Bom` / `WriteBom` | Bill of materials as JSON or CSV |
 | `CadGeometryValidator.Validate` | Post-model collider health and pairwise intersection checks |
+| `CadMeshClearance.Gap` / `ContactPath` | Mesh-to-mesh clearance and sampled seal-path area |
+| `CadPlateStudy.Solve` / `Cantilever` | Simply supported plate and cantilever beam screening |
+| `CadPlanMeasure.PlanArea` | Projected silhouette area of a triangle mesh |
+| `CadPlanExposure.Measure` | Stacked plan union and facing-side exposed areas |
 
 Tessellation kernels live in `Novolis.Cad.SceneBridge.Tessellation`.

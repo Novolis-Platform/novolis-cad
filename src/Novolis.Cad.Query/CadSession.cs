@@ -486,6 +486,14 @@ public sealed class CadSession
         float squeezeM = 0f) =>
         CadQuery.ContactPath(Document, leafName, seatName, stations, squeezeM);
 
+    public float PlanArea(string name, System.Numerics.Vector3? axis = null) =>
+        CadQuery.PlanArea(Document, name, axis);
+
+    public Novolis.Cad.Evaluation.CadExposedPlan ExposedPlan(
+        IReadOnlyList<string> names,
+        System.Numerics.Vector3 facing) =>
+        CadQuery.ExposedPlan(Document, names, facing);
+
     private static IEnumerable<string> FaceNames(Body body)
     {
         foreach (var face in body.FaceTable)

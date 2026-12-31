@@ -57,4 +57,21 @@ public static class CadPlateStudy
         var stress = 6f * MathF.Max(MathF.Abs(mx), MathF.Abs(my)) / (thickness * thickness) / 1_000_000f;
         return new CadPlateSample(MathF.Abs(w), stress);
     }
+
+    /// <summary>
+    /// Cantilever beam under uniform pressure. Length is the free span from the support.
+    /// Screening only: not a contact finite-element analysis.
+    /// </summary>
+    public static CadCantileverResult Cantilever(float length, float width, float thickness, float pressurePa)
+    {
+        if (length <= 0f || width <= 0f || thickness <= 0f)
+            throw new ArgumentOutOfRangeException(nameof(length), "Cantilever length, width, and thickness must be positive.");
+
+        var inertia = width * thickness * thickness * thickness / 12f;
+        var loadPerM = pressurePa * width;
+        var deflection = loadPerM * length * length * length * length / (8f * SteelModulusPa * inertia);
+        var moment = loadPerM * length * length * 0.5f;
+        var stressMPa = moment * (thickness * 0.5f) / inertia / 1_000_000f;
+        return new CadCantileverResult(length, width, thickness, pressurePa, deflection, stressMPa);
+    }
 }

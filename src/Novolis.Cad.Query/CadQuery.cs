@@ -204,6 +204,47 @@ public static class CadQuery
         int terms = 19) =>
         Novolis.Cad.Evaluation.CadPlateStudy.Solve(spanA, spanB, thickness, pressurePa, terms);
 
+    /// <summary>Cantilever beam screening from a measured free span.</summary>
+    public static Novolis.Cad.Evaluation.CadCantileverResult Cantilever(
+        float length,
+        float width,
+        float thickness,
+        float pressurePa) =>
+        Novolis.Cad.Evaluation.CadPlateStudy.Cantilever(length, width, thickness, pressurePa);
+
+    /// <summary>Projected silhouette area of a live named solid.</summary>
+    public static float PlanArea(
+        CadDocument document,
+        string name,
+        System.Numerics.Vector3? axis = null,
+        int grid = Novolis.Cad.Evaluation.CadPlanMeasure.DefaultGrid) =>
+        PlanArea(Live(document, name), axis, grid);
+
+    /// <summary>Projected silhouette area of a live solid.</summary>
+    public static float PlanArea(
+        CadTourSolid solid,
+        System.Numerics.Vector3? axis = null,
+        int grid = Novolis.Cad.Evaluation.CadPlanMeasure.DefaultGrid) =>
+        Novolis.Cad.Evaluation.CadPlanMeasure.PlanArea(CadQueryMesh.From(solid), axis, grid);
+
+    /// <summary>Stacked plan union and facing-side exposed areas of live named solids.</summary>
+    public static Novolis.Cad.Evaluation.CadExposedPlan ExposedPlan(
+        CadDocument document,
+        IReadOnlyList<string> names,
+        System.Numerics.Vector3 facing,
+        int grid = Novolis.Cad.Evaluation.CadPlanMeasure.DefaultGrid) =>
+        ExposedPlan(names.Select(name => Live(document, name)).ToArray(), facing, grid);
+
+    /// <summary>Stacked plan union and facing-side exposed areas of live solids.</summary>
+    public static Novolis.Cad.Evaluation.CadExposedPlan ExposedPlan(
+        IReadOnlyList<CadTourSolid> solids,
+        System.Numerics.Vector3 facing,
+        int grid = Novolis.Cad.Evaluation.CadPlanMeasure.DefaultGrid) =>
+        Novolis.Cad.Evaluation.CadPlanExposure.Measure(
+            solids.Select(CadQueryMesh.From).ToArray(),
+            facing,
+            grid);
+
     /// <summary>Entity ids in a live solid graph, including sketches and consumed operands.</summary>
     public static IReadOnlyList<Guid> GraphIds(CadDocument document, Guid rootId)
     {

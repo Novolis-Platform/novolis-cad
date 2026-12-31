@@ -73,6 +73,9 @@ var path = CadQuery.ContactPath(
     Novolis.Cad.Evaluation.CadMeshClearance.LineStations(new(0, 0, 0), new(1, 0, 0), 24),
     squeezeM: 0.0015f);
 var plate = CadQuery.Plate(1.08f, 1.98f, 0.052f, 101_300f);
+var cantilever = CadQuery.Cantilever(1.46f, 0.26f, 0.0125f, 100_000f);
+var plan = CadQuery.PlanArea(doc, "leaf");
+var exposed = CadQuery.ExposedPlan(doc, ["leaf-a", "leaf-b"], new(0, 0, 1));
 CadQuery.Bom(doc);
 var check = CadQuery.Validate(doc);
 var spec = CadSpec.Emit(doc, "plate.cadjson");

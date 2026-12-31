@@ -26,4 +26,13 @@ internal static class CadQueryMesh
         IReadOnlyList<System.Numerics.Vector3> stations,
         float squeezeM = 0f) =>
         CadMeshClearance.ContactPath(From(leaf), From(seat), stations, squeezeM);
+
+    public static float PlanArea(CadTourSolid solid, System.Numerics.Vector3? axis = null, int grid = CadPlanMeasure.DefaultGrid) =>
+        CadPlanMeasure.PlanArea(From(solid), axis, grid);
+
+    public static CadExposedPlan ExposedPlan(
+        IReadOnlyList<CadTourSolid> solids,
+        System.Numerics.Vector3 facing,
+        int grid = CadPlanMeasure.DefaultGrid) =>
+        CadPlanExposure.Measure(solids.Select(From).ToArray(), facing, grid);
 }
