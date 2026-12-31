@@ -25,6 +25,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
 
     readonly GL gl;
     readonly int scale;
+    readonly bool interactive;
+    readonly int shadowSize;
     readonly uint resolve, readback;
     readonly nint library;
     readonly nint hdc;
@@ -38,6 +40,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     int regions;
     bool disposed;
     bool ownsGate;
+    bool lightingReady;
     static readonly object RaylibGate = new();
     // 2 cm near keeps cabin close-ups. 4 km far covers exterior heroes; alongside aims at 98 m.
     // Shadow maps keep that near plane. The camera pass raises near from the closest solid so
@@ -48,8 +51,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     static readonly float DepthBias=(ClipA+1f)*0.5f;
     static readonly float DepthScale=ClipC*0.5f;
 
-    /// <summary>Upload geometry and texture bindings once. Dimensions are output pixels.</summary>
-    public CadGpuRenderer(CadCyclesResources scene, IEnumerable<CadAreaLight> sources, string folder, int width, int height, IReadOnlyList<AmbientVolume>? volumes=null, int scale=1)
+    /// <summary>Upload geometry and texture bindings once. Dimensions are output pixels. Interactive keeps the 48 strongest lamps and smaller shadow maps.</summary>
+    public CadGpuRenderer(CadCyclesResources scene, IEnumerable<CadAreaLight> sources, string folder, int width, int height, IReadOnlyList<AmbientVolume>? volumes=null, int scale=1, bool interactive=false)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Requires WGL");
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
@@ -57,9 +60,11 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(scale is not (1 or 2))throw new ArgumentOutOfRangeException(nameof(scale));
         if(volumes?.Count>16)throw new ArgumentOutOfRangeException(nameof(volumes));
         this.scale=scale;
+        this.interactive=interactive;
+        shadowSize=interactive?192:384;
         this.width=width;
         this.height=height;
-        lights=sources.Where(l=>l.Watts>0).ToArray();
+        lights=SelectLights(sources);
         solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
         Monitor.Enter(RaylibGate);
         ownsGate=true;
@@ -125,7 +130,12 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             buffer=gl.GenBuffer();
             gl.BindBuffer(BufferTargetARB.ArrayBuffer,buffer);
             Upload(scene,folder);
-            Bake();
+            if(interactive)AllocateLightingPlaceholders();
+            else
+            {
+                Bake();
+                lightingReady=true;
+            }
             Check();
         }
         catch
@@ -154,13 +164,21 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         return program;
     }
 
-    uint Texture(string file,bool mipmaps=true)
+    readonly record struct ReadyTexture(int Width,int Height,byte[] Pixels);
+
+    static ReadyTexture DecodeTexture(string file)
     {
         using var image=SKBitmap.Decode(file)??throw new InvalidDataException(file);
         using var pixels=image.Copy(SKColorType.Rgba8888);
+        return new(pixels.Width,pixels.Height,pixels.Bytes);
+    }
+
+    uint UploadTexture(ReadyTexture image,bool mipmaps,bool clamp)
+    {
         var tex=gl.GenTexture();
         gl.BindTexture(TextureTarget.Texture2D,tex);
-        gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.Rgba8,(uint)image.Width,(uint)image.Height,0,PixelFormat.Rgba,PixelType.UnsignedByte,(void*)pixels.GetPixels());
+        fixed(byte* data=image.Pixels)
+            gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.Rgba8,(uint)image.Width,(uint)image.Height,0,PixelFormat.Rgba,PixelType.UnsignedByte,data);
         if(mipmaps)
         {
             gl.GenerateMipmap(TextureTarget.Texture2D);
@@ -170,10 +188,21 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         {
             gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
             gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
+        }
+        if(clamp)
+        {
             gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureWrapS,(int)GLEnum.ClampToEdge);
             gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureWrapT,(int)GLEnum.ClampToEdge);
         }
         return tex;
+    }
+
+    CadAreaLight[] SelectLights(IEnumerable<CadAreaLight> sources)
+    {
+        var chosen=sources.Where(l=>l.Watts>0).ToArray();
+        if(interactive&&chosen.Length>48)
+            chosen=chosen.OrderByDescending(l=>l.Watts).Take(48).ToArray();
+        return chosen;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -182,12 +211,29 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     void Upload(CadCyclesResources scene,string folder)
     {
         var verts=new List<Vertex>();
-        var parts=scene.Solids.Select(s=>(s,f:scene.Finish(s)));
-        foreach(var group in parts.GroupBy(x=>x.f.Texture))
+        var groups=scene.Solids.Select(s=>(s,f:scene.Finish(s))).GroupBy(x=>x.f.Texture).ToArray();
+        var decoded=new Task<ReadyTexture?>[groups.Length];
+        int next=0;
+        void DecodeAhead(int until)
         {
+            while(next<groups.Length&&next<until)
+            {
+                int i=next++;
+                var key=groups[i].Key;
+                decoded[i]=key==null
+                    ?Task.FromResult<ReadyTexture?>(null)
+                    :Task.Run(()=>(ReadyTexture?)DecodeTexture(Path.IsPathRooted(key)?key:Path.Combine(folder,key)));
+            }
+        }
+        DecodeAhead(3);
+        for(int g=0;g<groups.Length;g++)
+        {
+            DecodeAhead(g+4);
+            var group=groups[g];
             int first=verts.Count;
             bool decal=group.Any(x=>x.f.Decal);
-            uint texture=group.Key==null?0:Texture(Path.IsPathRooted(group.Key)?group.Key:Path.Combine(folder,group.Key),!decal);
+            var image=decoded[g].GetAwaiter().GetResult();
+            uint texture=image is {} ready?UploadTexture(ready,!decal&&!interactive,decal):0;
             foreach(var (s,f) in group)
             {
                 var smooth=s.Tags.Contains("smooth-shading",StringComparer.OrdinalIgnoreCase)
@@ -226,18 +272,53 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     }
 
     // One depth layer per fixed lamp. Rebuild when the scene pose changes.
-    const int Size=384;
     uint shadows,irradiance;
     static V Side(V axis)=>V.Normalize(V.Cross(MathF.Abs(axis.Y)>.96f?V.UnitZ:V.UnitY,axis));
+    /// <summary>True after shadow maps and bounce lighting have been baked.</summary>
+    public bool LightingReady=>lightingReady;
+
+    /// <summary>Bake interactive shadows after the first visible frame.</summary>
+    public void CompleteLighting()
+    {
+        ObjectDisposedException.ThrowIf(disposed,this);
+        if(lightingReady)return;
+        Bake();
+        lightingReady=true;
+        Check();
+    }
+
+    void AllocateLightingPlaceholders()
+    {
+        BindContext();
+        shadows=gl.GenTexture();
+        gl.BindTexture(TextureTarget.Texture2DArray,shadows);
+        gl.TexImage3D(TextureTarget.Texture2DArray,0,InternalFormat.DepthComponent24,(uint)shadowSize,(uint)shadowSize,(uint)System.Math.Max(1,lights.Length),0,PixelFormat.DepthComponent,PixelType.Float,null);
+        gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
+        gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
+        gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureCompareMode,(int)GLEnum.CompareRefToTexture);
+        irradiance=gl.GenTexture();
+        gl.BindTexture(TextureTarget.Texture3D,irradiance);
+        gl.TexImage3D(TextureTarget.Texture3D,0,InternalFormat.Rgb16f,1,1,1,0,PixelFormat.Rgb,PixelType.Float,null);
+        gl.TexParameter(TextureTarget.Texture3D,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
+        gl.TexParameter(TextureTarget.Texture3D,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
+        gl.UseProgram(composite);
+        gl.Uniform3(gl.GetUniformLocation(composite,"gridOrigin"),V.Zero);
+        gl.Uniform3(gl.GetUniformLocation(composite,"gridExtent"),V.One);
+        gl.Uniform1(gl.GetUniformLocation(composite,"irradiance"),4);
+        lightingReady=false;
+    }
+
     void Bake()
     {
         BindContext();
+        if(shadows!=0){gl.DeleteTexture(shadows);shadows=0;}
+        if(irradiance!=0){gl.DeleteTexture(irradiance);irradiance=0;}
         gl.GetInteger(GetPName.MaxArrayTextureLayers,out int limit);
         if(limit<=0)throw new InvalidOperationException("Raylib GL context is not current");
         if(lights.Length>limit)throw new InvalidOperationException("Shadow array capacity exceeded");
         shadows=gl.GenTexture();
         gl.BindTexture(TextureTarget.Texture2DArray,shadows);
-        gl.TexImage3D(TextureTarget.Texture2DArray,0,InternalFormat.DepthComponent24,Size,Size,(uint)System.Math.Max(1,lights.Length),0,PixelFormat.DepthComponent,PixelType.Float,null);
+        gl.TexImage3D(TextureTarget.Texture2DArray,0,InternalFormat.DepthComponent24,(uint)shadowSize,(uint)shadowSize,(uint)System.Math.Max(1,lights.Length),0,PixelFormat.DepthComponent,PixelType.Float,null);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureCompareMode,(int)GLEnum.CompareRefToTexture);
@@ -245,14 +326,14 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.BindFramebuffer(FramebufferTarget.Framebuffer,pass);
         gl.DrawBuffer(DrawBufferMode.None);
         gl.ReadBuffer(ReadBufferMode.None);
-        gl.Viewport(0,0,Size,Size);
+        gl.Viewport(0,0,(uint)shadowSize,(uint)shadowSize);
         gl.Enable(EnableCap.DepthTest);
         var shader=Program(Shaders.Vertex,"#version 330 core\nvoid main(){}");
         gl.UseProgram(shader);
         gl.Uniform2(gl.GetUniformLocation(shader,"lens"),.23f,.23f);
         gl.Uniform2(gl.GetUniformLocation(shader,"clip"),ClipA,-ClipC);
         var grid=new RadianceGrid(lights.Select(x=>x.Eye));
-        float[] distances=new float[Size*Size];
+        float[] distances=new float[shadowSize*shadowSize];
         for(int i=0;i<lights.Length;i++)
         {
             var l=lights[i];
@@ -264,8 +345,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.Uniform3(gl.GetUniformLocation(shader,"rightDir"),Side(axis));
             gl.DrawArrays(PrimitiveType.Triangles,0,(uint)batches.Sum(b=>(int)b.count));
             fixed(float* values=distances)
-                gl.ReadPixels(0,0,Size,Size,PixelFormat.DepthComponent,PixelType.Float,values);
-            grid.Scatter(l.Eye,axis,Side(axis),l.Tint*(float)l.Watts,distances,Size,DepthBias,DepthScale);
+                gl.ReadPixels(0,0,(uint)shadowSize,(uint)shadowSize,PixelFormat.DepthComponent,PixelType.Float,values);
+            grid.Scatter(l.Eye,axis,Side(axis),l.Tint*(float)l.Watts,distances,shadowSize,DepthBias,DepthScale);
         }
         irradiance=grid.Upload(gl,composite);
         gl.DeleteFramebuffer(pass);
@@ -287,13 +368,21 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(volumes?.Count>16)throw new ArgumentOutOfRangeException(nameof(volumes));
         BindContext();
         ReleaseScene();
-        lights=sources.Where(l=>l.Watts>0).ToArray();
+        lights=SelectLights(sources);
         solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
         ApplyVolumes(volumes);
         gl.BindVertexArray(array);
         gl.BindBuffer(BufferTargetARB.ArrayBuffer,buffer);
         Upload(scene,folder);
-        Bake();
+        if(interactive)
+        {
+            AllocateLightingPlaceholders();
+        }
+        else
+        {
+            Bake();
+            lightingReady=true;
+        }
         Check();
     }
 
