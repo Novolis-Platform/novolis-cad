@@ -122,4 +122,17 @@ public sealed class CadLookAtlasTests
         await Assert.That(hit!.Value.Name).IsEqualTo("top");
         await Assert.That(Vector3.Dot(Vector3.Normalize(hit.Value.Normal), sloped)).IsLessThan(0.85f);
     }
+
+    [Test]
+    public async Task Match_AssignsAFortyFiveDegreeChamferToTheSideFace()
+    {
+        var session = CadSession.Create("chamfer-match");
+        session.Add(Body.Box(0.100f, 0.060f, 0.012f, "plate"), "plate");
+        var entity = session.Document.Entities.Single(item => item.Name == "plate");
+        var faces = CadLookFaces.List(session.Document, entity);
+        var chamfer = Vector3.Normalize(new Vector3(1f, 1f, 0f));
+        var hit = CadLookFaces.Match(faces, chamfer);
+        await Assert.That(hit).IsNotNull();
+        await Assert.That(hit!.Value.Name).IsEqualTo("right");
+    }
 }

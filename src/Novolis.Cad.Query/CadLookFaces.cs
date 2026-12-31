@@ -96,10 +96,21 @@ public static class CadLookFaces
     {
         CadFaceInfo? best = null;
         var bestDot = float.NegativeInfinity;
+        var query = Vector3.Normalize(normal);
         foreach (var face in faces)
         {
-            var dot = Vector3.Dot(Vector3.Normalize(face.Normal), Vector3.Normalize(normal));
-            if (dot > bestDot)
+            var faceNormal = Vector3.Normalize(face.Normal);
+            var dot = Vector3.Dot(faceNormal, query);
+            if (dot > bestDot + 1e-5f)
+            {
+                bestDot = dot;
+                best = face;
+                continue;
+            }
+
+            if (best is null || MathF.Abs(dot - bestDot) > 1e-5f)
+                continue;
+            if (Prefers(faceNormal, best.Value.Normal, query))
             {
                 bestDot = dot;
                 best = face;
@@ -182,6 +193,32 @@ public static class CadLookFaces
         frame = new CadFaceInfo(stored.Name, new Vector3(sample[0], sample[1], sample[2]), n, right, up, 1f, 1f);
         return true;
     }
+
+    static bool Prefers(Vector3 candidate, Vector3 incumbent, Vector3 query)
+    {
+        var candidateAxis = DominantAxis(candidate);
+        var incumbentAxis = DominantAxis(incumbent);
+        var queryAxis = DominantAxis(query);
+        if (candidateAxis == queryAxis && incumbentAxis != queryAxis)
+            return true;
+        if (candidateAxis != queryAxis && incumbentAxis == queryAxis)
+            return false;
+        return AxisRank(candidateAxis) < AxisRank(incumbentAxis);
+    }
+
+    static int DominantAxis(Vector3 normal)
+    {
+        var ax = MathF.Abs(normal.X);
+        var ay = MathF.Abs(normal.Y);
+        var az = MathF.Abs(normal.Z);
+        if (ax >= ay && ax >= az)
+            return 0;
+        if (az >= ay)
+            return 2;
+        return 1;
+    }
+
+    static int AxisRank(int axis) => axis == 1 ? 2 : axis;
 
     private static void Frame(Vector3 normal, out Vector3 right, out Vector3 up)
     {

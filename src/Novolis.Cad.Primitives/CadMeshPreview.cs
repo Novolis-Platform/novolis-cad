@@ -7,6 +7,8 @@ namespace Novolis.Cad.Primitives;
 /// <summary>
 /// Draft 3D mesh preview. Shell plates, the inner mould, and visual finish stay
 /// in the tree and draw when isolated, including hull-hidden and slice views.
+/// When the exterior hull carries coating or face decals, that hull is the
+/// dressed skin and the shell plates stay structure.
 /// </summary>
 public static class CadMeshPreview
 {
@@ -37,18 +39,33 @@ public static class CadMeshPreview
         IsFullQualityOverlay(entity) && !overlaysOnly;
 
     public static bool SkipDefaultShade(CadDocument document, CadEntity entity, bool overlaysOnly) =>
-        SkipDefaultShade(document, entity, overlaysOnly, ShowsLookOverlays(document));
+        SkipDefaultShade(document, entity, overlaysOnly, ShowsLookOverlays(document), HullCarriesLook(document));
 
     public static bool SkipDefaultShade(
         CadDocument document,
         CadEntity entity,
         bool overlaysOnly,
-        bool showsLookOverlays)
+        bool showsLookOverlays) =>
+        SkipDefaultShade(document, entity, overlaysOnly, showsLookOverlays, HullCarriesLook(document));
+
+    public static bool SkipDefaultShade(
+        CadDocument document,
+        CadEntity entity,
+        bool overlaysOnly,
+        bool showsLookOverlays,
+        bool hullCarriesLook)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(entity);
         if (overlaysOnly)
             return false;
+        if (hullCarriesLook)
+        {
+            if (IsInnerMould(entity) || IsShellPanel(entity))
+                return true;
+            return IsVisualFinish(entity) && !HasAuthoredLook(entity);
+        }
+
         if (showsLookOverlays)
         {
             if (IsExteriorHullMesh(entity) || IsInnerMould(entity))
@@ -71,14 +88,37 @@ public static class CadMeshPreview
         return false;
     }
 
+    public static bool HullCarriesLook(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        foreach (var entity in document.Entities)
+        {
+            if (entity.Visible && IsExteriorHullMesh(entity) && HasHullSkinLook(entity))
+                return true;
+        }
+
+        return false;
+    }
+
     public static bool HasAuthoredLook(CadEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
         if (!string.IsNullOrWhiteSpace(entity.Material) || !string.IsNullOrWhiteSpace(entity.Coating))
             return true;
-        return entity.Faces?.Any(face =>
-            !string.IsNullOrWhiteSpace(face.Coating) || face.Decals is { Count: > 0 }) == true;
+        return HasFaceLook(entity);
     }
+
+    public static bool HasHullSkinLook(CadEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        if (!string.IsNullOrWhiteSpace(entity.Coating))
+            return true;
+        return HasFaceLook(entity);
+    }
+
+    static bool HasFaceLook(CadEntity entity) =>
+        entity.Faces?.Any(face =>
+            !string.IsNullOrWhiteSpace(face.Coating) || face.Decals is { Count: > 0 }) == true;
 
     public static bool ShowsOnlyOverlays(
         CadDocument document,

@@ -105,6 +105,7 @@ public sealed class CadTourSolidsTests
         {
             Kind = "mesh",
             Name = "ext-oml-hull",
+            Material = "hull-steel",
             MeshVertices =
             [
                 CadVec.Xyz(-0.5f, 0f, -0.5f),
@@ -135,6 +136,51 @@ public sealed class CadTourSolidsTests
         var whole = CadTourSolids.Remaining(document);
         await Assert.That(whole.Any(solid => solid.EntityId == panel.Id)).IsTrue();
         await Assert.That(whole.Any(solid => solid.EntityId == hull.Id)).IsFalse();
+    }
+
+    [Test]
+    public async Task Remaining_DrawsTheHullWhenTheHullCarriesTheLook()
+    {
+        var document = new CadDocument { Name = "hull-look" };
+        var hull = new CadEntity
+        {
+            Kind = "mesh",
+            Name = "ext-oml-hull",
+            Coating = "hull-grey",
+            MeshVertices =
+            [
+                CadVec.Xyz(-0.5f, 0f, -0.5f),
+                CadVec.Xyz(0.5f, 0f, -0.5f),
+                CadVec.Xyz(0f, 0.8f, 0.5f),
+            ],
+            MeshIndices = [0, 1, 2],
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["role"] = System.Text.Json.JsonSerializer.SerializeToElement("outer hull (manufacturer OML)"),
+            },
+        };
+        var panel = new CadEntity
+        {
+            Kind = "box",
+            Name = "shell-panel-s0-e0",
+            Center = [0f, 0.4f, 0f],
+            HalfExtents = [0.45f, 0.4f, 0.45f],
+            Coating = "hull-grey",
+            Properties = new Dictionary<string, System.Text.Json.JsonElement>
+            {
+                ["cadPartKind"] = System.Text.Json.JsonSerializer.SerializeToElement("ShellPanel"),
+            },
+        };
+        document.Entities.Add(hull);
+        document.Entities.Add(panel);
+
+        var whole = CadTourSolids.Remaining(document);
+        await Assert.That(whole.Any(solid => solid.EntityId == hull.Id)).IsTrue();
+        await Assert.That(whole.Any(solid => solid.EntityId == panel.Id)).IsFalse();
+
+        var isolated = CadTourSolids.Remaining(document, panel.Id);
+        await Assert.That(isolated.Count).IsEqualTo(1);
+        await Assert.That(isolated[0].EntityId).IsEqualTo(panel.Id);
     }
 
     [Test]

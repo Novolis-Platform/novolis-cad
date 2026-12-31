@@ -73,15 +73,18 @@ public static class CadTourSolids
         if (overlayOnly)
             return;
 
+        var hullLook = CadMeshPreview.HullCarriesLook(document);
         var lookOverlays = CadMeshPreview.ShowsLookOverlays(document);
         parts.RemoveAll(part =>
         {
             var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
             if (entity is null)
                 return false;
-            if (lookOverlays && (CadMeshPreview.IsExteriorHullMesh(entity) || CadMeshPreview.IsInnerMould(entity)))
+            if (hullLook && (CadMeshPreview.IsShellPanel(entity) || CadMeshPreview.IsInnerMould(entity)))
                 return true;
-            return CadMeshPreview.SkipDefaultShade(document, entity, overlaysOnly: false);
+            if (!hullLook && lookOverlays && (CadMeshPreview.IsExteriorHullMesh(entity) || CadMeshPreview.IsInnerMould(entity)))
+                return true;
+            return CadMeshPreview.SkipDefaultShade(document, entity, overlaysOnly: false, lookOverlays, hullLook);
         });
     }
 
