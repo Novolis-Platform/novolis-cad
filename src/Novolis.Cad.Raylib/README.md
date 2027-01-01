@@ -25,19 +25,22 @@ and frame count. Neither utility supplies a cache policy or a route.
 CadStills.Render captures named PNG views in one batch. It uses a private
 readback framebuffer so a 4K output does not require a 4K monitor. Supply
 the directory containing the material textures and unique view names.
-GPU draws stay sequential on that renderer. PNG encode of the previous
-view overlaps the next draw. The same process reuses one renderer across
-batches of equal size and reloads the scene between them. Call
-`CadStills.Release` before a later movie capture opens its own context.
+The scene uploads once; each view only changes the camera. GPU draws stay
+sequential on that renderer. PNG encode of the previous view overlaps the
+next draw. The same process reuses one renderer across batches of equal
+size and reloads only when geometry, lights, volumes, or textures change.
+Call `CadStills.Release` before a later movie capture opens its own context.
 
 `CadRaylib.RenderDocument` is the generic publication path for any `.cadjson`.
 It tessellates remaining roots, including holes, welds, and fillets, translates
 catalog finishes, lights the subject from document lamps or bounds-scaled
-defaults, and writes `iso`, `front`, and `top` unless the caller supplies view
-names or named cameras. Documents that already contain spaces get one bounce
-volume. `--preset` sizes match Cycles: Preview 768×432 through Hero 3840×2160.
-Outputs up to 1920 px wide supersample at scale 2. `CadRaylib.EncodeMove`
-writes an orbit, flyby, or walk MP4 through FFmpeg.
+defaults, and writes named stills. When the document was opened from disk and
+`<model-name>.cameras.json` lists cameras, those stills are used. Callers may
+still pass named cameras or default view names. An empty or missing sibling
+falls back to `iso`, `front`, and `top`. Documents that already contain spaces
+get one bounce volume. `--preset` sizes match Cycles: Preview 768×432 through
+Hero 3840×2160. Outputs up to 1920 px wide supersample at scale 2.
+`CadRaylib.EncodeMove` writes an orbit, flyby, or walk MP4 through FFmpeg.
 
 ```csharp
 CadRaylib.RenderDocument(@"D:\parts\plate-stills", document, RenderPreset.Standard);

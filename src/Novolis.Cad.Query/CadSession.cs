@@ -446,14 +446,18 @@ public sealed class CadSession
         Novolis.Cad.Rendering.RenderPreset preset = Novolis.Cad.Rendering.RenderPreset.Preview,
         string? name = null,
         CadClassificationFilter? classification = null,
-        IReadOnlyList<string>? views = null) =>
+        IReadOnlyList<string>? views = null,
+        IReadOnlyList<CadRenderView>? cameras = null,
+        string? group = null) =>
         CadCycles.RenderDocument(
             folder,
             Document,
             preset,
             name is null ? null : RequireRoot(name).Id,
             classification,
-            views);
+            views,
+            cameras: cameras,
+            group: group);
 
     public void ExportScene(string path, CadClassificationFilter? classification = null) =>
         CadSceneBridge.SaveNov3dJson(Document, path, new CadSceneBridgeOptions { Classification = classification });

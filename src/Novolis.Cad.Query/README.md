@@ -167,6 +167,7 @@ plate.Save(@"D:\out\plate.cadjson");
 | `CadWalkthrough.Scene` / `Preview` / `Check` / `Gif` | Collider scene, software preview, camera clearance, GIF encode |
 | `CadTourSolids.Remaining` | Tessellate remaining roots, including booleans, holes, and fillets |
 | `CadStillRig.DefaultViews` / `DefaultLights` | Bounds-scaled cameras and area lights for generic stills |
+| `CadCameras.Resolve` / `CadCamerasFile` | Named still cameras from `<model-name>.cameras.json`. A render loads the scene once and writes one still per camera. |
 | `CadCycles.Render` / `RenderDocument` / `Benchmark` | Blender 5 Cycles stills and worker benchmarks |
 | `CadRenderCull.ForView` | Per-camera frustum, occlusion, and bounce-halo keep lists |
 

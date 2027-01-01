@@ -10,6 +10,19 @@ public static class CadDocumentFile
     private sealed record Revision(string Path, string Hash);
     private static readonly ConditionalWeakTable<CadDocument, Revision> Versions = new();
 
+    public static bool TryGetPath(CadDocument document, out string path)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (Versions.TryGetValue(document, out var revision))
+        {
+            path = revision.Path;
+            return true;
+        }
+
+        path = "";
+        return false;
+    }
+
     public static CadDocument Clone(CadDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);

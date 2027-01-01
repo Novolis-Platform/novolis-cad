@@ -21,7 +21,9 @@ public static class CadRaylib
     };
 
     /// <summary>
-    /// Writes named PNG stills for a CAD document. Default views are iso, front, and top.
+    /// Writes named PNG stills for a CAD document. The scene is uploaded once, then each
+    /// camera only changes pose. Sibling <c>&lt;model-name&gt;.cameras.json</c> cameras are
+    /// used when present. Default views are iso, front, and top.
     /// Documents with spaces get one bounce volume unless <paramref name="volumes"/> is supplied.
     /// </summary>
     public static IReadOnlyList<string> RenderDocument(
@@ -34,11 +36,12 @@ public static class CadRaylib
         IReadOnlyList<CadRenderView>? cameras = null,
         IReadOnlyList<AmbientVolume>? volumes = null,
         RenderOptions? options = null,
-        IReadOnlyCollection<Guid>? solidIds = null)
+        IReadOnlyCollection<Guid>? solidIds = null,
+        string? group = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         ArgumentNullException.ThrowIfNull(document);
-        var prepared = Prepare(document, solidId, classification, solidIds, views, cameras, volumes);
+        var prepared = Prepare(document, solidId, classification, solidIds, views, cameras, volumes, group);
         var quality = options ?? RenderOptions.For(preset);
         folder = Directory.CreateDirectory(folder).FullName;
         var scale = quality.Width <= 1920 ? 2 : 1;
@@ -75,7 +78,7 @@ public static class CadRaylib
         if (seconds <= 0)
             throw new ArgumentOutOfRangeException(nameof(seconds));
 
-        var prepared = Prepare(document, solidId, classification, solidIds, views: null, cameras: null, volumes);
+        var prepared = Prepare(document, solidId, classification, solidIds, views: null, cameras: null, volumes, namedStills: false);
         var quality = options ?? RenderOptions.For(preset);
         if ((quality.Width & 1) != 0 || (quality.Height & 1) != 0)
             throw new ArgumentException("Video width and height must be even.");
@@ -104,23 +107,10 @@ public static class CadRaylib
     public static CadRenderView[] LoadCameras(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        using var stream = File.OpenRead(path);
-        using var doc = JsonDocument.Parse(stream, new JsonDocumentOptions
-        {
-            CommentHandling = JsonCommentHandling.Skip,
-            AllowTrailingCommas = true,
-        });
-        var root = doc.RootElement;
-        JsonElement array = root.ValueKind == JsonValueKind.Array
-            ? root
-            : root.TryGetProperty("cameras", out var cameras) ? cameras
-            : root.TryGetProperty("views", out var views) ? views
-            : throw new InvalidDataException("Camera JSON must be an array or an object with cameras or views.");
-        var loaded = array.Deserialize<CameraDto[]>(Json)
-            ?? throw new InvalidDataException("Camera JSON contained no views.");
+        var loaded = CadCameras.Load(path);
         if (loaded.Length == 0)
             throw new InvalidDataException("Camera JSON contained no views.");
-        return loaded.Select(ToView).ToArray();
+        return loaded;
     }
 
     public static AmbientVolume[] LoadVolumes(string path)
@@ -166,7 +156,9 @@ public static class CadRaylib
         IReadOnlyCollection<Guid>? solidIds,
         IReadOnlyList<string>? views,
         IReadOnlyList<CadRenderView>? cameras,
-        IReadOnlyList<AmbientVolume>? volumes)
+        IReadOnlyList<AmbientVolume>? volumes,
+        string? group = null,
+        bool namedStills = true)
     {
         var solids = CadTourSolids.Remaining(document, solidId, classification, solidIds);
         if (solids.Count == 0)
@@ -177,23 +169,11 @@ public static class CadRaylib
         if (lights.Length == 0)
             lights = CadStillRig.DefaultLights(resources.Solids);
 
-        CadRenderView[] camerasResolved = cameras is { Count: > 0 }
-            ? cameras.ToArray()
+        var camerasResolved = namedStills
+            ? CadCameras.Resolve(document, resources.Solids, cameras, views, group)
             : CadStillRig.DefaultViews(resources.Solids, views);
         var bounce = volumes ?? DefaultVolumes(document, resources.Solids);
         return new PreparedScene(resources, lights, camerasResolved, bounce);
-    }
-
-    static CadRenderView ToView(CameraDto dto)
-    {
-        if (string.IsNullOrWhiteSpace(dto.Name))
-            throw new InvalidDataException("Each camera needs a name.");
-        var eye = Vec(dto.Eye, "eye");
-        var target = Vec(dto.Target, "target");
-        if (eye == target)
-            throw new InvalidDataException($"Camera '{dto.Name}' eye collapsed onto the target.");
-        var lens = dto.LensMm <= 0 ? 35 : dto.LensMm;
-        return new CadRenderView(dto.Name.Trim(), eye, target, lens, dto.FillWatts);
     }
 
     static AmbientVolume ToVolume(VolumeDto dto) =>
@@ -211,15 +191,6 @@ public static class CadRaylib
         CadAreaLight[] Lights,
         CadRenderView[] Views,
         IReadOnlyList<AmbientVolume> Volumes);
-
-    sealed class CameraDto
-    {
-        public string Name { get; set; } = "";
-        public float[]? Eye { get; set; }
-        public float[]? Target { get; set; }
-        public double LensMm { get; set; } = 35;
-        public double FillWatts { get; set; }
-    }
 
     sealed class VolumeDto
     {

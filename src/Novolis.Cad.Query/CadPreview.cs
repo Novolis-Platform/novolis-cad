@@ -23,6 +23,51 @@ public static class CadPreview
         SavePng(bitmap, path);
     }
 
+    public static void WritePng(
+        CadDocument document,
+        string path,
+        CadRenderView camera,
+        int width,
+        int height,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null,
+        IReadOnlyCollection<Guid>? solidIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(camera);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        using var bitmap = Render(document, camera, width, height, solidId, classification, solidIds);
+        SavePng(bitmap, path);
+    }
+
+    /// <summary>Tessellate once, then write one PNG per world camera.</summary>
+    public static IReadOnlyList<string> WritePngs(
+        CadDocument document,
+        string folder,
+        IReadOnlyList<CadRenderView> cameras,
+        int width,
+        int height,
+        Guid? solidId = null,
+        CadClassificationFilter? classification = null,
+        IReadOnlyCollection<Guid>? solidIds = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(cameras);
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        Directory.CreateDirectory(folder);
+        var parts = CollectPreviewParts(document, solidId, classification, solidIds);
+        var written = new List<string>(cameras.Count);
+        foreach (var camera in cameras)
+        {
+            var path = Path.Combine(folder, camera.Name + ".png");
+            using var bitmap = Raster(BuildFrame(document, camera, width, height, solidId, classification, solidIds, parts));
+            SavePng(bitmap, path);
+            written.Add(path);
+        }
+
+        return written;
+    }
+
     /// <summary>Front, right, top, and iso tiles in one PNG, aimed at the solid bounds center.</summary>
     public static void WriteContactSheet(
         CadDocument document,
@@ -129,6 +174,24 @@ public static class CadPreview
         IReadOnlyCollection<Guid>? solidIds)
     {
         var frame = BuildFrame(document, view, solidId, classification, solidIds);
+        return Raster(frame);
+    }
+
+    private static SKBitmap Render(
+        CadDocument document,
+        CadRenderView camera,
+        int width,
+        int height,
+        Guid? solidId,
+        CadClassificationFilter? classification,
+        IReadOnlyCollection<Guid>? solidIds)
+    {
+        var frame = BuildFrame(document, camera, width, height, solidId, classification, solidIds, parts: null);
+        return Raster(frame);
+    }
+
+    private static SKBitmap Raster(PreviewFrame frame)
+    {
         try
         {
             var width = frame.View.PixelWidth;
@@ -401,20 +464,57 @@ public static class CadPreview
             MathF.Sin(pitch),
             MathF.Cos(yaw) * MathF.Cos(pitch)) * distance;
 
+        return FinishFrame(
+            document, view, solidId, classification, solidIds,
+            eye, target, Vector3.UnitY, fov, parts: null);
+    }
+
+    private static PreviewFrame BuildFrame(
+        CadDocument document,
+        CadRenderView camera,
+        int width,
+        int height,
+        Guid? solidId,
+        CadClassificationFilter? classification,
+        IReadOnlyCollection<Guid>? solidIds,
+        List<(Guid Id, string Name, EditableMesh Mesh, float[]? Color)>? parts)
+    {
+        var (frameWidth, frameHeight) = CadCameras.FrameSize(camera, width, height);
+        var aspect = frameWidth / (float)frameHeight;
+        var vertical = (float)CadCameraOptics.VerticalFovDeg(camera.HorizontalFovDeg, aspect);
+        var view = new CadView().Size(frameWidth, frameHeight).FieldOfView(System.Math.Clamp(vertical, 1.1f, 119f));
+        var up = camera.Up is { } authored && authored.LengthSquared() > 1e-8f
+            ? Vector3.Normalize(authored)
+            : Vector3.UnitY;
+        return FinishFrame(
+            document, view, solidId, classification, solidIds,
+            camera.Eye, camera.Target, up, vertical * (MathF.PI / 180f), parts);
+    }
+
+    private static PreviewFrame FinishFrame(
+        CadDocument document,
+        CadView view,
+        Guid? solidId,
+        CadClassificationFilter? classification,
+        IReadOnlyCollection<Guid>? solidIds,
+        Vector3 eye,
+        Vector3 target,
+        Vector3 worldUp,
+        float fov,
+        List<(Guid Id, string Name, EditableMesh Mesh, float[]? Color)>? parts)
+    {
         var forward = Vector3.Normalize(target - eye);
-        var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        var right = Vector3.Normalize(Vector3.Cross(forward, worldUp));
         if (right.LengthSquared() < 1e-8f)
             right = Vector3.UnitX;
         var up = Vector3.Normalize(Vector3.Cross(right, forward));
         var aspect = view.PixelWidth / (float)view.PixelHeight;
         var tanHalf = MathF.Tan(fov * 0.5f);
-
         var light = Vector3.Normalize(new Vector3(0.35f, 0.8f, 0.45f));
         var triangles = new List<PreviewTriangle>();
         var edges = new List<PreviewEdge>();
         var atlases = new List<SKBitmap>();
-        var parts = CadStlWriter.CollectTourParts(document, solidId, classification, solidIds: solidIds);
-        CadTourSolids.DropFullQualityOverlay(document, parts);
+        parts ??= CollectPreviewParts(document, solidId, classification, solidIds);
         foreach (var part in parts)
         {
             var entity = document.Entities.FirstOrDefault(item => item.Id == part.Id);
@@ -430,6 +530,17 @@ public static class CadPreview
 
         triangles.Sort((x, y) => y.Depth.CompareTo(x.Depth));
         return new PreviewFrame(view, triangles, edges, atlases);
+    }
+
+    static List<(Guid Id, string Name, EditableMesh Mesh, float[]? Color)> CollectPreviewParts(
+        CadDocument document,
+        Guid? solidId,
+        CadClassificationFilter? classification,
+        IReadOnlyCollection<Guid>? solidIds)
+    {
+        var parts = CadStlWriter.CollectTourParts(document, solidId, classification, solidIds: solidIds);
+        CadTourSolids.DropFullQualityOverlay(document, parts);
+        return parts;
     }
 
     private static void AddPart(

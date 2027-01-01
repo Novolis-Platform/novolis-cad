@@ -421,9 +421,14 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         BindContext();
         if(pixels.Length!=checked(width*height*4))throw new ArgumentException("Expected RGBA buffer",nameof(pixels));
         var f=V.Normalize(view.Target-view.Eye);
-        var worldUp=MathF.Abs(f.Y)>.98f?V.UnitZ:V.UnitY;
+        var worldUp=view.Up is { } authored && authored.LengthSquared()>1e-8f
+            ? V.Normalize(authored)
+            : MathF.Abs(f.Y)>.98f?V.UnitZ:V.UnitY;
         var r=V.Normalize(V.Cross(worldUp,f));
-        if(!float.IsFinite(r.X)||view.LensMm<=0)throw new ArgumentException("Invalid view",nameof(view));
+        var lensMm=view.FovDeg>1
+            ?(float)Novolis.Cad.Primitives.CadCameraOptics.LensMmFromHorizontalFov(view.FovDeg)
+            :(float)view.LensMm;
+        if(!float.IsFinite(r.X)||lensMm<=0)throw new ArgumentException("Invalid view",nameof(view));
         gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
         gl.Enable(EnableCap.DepthTest);
         gl.ClearColor(0,0,0,0);
@@ -433,9 +438,10 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.Uniform3(gl.GetUniformLocation(geometry,"eye"),view.Eye);
         gl.Uniform3(gl.GetUniformLocation(geometry,"forwardDir"),f);
         gl.Uniform3(gl.GetUniformLocation(geometry,"rightDir"),r);
-        gl.Uniform2(gl.GetUniformLocation(geometry,"lens"),(float)view.LensMm/18,(float)view.LensMm*width/(18*height));
-        float near=ViewNear(view.Eye);
-        float clipA=(Far+near)/(Far-near), clipC=2f*Far*near/(Far-near);
+        gl.Uniform2(gl.GetUniformLocation(geometry,"lens"),lensMm/18,lensMm*width/(18*height));
+        float near=view.Near is > 0 ? (float)view.Near.Value : ViewNear(view.Eye);
+        float far=view.Far is > 0 ? (float)view.Far.Value : Far;
+        float clipA=(far+near)/(far-near), clipC=2f*far*near/(far-near);
         gl.Uniform2(gl.GetUniformLocation(geometry,"clip"),clipA,-clipC);
         gl.ActiveTexture(TextureUnit.Texture0);
         foreach(var (texture,first,count) in batches)
@@ -461,7 +467,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.Uniform1(gl.GetUniformLocation(composite,"depths"),3);
         gl.Uniform3(gl.GetUniformLocation(composite,"forwardDir"),f);
         gl.Uniform3(gl.GetUniformLocation(composite,"rightDir"),r);
-        gl.Uniform2(gl.GetUniformLocation(composite,"lens"),(float)view.LensMm/18,(float)view.LensMm*width/(18*height));
+        gl.Uniform2(gl.GetUniformLocation(composite,"lens"),lensMm/18,lensMm*width/(18*height));
         gl.Uniform3(gl.GetUniformLocation(composite,"eye"),view.Eye);
         int j=0;
         float Rank(int i)

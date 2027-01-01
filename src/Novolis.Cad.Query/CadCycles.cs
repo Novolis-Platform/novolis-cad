@@ -12,8 +12,8 @@ public static class CadCycles
     => Render(folder, solids, finish, lights, views, new RenderOptions(width, height, samples));
 
   /// <summary>
-  /// Tessellates remaining roots, lights the subject from its bounds, and writes Cycles stills.
-  /// Default views are iso, front, and top. Default preset is Preview.
+  /// Tessellates remaining roots once, lights the subject from its bounds, and writes one Cycles still per camera.
+  /// Sibling cameras are used when present. Default views are iso, front, and top. Default preset is Preview.
   /// </summary>
   public static IReadOnlyList<string> RenderDocument(
       string folder,
@@ -25,7 +25,9 @@ public static class CadCycles
       RenderOptions? options = null,
       Action<string>? ready = null,
       CancellationToken cancellation = default,
-      IReadOnlyCollection<Guid>? solidIds = null)
+      IReadOnlyCollection<Guid>? solidIds = null,
+      IReadOnlyList<CadRenderView>? cameras = null,
+      string? group = null)
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(folder);
     ArgumentNullException.ThrowIfNull(document);
@@ -35,12 +37,12 @@ public static class CadCycles
     if (resources.Solids.Count == 0)
       throw new InvalidOperationException("Document has no drawable mesh.");
 
-    var cameras = CadStillRig.DefaultViews(resources.Solids, views);
+    var resolved = CadCameras.Resolve(document, resources.Solids, cameras, views, group);
     var lights = resources.Lights.Count > 0 ? resources.Lights : CadStillRig.DefaultLights(resources.Solids);
     var quality = options ?? RenderOptions.For(preset);
     quality = quality with { CacheDirectory = quality.CacheDirectory ?? Path.Combine(folder, "cache") };
-    Render(folder, resources.Solids, resources.Finish, lights, cameras, quality, ready, cancellation);
-    return cameras.Select(view => Path.Combine(Path.GetFullPath(folder), view.Name + ".png")).ToArray();
+    Render(folder, resources.Solids, resources.Finish, lights, resolved, quality, ready, cancellation);
+    return resolved.Select(view => Path.Combine(Path.GetFullPath(folder), view.Name + ".png")).ToArray();
   }
 
   /// <summary>Renders posed or tessellated solids with finishes and lamps translated from the CAD document.</summary>
@@ -74,9 +76,13 @@ public static class CadCycles
     var geometry = solids as CadTourSolid[] ?? solids.ToArray();
     var rig = lights as CadAreaLight[] ?? lights.ToArray();
     var keep = new CadRenderKeep[views.Count];
-    Parallel.For(0, views.Count, i => keep[i] = options.Cull
-        ? CadRenderCull.ForView(geometry, rig, views[i], options.Width, options.Height)
-        : new CadRenderKeep(Enumerable.Range(0, geometry.Length).ToArray(), Enumerable.Range(0, rig.Length).ToArray()));
+    Parallel.For(0, views.Count, i =>
+    {
+      var (width, height) = CadCameras.FrameSize(views[i], options.Width, options.Height);
+      keep[i] = options.Cull
+        ? CadRenderCull.ForView(geometry, rig, views[i], width, height)
+        : new CadRenderKeep(Enumerable.Range(0, geometry.Length).ToArray(), Enumerable.Range(0, rig.Length).ToArray());
+    });
     var objectMap = Map(keep.SelectMany(item => item.Objects), geometry.Length);
     var lightMap = Map(keep.SelectMany(item => item.Lights), rig.Length);
     foreach (var (view, item) in views.Zip(keep))
@@ -84,7 +90,12 @@ public static class CadCycles
     var scene = new
     {
       lights = lightMap.Order.Select(i => rig[i]).Select(l => new object[] { XYZ(l.Eye), XYZ(l.Target), l.Watts, l.Width, l.Height, new[] { l.Tint.X, l.Tint.Y, l.Tint.Z } }),
-      views = views.Select(v => new object[] { v.Name, XYZ(v.Eye), XYZ(v.Target), v.LensMm, v.FillWatts }),
+      views = views.Select(v => new object[]
+      {
+        v.Name, XYZ(v.Eye), XYZ(v.Target), v.LensMm, v.FillWatts,
+        v.Near ?? 0.025, v.Far ?? 0, v.Up is { } up ? XYZ(up) : Array.Empty<float>(),
+        v.Aspect ?? 0,
+      }),
       objects = objectMap.Order.Select(i => geometry[i]).Select(o => new { n = o.Name, v = o.Vertices.Select(XYZ), ix = o.Indices, rgb = (int)o.Color.X << 16 | (int)o.Color.Y << 8 | (int)o.Color.Z, material = finish(o) }),
       keep = keep.Select(item => item.Objects.Select(i => objectMap.Index[i]).ToArray()).ToArray(),
       lightKeep = keep.Select(item => item.Lights.Select(i => lightMap.Index[i]).ToArray()).ToArray()

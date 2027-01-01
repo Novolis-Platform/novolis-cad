@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Novolis.Cad.Query;
 using SkiaSharp;
+using V = System.Numerics.Vector3;
 
 namespace Novolis.Cad.Raylib;
 
@@ -20,9 +22,10 @@ public static class CadStills
                 throw new ArgumentException("Invalid or duplicate capture name: " + view.Name, nameof(views));
 
         Directory.CreateDirectory(folder);
+        var lamps = lights as CadAreaLight[] ?? lights.ToArray();
         lock (CacheGate)
         {
-            var renderer = Session(scene, lights, folder, width, height, volumes, scale);
+            var renderer = Session(scene, lamps, folder, width, height, volumes, scale);
             renderer.BindContext();
             try
             {
@@ -64,23 +67,76 @@ public static class CadStills
     static readonly object CacheGate = new();
     static CadGpuRenderer? cached;
     static int cachedWidth, cachedHeight, cachedScale;
+    static string? cachedScene;
 
-    static CadGpuRenderer Session(CadCyclesResources scene, IEnumerable<CadAreaLight> lights, string folder,
+    static CadGpuRenderer Session(CadCyclesResources scene, CadAreaLight[] lights, string folder,
         int width, int height, IReadOnlyList<AmbientVolume>? volumes, int scale)
     {
-        if(cached!=null && cachedWidth==width && cachedHeight==height && cachedScale==scale)
+        var key = SceneKey(scene, lights, folder, volumes);
+        if (cached != null && cachedWidth == width && cachedHeight == height && cachedScale == scale)
         {
             cached.BindContext();
-            cached.Reload(scene, lights, folder, volumes);
+            if (!string.Equals(cachedScene, key, StringComparison.Ordinal))
+            {
+                cached.Reload(scene, lights, folder, volumes);
+                cachedScene = key;
+            }
+
             return cached;
         }
+
         cached?.Dispose();
-        cached=new CadGpuRenderer(scene, lights, folder, width, height, volumes, scale);
-        cachedWidth=width;
-        cachedHeight=height;
-        cachedScale=scale;
+        cached = new CadGpuRenderer(scene, lights, folder, width, height, volumes, scale);
+        cachedWidth = width;
+        cachedHeight = height;
+        cachedScale = scale;
+        cachedScene = key;
         return cached;
     }
+
+    static string SceneKey(
+        CadCyclesResources scene,
+        CadAreaLight[] lights,
+        string folder,
+        IReadOnlyList<AmbientVolume>? volumes)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(folder)));
+        foreach (var solid in scene.Solids)
+        {
+            hash.AppendData(solid.EntityId.ToByteArray());
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(solid.Name));
+            hash.AppendData(MemoryMarshal.AsBytes(solid.Vertices.AsSpan()));
+            hash.AppendData(MemoryMarshal.AsBytes(solid.Indices.AsSpan()));
+            Append(hash, solid.Color);
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes(CadFingerprints.Of(scene.Finish(solid))));
+        }
+
+        foreach (var light in lights)
+        {
+            Append(hash, light.Eye);
+            Append(hash, light.Target);
+            Append(hash, light.Tint);
+            hash.AppendData(BitConverter.GetBytes(light.Watts));
+            hash.AppendData(BitConverter.GetBytes(light.Width));
+            hash.AppendData(BitConverter.GetBytes(light.Height));
+        }
+
+        if (volumes is not null)
+        {
+            foreach (var volume in volumes)
+            {
+                Append(hash, volume.Center);
+                Append(hash, volume.Half);
+                Append(hash, volume.Irradiance);
+            }
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    static void Append(IncrementalHash hash, V value) =>
+        hash.AppendData(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref value, 1)));
 
     /// <summary>Drop the process-wide renderer so a later movie capture can open its own context.</summary>
     public static void Release()
@@ -88,8 +144,9 @@ public static class CadStills
         lock (CacheGate)
         {
             cached?.Dispose();
-            cached=null;
-            cachedWidth=cachedHeight=cachedScale=0;
+            cached = null;
+            cachedWidth = cachedHeight = cachedScale = 0;
+            cachedScene = null;
         }
     }
 }

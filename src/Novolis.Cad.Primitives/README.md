@@ -9,6 +9,7 @@
 Avalonia-free CAD interchange types for Novolis `.cadjson` / `.cadphys` documents.
 
 - Document / entity / layer DTOs (`CadDocument`, `CadEntity`, …). `CadJson.Options` writes LF, omits numeric defaults, and stores number arrays on one line. Named working sets live on `CadDocument.Selections`; `CadSelections.Read` also accepts `properties.selections`.
+- Named still cameras (`CadCamerasFile`, `CadNamedCamera`, `CadCameraOptics`) live in `<model-name>.cameras.json`. Render tasks load that sibling. Blueprints and drawings do not.
 - Classification query over layers, spaces, and tags (`CadClassificationQuery`)
 - Document tree from `properties.semanticRegistry`, `parentId`, spaces, and layers (`CadDocumentHierarchy`)
 - Working-set isolate and commit with local versus document space (`CadWorkFrame`)

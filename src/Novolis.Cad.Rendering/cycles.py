@@ -288,7 +288,12 @@ else:
     lamp = link(bpy.data.objects.new("Fill", fill))
     lamp.visible_camera = False
     for i, entry in pending:
-        label, pos, aim, lens, watts = views[i]
+        entry_view = views[i]
+        label, pos, aim, lens, watts = entry_view[:5]
+        near = entry_view[5] if len(entry_view) > 5 and entry_view[5] else 0.025
+        far = entry_view[6] if len(entry_view) > 6 and entry_view[6] else 0
+        up = entry_view[7] if len(entry_view) > 7 else None
+        aspect = entry_view[8] if len(entry_view) > 8 else 0
         if keep is not None:
             visible = set(keep[i])
             for j, obj in enumerate(built):
@@ -304,10 +309,26 @@ else:
         lamp.location = pos
         fill.energy = watts
         cam.lens = lens
+        cam.clip_start = near
+        if far:
+            cam.clip_end = far
+        if aspect:
+            s.render.resolution_x = options["Width"]
+            s.render.resolution_y = max(4, int(round(options["Width"] / aspect)))
+            if s.render.resolution_y % 2:
+                s.render.resolution_y += 1
+        else:
+            s.render.resolution_x = options["Width"]
+            s.render.resolution_y = options["Height"]
         s.camera.location = pos
-        s.camera.rotation_euler = (
-            (Vector(aim) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
-        )
+        if up:
+            s.camera.rotation_euler = (
+                (Vector(aim) - Vector(pos)).to_track_quat("-Z", Vector(up)).to_euler()
+            )
+        else:
+            s.camera.rotation_euler = (
+                (Vector(aim) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
+            )
         temp = (entry or job) + "." + str(os.getpid())
         s.render.filepath = temp + ".png"
         try:

@@ -30,6 +30,8 @@ public static class CadRenderCull
 
         Basis(view, out var forward, out var right, out var up);
         float tanH = 18f / (float)view.LensMm * FovPad;
+        if (view.FovDeg > 1)
+            tanH = MathF.Tan((float)view.FovDeg * MathF.PI / 360f) * FovPad;
         float tanV = tanH * height / width;
         var planes = Planes(forward, right, up, tanH, tanV);
 
@@ -84,7 +86,9 @@ public static class CadRenderCull
     static void Basis(CadRenderView view, out V forward, out V right, out V up)
     {
         forward = V.Normalize(view.Target - view.Eye);
-        var worldUp = MathF.Abs(forward.Y) > .98f ? V.UnitZ : V.UnitY;
+        var worldUp = view.Up is { } authored && authored.LengthSquared() > 1e-8f
+            ? V.Normalize(authored)
+            : MathF.Abs(forward.Y) > .98f ? V.UnitZ : V.UnitY;
         right = V.Normalize(V.Cross(worldUp, forward));
         up = V.Cross(forward, right);
     }

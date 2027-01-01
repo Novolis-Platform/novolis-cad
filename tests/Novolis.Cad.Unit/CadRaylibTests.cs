@@ -77,11 +77,28 @@ public sealed class CadRaylibTests
         Directory.CreateDirectory(dir);
         try
         {
-            var written = CadRaylib.RenderDocument(dir, plate.Document, RenderPreset.Preview, views: ["iso"]);
-            await Assert.That(written.Count).IsEqualTo(1);
-            await Assert.That(File.Exists(written[0])).IsTrue();
-            await Assert.That(File.ReadAllBytes(written[0])[..8]).IsEquivalentTo(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
-            await Assert.That(new FileInfo(written[0]).Length).IsGreaterThan(1000);
+            CadQuery.Save(plate.Document, Path.Combine(dir, "plate.cadjson"));
+            File.WriteAllText(Path.Combine(dir, "plate.cameras.json"), """
+                {
+                  "format": "novolis.cameras",
+                  "schemaVersion": 1,
+                  "cameras": [
+                    { "name": "hero", "eye": [0.18, 0.12, -0.22], "target": [0, 0, 0], "fovDeg": 40, "fillWatts": 1.5 },
+                    { "name": "side", "eye": [0.22, 0.04, 0.02], "target": [0, 0, 0], "lensMm": 50, "fillWatts": 1.2 }
+                  ]
+                }
+                """);
+            var document = CadQuery.Load(Path.Combine(dir, "plate.cadjson"));
+            var written = CadRaylib.RenderDocument(dir, document, RenderPreset.Preview);
+            await Assert.That(written.Count).IsEqualTo(2);
+            await Assert.That(File.Exists(Path.Combine(dir, "hero.png"))).IsTrue();
+            await Assert.That(File.Exists(Path.Combine(dir, "side.png"))).IsTrue();
+            foreach (var path in written)
+            {
+                await Assert.That(File.Exists(path)).IsTrue();
+                await Assert.That(File.ReadAllBytes(path)[..8]).IsEquivalentTo(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+                await Assert.That(new FileInfo(path).Length).IsGreaterThan(1000);
+            }
         }
         finally
         {
