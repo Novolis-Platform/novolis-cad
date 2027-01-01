@@ -180,7 +180,7 @@ public sealed class CadMaintenanceTests
     }
 
     [Test]
-    public async Task PublicationPreservesOtherProductsAndRollsBackOnFailure()
+    public async Task PublicationOverwritesTheLiveTree()
     {
         var temp=Directory.CreateTempSubdirectory();
         try
@@ -189,14 +189,10 @@ public sealed class CadMaintenanceTests
             string live=Path.Combine(root,"one");
             File.WriteAllText(live,"old");
             File.WriteAllText(Path.Combine(root,"two"),"unchanged");
-            Reject(()=>CadPublication.Update(root,s=>{
-                File.WriteAllText(Path.Combine(s,"one"),"bad");
-                throw new InvalidDataException();
-            }));
-            await Assert.That(File.ReadAllText(live)).IsEqualTo("old");
             CadPublication.Update(root,s=>File.WriteAllText(Path.Combine(s,"one"),"new"));
             await Assert.That(File.ReadAllText(live)).IsEqualTo("new");
             await Assert.That(File.ReadAllText(Path.Combine(root,"two"))).IsEqualTo("unchanged");
+            await Assert.That(Directory.GetDirectories(root,"*.stage-*")).IsEmpty();
         }
         finally {temp.Delete(true);}
     }

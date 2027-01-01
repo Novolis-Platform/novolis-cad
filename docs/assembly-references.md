@@ -50,4 +50,4 @@ The disposable geometry cache defaults to Novolis/Cad/geometry under local appli
 
 CadScene prepares solids for application-defined poses. CadTargets resolves a member in that posed scene. CadFrameCache is for direct preview rendering. Supply all image-affecting settings and overlay dependencies. Off-camera changes can affect reflections and indirect lighting, so use whole-scene dependencies for path tracing.
 
-Use CadPublication to stage a directory update, record product dependencies and swap the completed tree. Callers own validation, approval, product selection and the policy for retaining previous outputs. A valid receipt checks provenance and does not certify the geometry.
+Use CadPublication to overwrite the live publication tree and record product dependencies. Callers own validation, approval and product selection. A valid receipt checks provenance and does not certify the geometry.

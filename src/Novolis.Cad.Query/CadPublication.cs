@@ -1,9 +1,10 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Novolis.Cad.Query;
 
-/// <summary>Content receipts and a recoverable directory swap. Only explicitly supplied outputs are certified.</summary>
+/// <summary>Content receipts and a single live publication tree. Regeneration overwrites the tracked files.</summary>
 public static class CadPublication
 {
     public sealed record Receipt(string Model, string Digest, string Product, DateTimeOffset Generated,
@@ -60,7 +61,7 @@ public static class CadPublication
     }
 
     // Independent renderers can finish together. Wait only for the writer lock,
-    // never retry a failed prepare or swap operation.
+    // never retry a failed prepare operation.
     private static FileStream AcquireWriter(string path)
     {
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
@@ -82,69 +83,12 @@ public static class CadPublication
     public static void Update(string directory, Action<string> prepareAndVerify)
     {
         var live = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-        Directory.CreateDirectory(Path.GetDirectoryName(live)!);
-        using var guard = AcquireWriter(live+".publish.lock");
-        string stage = live+".stage-"+Guid.NewGuid().ToString("N"), backup = live+".previous";
-        if (Directory.Exists(backup)) throw new IOException("Recover previous publication first: "+backup);
-        Directory.CreateDirectory(stage);
-        try
-        {
-            if (Directory.Exists(live))
-            {
-                foreach (var file in Directory.EnumerateFiles(live,"*",SearchOption.AllDirectories))
-                {
-                    string target = Path.Combine(stage,Path.GetRelativePath(live,file));
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    File.Copy(file,target);
-                }
-            }
-            prepareAndVerify(stage);
-            if (Directory.Exists(live)) MoveDirectory(live,backup);
-            try { MoveDirectory(stage,live); }
-            catch
-            {
-                if (Directory.Exists(backup)) MoveDirectory(backup,live);
-                throw;
-            }
-            if (Directory.Exists(backup)) DeleteDirectory(backup);
-        }
-        finally { if (Directory.Exists(stage)) DeleteDirectory(stage); }
+        Directory.CreateDirectory(live);
+        using var guard = AcquireWriter(LockPath(live));
+        prepareAndVerify(live);
     }
 
-    // Windows indexers and virus scanners can hold a published tree briefly.
-    private static void MoveDirectory(string from, string to)
-    {
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        while (true)
-        {
-            try
-            {
-                Directory.Move(from, to);
-                return;
-            }
-            catch (IOException ex) when (elapsed.Elapsed < TimeSpan.FromMinutes(2) &&
-                (ex.HResult & 0xffff) is 5 or 32 or 33)
-            {
-                Thread.Sleep(200);
-            }
-        }
-    }
-
-    private static void DeleteDirectory(string path)
-    {
-        var elapsed = System.Diagnostics.Stopwatch.StartNew();
-        while (true)
-        {
-            try
-            {
-                Directory.Delete(path, true);
-                return;
-            }
-            catch (IOException ex) when (elapsed.Elapsed < TimeSpan.FromMinutes(2) &&
-                (ex.HResult & 0xffff) is 5 or 32 or 33)
-            {
-                Thread.Sleep(200);
-            }
-        }
-    }
+    private static string LockPath(string live) =>
+        Path.Combine(Path.GetTempPath(), "cad-publication-" +
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(live.ToLowerInvariant()))) + ".lock");
 }
