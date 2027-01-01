@@ -11,6 +11,69 @@ public static class CadDoors
         && (entity.OpeningType is "door" or "ramp" or "hatch" or "sliding"
             || entity.Leaves is { Count: > 0 });
 
+    /// <summary>Give every leafless door, hatch, ramp, or slider an operable leaf.</summary>
+    public static void EnsureLeaves(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        foreach (var entity in document.Entities)
+            EnsureLeaves(entity);
+    }
+
+    /// <summary>
+    /// Build a leaf from the opening footprint when the CAD file stored a hole
+    /// instead of a swinging or sliding leaf. Returns true when a leaf was added.
+    /// </summary>
+    public static bool EnsureLeaves(CadEntity opening)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        if (!IsDoor(opening) || opening.Leaves is { Count: > 0 })
+            return false;
+        if (!TryJambs(opening, out var hinge, out var latch))
+            return false;
+
+        var height = opening.Height > 0.05f ? opening.Height : 2.1f;
+        var thickness = opening.Thickness > 0.005f ? opening.Thickness : 0.04f;
+        var name = string.IsNullOrWhiteSpace(opening.Name) ? "OPENING" : opening.Name!;
+        CadLeaf leaf;
+        if (string.Equals(opening.OpeningType, "sliding", StringComparison.OrdinalIgnoreCase))
+        {
+            var along = SillAxis(hinge, latch);
+            leaf = SlideLeaf(name + "-LEAF", hinge, latch, height, thickness, "left", -along);
+        }
+        else if (IsDeckHatch(opening, height))
+        {
+            var along = SillAxis(hinge, latch);
+            leaf = RampLeaf(name, hinge, along, HorizontalDistance(hinge, latch), height, thickness, 90f);
+        }
+        else
+        {
+            leaf = ClassicLeaf(name + "-LEAF", hinge, latch, height, thickness, "left", "in", 90f);
+        }
+
+        opening.Leaves = [leaf];
+        SetOpenPercent(opening, InitialOpenPercent(opening));
+        return true;
+    }
+
+    /// <summary>Authored open percent from leafState, tags, or closed by default.</summary>
+    public static float InitialOpenPercent(CadEntity opening)
+    {
+        ArgumentNullException.ThrowIfNull(opening);
+        if (opening.Leaves is { Count: > 0 })
+            return OpenPercent(opening.Leaves[0]);
+        if (TryLeafState(opening, out var state))
+            return state.Equals("open", StringComparison.OrdinalIgnoreCase) ? 100f : 0f;
+        if (opening.Tags is { Count: > 0 })
+        {
+            if (opening.Tags.Any(tag => tag.Equals("closed", StringComparison.OrdinalIgnoreCase)))
+                return 0f;
+            if (opening.Tags.Any(tag => tag.Equals("open", StringComparison.OrdinalIgnoreCase)))
+                return 100f;
+        }
+
+        return 0f;
+    }
+
     public static CadEntity Classic(
         string name,
         Vector3 hinge,
@@ -410,5 +473,80 @@ public static class CadDoors
         var d = b - a;
         d.Y = 0f;
         return d.Length();
+    }
+
+    private static bool IsDeckHatch(CadEntity opening, float height) =>
+        string.Equals(opening.OpeningType, "hatch", StringComparison.OrdinalIgnoreCase)
+        && height < 1.5f
+        && FootprintYSpan(opening) < 0.15f;
+
+    private static float FootprintYSpan(CadEntity opening)
+    {
+        if (opening.Footprint is not { Count: > 0 })
+            return 0f;
+        var min = float.MaxValue;
+        var max = float.MinValue;
+        foreach (var point in opening.Footprint)
+        {
+            var y = CadVec.To(point).Y;
+            if (y < min) min = y;
+            if (y > max) max = y;
+        }
+
+        return max - min;
+    }
+
+    private static bool TryJambs(CadEntity opening, out Vector3 hinge, out Vector3 latch)
+    {
+        hinge = default;
+        latch = default;
+        var points = new List<Vector3>();
+        if (opening.Footprint is { Count: > 0 })
+        {
+            foreach (var point in opening.Footprint)
+                points.Add(CadVec.To(point));
+        }
+        else
+        {
+            if (opening.A is { Length: >= 3 })
+                points.Add(CadVec.To(opening.A));
+            if (opening.B is { Length: >= 3 })
+                points.Add(CadVec.To(opening.B));
+        }
+
+        if (points.Count < 2)
+            return false;
+
+        var sillY = points.Min(point => point.Y);
+        var sill = points.Where(point => MathF.Abs(point.Y - sillY) <= 0.05f).ToList();
+        if (sill.Count < 2)
+            sill = points;
+
+        var best = 0f;
+        for (var i = 0; i < sill.Count; i++)
+        {
+            for (var j = i + 1; j < sill.Count; j++)
+            {
+                var span = HorizontalDistance(sill[i], sill[j]);
+                if (span <= best)
+                    continue;
+                best = span;
+                hinge = sill[i];
+                latch = sill[j];
+            }
+        }
+
+        return best > 0.02f;
+    }
+
+    private static bool TryLeafState(CadEntity opening, out string state)
+    {
+        state = "";
+        if (opening.Properties is null)
+            return false;
+        if (!opening.Properties.TryGetValue("leafState", out var raw))
+            return false;
+        state = raw.ValueKind == JsonValueKind.String ? raw.GetString() ?? "" : raw.ToString();
+        return !string.IsNullOrWhiteSpace(state);
     }
 }

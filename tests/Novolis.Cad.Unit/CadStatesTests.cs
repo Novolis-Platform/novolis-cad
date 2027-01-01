@@ -133,6 +133,43 @@ public sealed class CadStatesTests
     }
 
     [Test]
+    public async Task LeaflessHatchAndLuminaire_AreDiscoverableStates()
+    {
+        var doc = Document();
+        var hatch = new CadEntity
+        {
+            Kind = "opening",
+            Name = "FOREHATCH",
+            OpeningType = "hatch",
+            Height = 0.8f,
+            LayerId = doc.Layers[0].Id,
+            Tags = ["opening", "hatch", "closed"],
+            Footprint = [[0.8f, 0f, 4.0f], [1.4f, 0f, 4.0f], [1.4f, 0f, 4.15f], [0.8f, 0f, 4.15f]],
+        };
+        var lamp = new CadEntity
+        {
+            Kind = CadEntityKinds.ToSchema(CadEntityKind.Box),
+            Name = "outfit-ACCESS-light-1",
+            LayerId = doc.Layers[0].Id,
+            Intensity = 0f,
+            Center = [0f, 2f, 0f],
+            HalfExtents = [0.16f, 0.035f, 0.12f],
+            Properties = new() { ["fitoutFunction"] = JsonSerializer.SerializeToElement("access trunk luminaire") },
+        };
+        doc.Entities.AddRange([hatch, lamp]);
+
+        var hatchChannel = CadStates.Discover(doc).Single(channel => channel.Kind == CadStateKind.Open);
+        await Assert.That(hatchChannel.Value).IsEqualTo(0f);
+        CadStates.Set(doc, hatchChannel.Id, 100f);
+        await Assert.That(hatch.Leaves!.Count).IsEqualTo(1);
+        await Assert.That(CadDoors.OpenPercent(hatch.Leaves[0])).IsEqualTo(100f);
+
+        var intensity = CadStates.Discover(doc).Single(channel => channel.Kind == CadStateKind.Intensity && channel.EntityId == lamp.Id);
+        CadStates.Set(doc, intensity.Id, 40f);
+        await Assert.That(lamp.Intensity).IsEqualTo(40f);
+    }
+
+    [Test]
     public async Task Session_SetStateTouchesDocument()
     {
         var session = CadSession.Create("states");

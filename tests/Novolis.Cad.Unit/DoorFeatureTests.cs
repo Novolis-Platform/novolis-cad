@@ -221,4 +221,26 @@ public sealed class DoorFeatureTests
         await Assert.That(CadDoors.TryClearSize(door, out _, out var shorter)).IsTrue();
         await Assert.That(shorter).IsEqualTo(2.0f).Within(1e-4f);
     }
+
+    [Test]
+    public async Task LeaflessHatch_EnsureLeavesMakesAnOperableLid()
+    {
+        var hatch = new CadEntity
+        {
+            Kind = "opening",
+            Name = "FOREHATCH",
+            OpeningType = "hatch",
+            Height = 0.8f,
+            Thickness = 0.04f,
+            Tags = ["opening", "hatch", "closed"],
+            Footprint = [[0.8f, 0f, 4.0f], [1.4f, 0f, 4.0f], [1.4f, 0f, 4.15f], [0.8f, 0f, 4.15f]],
+        };
+
+        await Assert.That(CadDoors.EnsureLeaves(hatch)).IsTrue();
+        await Assert.That(hatch.Leaves!.Count).IsEqualTo(1);
+        await Assert.That(CadDoors.OpenPercent(hatch.Leaves[0])).IsEqualTo(0f);
+        CadDoors.SetOpenPercent(hatch, 100f);
+        await Assert.That(CadDoors.OpenPercent(hatch.Leaves[0])).IsEqualTo(100f);
+        await Assert.That(CadOpeningTessellator.TryTessellate(hatch)).IsNotNull();
+    }
 }

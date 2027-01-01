@@ -44,6 +44,20 @@ public static class CadStates
                         leafIndex: i));
                 }
             }
+            else if (CadDoors.IsDoor(entity))
+            {
+                var kind = string.Equals(entity.OpeningType, "sliding", StringComparison.OrdinalIgnoreCase)
+                    ? CadStateKind.Slide
+                    : CadStateKind.Open;
+                channels.Add(Channel(
+                    CadStateIds.Leaf(key, 0, 1, kind),
+                    kind,
+                    CadStateUnit.Percent,
+                    0f,
+                    100f,
+                    CadDoors.InitialOpenPercent(entity),
+                    entity.Id));
+            }
 
             if (CadElevators.IsElevator(entity) && entity.Travel is not null)
             {
@@ -317,7 +331,9 @@ public static class CadStates
                 return;
             case CadStateKind.Open:
             case CadStateKind.Slide:
-                CadDoors.SetOpenPercent(RequireEntity(document, channel), value, channel.LeafIndex);
+                var door = RequireEntity(document, channel);
+                CadDoors.EnsureLeaves(door);
+                CadDoors.SetOpenPercent(door, value, channel.LeafIndex);
                 return;
             case CadStateKind.Travel:
                 CadElevators.SetPercent(RequireEntity(document, channel), value);
@@ -383,7 +399,26 @@ public static class CadStates
 
     private static bool IsLight(CadEntity entity) =>
         CadEntityKinds.Is(entity, CadEntityKind.Light)
-        || entity.Intensity > 0f;
+        || entity.Intensity > 0f
+        || IsLuminaire(entity);
+
+    private static bool IsLuminaire(CadEntity entity)
+    {
+        if (ContainsLightToken(entity.Name))
+            return true;
+        if (entity.Properties is null)
+            return false;
+        if (!entity.Properties.TryGetValue("fitoutFunction", out var raw))
+            return false;
+        var text = raw.ValueKind == System.Text.Json.JsonValueKind.String ? raw.GetString() : raw.ToString();
+        return ContainsLightToken(text);
+    }
+
+    private static bool ContainsLightToken(string? text) =>
+        !string.IsNullOrWhiteSpace(text)
+        && (text.Contains("light", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("lamp", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("luminaire", StringComparison.OrdinalIgnoreCase));
 
     private static float IntensityMax(CadEntity entity)
     {
