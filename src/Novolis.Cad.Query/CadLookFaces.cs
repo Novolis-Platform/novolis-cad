@@ -92,6 +92,28 @@ public static class CadLookFaces
         throw new InvalidOperationException($"Face '{name}' was not found on '{entity.Name ?? entity.Kind}'.");
     }
 
+    public static CadFaceInfo? Match(IReadOnlyList<CadFaceInfo> faces, Vector3 point, Vector3 normal)
+    {
+        ArgumentNullException.ThrowIfNull(faces);
+        CadFaceInfo? best = null;
+        var bestScore = float.PositiveInfinity;
+        var query = normal.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(normal);
+        foreach (var face in faces)
+        {
+            var faceNormal = face.Normal.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(face.Normal);
+            var dot = Vector3.Dot(faceNormal, query);
+            if (dot < 0.85f)
+                continue;
+            var score = Vector3.Distance(face.Origin, point) + (1f - dot) * 10f;
+            if (score >= bestScore)
+                continue;
+            bestScore = score;
+            best = face;
+        }
+
+        return best ?? Match(faces, normal);
+    }
+
     public static CadFaceInfo? Match(IReadOnlyList<CadFaceInfo> faces, Vector3 normal)
     {
         CadFaceInfo? best = null;
