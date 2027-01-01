@@ -64,6 +64,7 @@ public static class CadDocumentHierarchy
         else
             HoldUnplacedLeftovers(nest, byId);
 
+        NestByOwnership(root, byId);
         CollectIds(root);
         root.Children.RemoveAll(child => child.Children.Count == 0 && child.EntityIds.Count == 0);
         return root;
@@ -517,7 +518,7 @@ public static class CadDocumentHierarchy
             nodes[memberId] = instanceNode;
             if (!children.TryGetValue(memberId, out var members))
                 continue;
-            foreach (var child in members.OrderBy(candidate => candidate.Name ?? candidate.Kind, StringComparer.OrdinalIgnoreCase))
+            foreach (var child in members.OrderBy(candidate => candidate, Comparer<CadEntity>.Create(CadHierarchyOrder.Compare)))
             {
                 if (placed.Contains(child.Id))
                     continue;
@@ -527,7 +528,7 @@ public static class CadDocumentHierarchy
             }
         }
 
-        foreach (var entity in pending.OrderBy(candidate => candidate.Name ?? candidate.Kind, StringComparer.OrdinalIgnoreCase))
+        foreach (var entity in pending.OrderBy(candidate => candidate, Comparer<CadEntity>.Create(CadHierarchyOrder.Compare)))
         {
             if (placed.Contains(entity.Id) || !IsForestRoot(entity, pendingIds, owner))
                 continue;
@@ -933,7 +934,7 @@ public static class CadDocumentHierarchy
         };
         if (!children.TryGetValue(entity.Id, out var kids))
             return node;
-        foreach (var child in kids.OrderBy(candidate => candidate.Name ?? candidate.Kind, StringComparer.OrdinalIgnoreCase))
+        foreach (var child in kids.OrderBy(candidate => candidate, Comparer<CadEntity>.Create(CadHierarchyOrder.Compare)))
         {
             if (placed.Contains(child.Id))
                 continue;
@@ -975,6 +976,103 @@ public static class CadDocumentHierarchy
         }
 
         return null;
+    }
+
+    private static void NestByOwnership(
+        CadHierarchyNode root,
+        IReadOnlyDictionary<Guid, CadEntity> byId)
+    {
+        var nodes = new Dictionary<Guid, CadHierarchyNode>();
+        IndexEntityNodes(root, nodes);
+        foreach (var entity in byId.Values)
+        {
+            if (string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (CadEntityOwnership.ParentOf(entity) is not { } parentId)
+                continue;
+            if (!nodes.TryGetValue(entity.Id, out var child) || !nodes.TryGetValue(parentId, out var parent))
+                continue;
+            if (ReferenceEquals(child, parent) || ContainsNode(child, parent))
+                continue;
+            if (parent.Children.Contains(child))
+                continue;
+            if (!CadHierarchyEdit.HasUserParent(entity) && !SameAssembly(root, child, parent))
+                continue;
+            Detach(root, child);
+            parent.Children.Add(child);
+        }
+
+        SortOwnedChildren(root, byId);
+    }
+
+    private static void SortOwnedChildren(
+        CadHierarchyNode node,
+        IReadOnlyDictionary<Guid, CadEntity> byId)
+    {
+        if (node.Children.Count > 1
+            && node.Children.All(child => child.EntityId is { } id && byId.ContainsKey(id)))
+        {
+            node.Children.Sort((left, right) =>
+                CadHierarchyOrder.Compare(byId[left.EntityId!.Value], byId[right.EntityId!.Value]));
+        }
+
+        foreach (var child in node.Children)
+            SortOwnedChildren(child, byId);
+    }
+
+    private static bool SameAssembly(CadHierarchyNode root, CadHierarchyNode left, CadHierarchyNode right)
+    {
+        var leftHost = AssemblyOf(root, left);
+        var rightHost = AssemblyOf(root, right);
+        return leftHost is null || rightHost is null || ReferenceEquals(leftHost, rightHost);
+    }
+
+    private static CadHierarchyNode? AssemblyOf(CadHierarchyNode root, CadHierarchyNode node)
+    {
+        var path = new List<CadHierarchyNode>();
+        if (!FindNodePath(root, node, path))
+            return null;
+        for (var i = path.Count - 1; i >= 0; i--)
+        {
+            if (path[i].Kind == "assembly")
+                return path[i];
+        }
+
+        return null;
+    }
+
+    private static bool FindNodePath(CadHierarchyNode current, CadHierarchyNode target, List<CadHierarchyNode> path)
+    {
+        path.Add(current);
+        if (ReferenceEquals(current, target))
+            return true;
+        foreach (var child in current.Children)
+        {
+            if (FindNodePath(child, target, path))
+                return true;
+        }
+
+        path.RemoveAt(path.Count - 1);
+        return false;
+    }
+
+    private static bool ContainsNode(CadHierarchyNode root, CadHierarchyNode candidate)
+    {
+        foreach (var child in root.Children)
+        {
+            if (ReferenceEquals(child, candidate) || ContainsNode(child, candidate))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static void Detach(CadHierarchyNode root, CadHierarchyNode child)
+    {
+        if (root.Children.Remove(child))
+            return;
+        foreach (var node in root.Children)
+            Detach(node, child);
     }
 
     private static void CollectIds(CadHierarchyNode node)

@@ -28,6 +28,9 @@ public sealed class CadEntity : IJsonOnDeserialized
 
     public Guid? ParentId { get; set; }
 
+    /// <summary>Sibling order in the Objects hierarchy. Null keeps name order until the user reorders.</summary>
+    public int? Order { get; set; }
+
     /// <summary>
     /// Spaces this entity belongs to or bounds. A space entity is a member of itself.
     /// An entity may belong to more than one space.
