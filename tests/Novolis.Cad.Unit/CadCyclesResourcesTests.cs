@@ -104,4 +104,48 @@ public sealed class CadCyclesResourcesTests
         await Assert.That(finish.Surface).IsEqualTo(shade.Surface);
         await Assert.That(resources.Solids[0].Color.X).IsEqualTo(System.Math.Clamp(MathF.Round(shade.Albedo[0] * 255f), 0f, 255f));
     }
+
+    [Test]
+    public async Task Translate_EmissiveScreenWithoutIntensityStillSpills()
+    {
+        var session = CadSession.Create("screen");
+        session.Add(Body.Box(0.40f, 0.02f, 0.24f, "screen", [0.2f, 0.7f, 0.9f]), "screen");
+        var screen = session.RequireRoot("screen");
+        screen.Properties = new Dictionary<string, System.Text.Json.JsonElement>
+        {
+            ["emission"] = System.Text.Json.JsonSerializer.SerializeToElement(1.4f),
+        };
+
+        var resources = CadCyclesResources.Translate(session.Document);
+        await Assert.That(resources.Lights.Count).IsEqualTo(1);
+        await Assert.That(resources.Lights[0].Watts).IsGreaterThan(0);
+        await Assert.That(resources.Finish(resources.Solids[0]).Emission).IsEqualTo(1.4d).Within(0.0001);
+    }
+
+    [Test]
+    public async Task Translate_EmptyLightingDoesNotInventDefaultLights()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        var resources = CadCyclesResources.Translate(plate.Document);
+        await Assert.That(resources.Lights.Count).IsEqualTo(0);
+        await Assert.That(resources.Environment.SunIrradiance).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task Translate_FillWattsDoesNotAddALamp()
+    {
+        var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+        plate.Document.Environment = CadEnvironment.CreateDefault();
+        var view = CadCameras.ToView(new CadNamedCamera
+        {
+            Name = "hero",
+            Eye = [0.2f, 0.1f, -0.4f],
+            Target = [0f, 0f, 0f],
+            LensMm = 50,
+            FillWatts = 18,
+        });
+        var resources = CadCyclesResources.Translate(plate.Document);
+        await Assert.That(view.FillWatts).IsEqualTo(18);
+        await Assert.That(resources.Lights.Count).IsEqualTo(0);
+    }
 }

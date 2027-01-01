@@ -93,10 +93,15 @@ public static class CadSceneBridge
 
             ApplyWallSideMaterials(doc, root.Id, materials, entity, meshNode, library);
             doc.Nodes.Add(meshNode);
+
+            if (kind is not "light")
+                AddFixtureLight(doc, root.Id, entity, library.Resolve(entity));
         }
 
         if (options.EnsureStudioLights && !doc.Nodes.OfType<LightNode>().Any())
             EnsureStudioLights(doc, root.Id);
+
+        AddSun(doc, root.Id, CadEnvironment.Resolve(cad));
 
         if (doc.ActiveCameraId is null)
         {
@@ -310,6 +315,53 @@ public static class CadSceneBridge
             LightKind = kind,
             Intensity = entity.Intensity > 0 ? entity.Intensity : 1f,
             Transform = new SceneTransform { Position = [pos.X, pos.Y, pos.Z] },
+        });
+    }
+
+    private static void AddFixtureLight(SceneDocument doc, Guid rootId, CadEntity entity, CadResolvedMaterial material)
+    {
+        float watts = entity.Intensity;
+        if (watts <= 0f && material.Emission > 0f)
+        {
+            float area = 0.04f;
+            if (CadBoxGeometry.TryGetBox(entity, out _, out var half))
+                area = MathF.Max(0.01f, 4f * half.X * half.Z);
+            watts = material.Emission * area * 80f;
+        }
+
+        if (watts <= 0f)
+            return;
+
+        var pos = entity.Center is not null
+            ? CadVec.To(entity.Center)
+            : CadBoxGeometry.TryGetBox(entity, out var center, out _)
+                ? center
+                : Vector3.Zero;
+        doc.Nodes.Add(new LightNode
+        {
+            Name = string.IsNullOrWhiteSpace(entity.Name) ? "Fixture" : entity.Name!,
+            ParentId = rootId,
+            LightKind = LightKind.Area,
+            Intensity = watts,
+            Transform = new SceneTransform { Position = [pos.X, pos.Y, pos.Z] },
+        });
+    }
+
+    private static void AddSun(SceneDocument doc, Guid rootId, CadEnvironment environment)
+    {
+        if (environment.SunIrradiance <= 0f)
+            return;
+        var toward = environment.ResolveSunDirection();
+        doc.Nodes.Add(new LightNode
+        {
+            Name = "Sun",
+            ParentId = rootId,
+            LightKind = LightKind.Infinite,
+            Intensity = environment.SunIrradiance,
+            Transform = new SceneTransform
+            {
+                Position = [toward.X * 40f, toward.Y * 40f, toward.Z * 40f],
+            },
         });
     }
 

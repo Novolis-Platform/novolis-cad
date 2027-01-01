@@ -33,7 +33,7 @@ public sealed class CadRaylibTests
     }
 
     [Test]
-    public async Task DefaultVolumes_StayEmptyForPartsAndCoverSpaces()
+    public async Task DefaultVolumes_StayEmptyForPartsAndSpaces()
     {
         var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
         var partSolids = CadTourSolids.Remaining(plate.Document);
@@ -49,8 +49,7 @@ public sealed class CadRaylibTests
         });
         var roomSolids = CadTourSolids.Remaining(room.Document);
         var volumes = CadRaylib.DefaultVolumes(room.Document, roomSolids);
-        await Assert.That(volumes.Length).IsEqualTo(1);
-        await Assert.That(volumes[0].Half.X).IsGreaterThan(1.5f);
+        await Assert.That(volumes.Length).IsEqualTo(0);
     }
 
     [Test]

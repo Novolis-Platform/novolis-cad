@@ -185,10 +185,11 @@ public sealed class CadEntity : IJsonOnDeserialized
 
     public List<int>? MeshIndices { get; set; }
 
-    /// <summary>Preview light intensity / type extras.</summary>
+    /// <summary>Fixture power in watts. Intensity solids become area lights for Raylib and Cycles.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public float Intensity { get; set; }
 
+    /// <summary>Lamp kind. Area panels are the default fixture.</summary>
     public string? LightType { get; set; }
 
     /// <summary>True when the entity is drawn. Omitted from JSON when true.</summary>

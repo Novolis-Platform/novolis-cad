@@ -115,7 +115,7 @@ public sealed class CadTessellationTests
 
         await Assert.That(scene.Nodes.OfType<CameraNode>().Count()).IsEqualTo(1);
         await Assert.That(scene.ActiveCameraId).IsNotNull();
-        await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(1);
+        await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(2);
         await Assert.That(scene.Nodes.OfType<MaterialNode>().Any(m => m.Name == "Steel")).IsTrue();
         await Assert.That(scene.Nodes.OfType<MeshNode>().Any(m => m.Name == "Cabin")).IsTrue();
     }

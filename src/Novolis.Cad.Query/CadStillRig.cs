@@ -31,9 +31,8 @@ public static class CadStillRig
     {
         var (_, _, center, size) = Bounds(solids);
         var distance = MathF.Max(0.12f, size * 1.8f);
-        var fill = size < 1f ? 1.0 : System.Math.Max(1.0, size * 1.5);
         var wanted = names is { Count: > 0 } ? names : ["iso", "front", "top"];
-        return wanted.Select(name => View(name, center, distance, fill)).ToArray();
+        return wanted.Select(name => View(name, center, distance)).ToArray();
     }
 
     public static CadAreaLight[] DefaultLights(IReadOnlyList<CadTourSolid> solids)
@@ -72,7 +71,7 @@ public static class CadStillRig
         throw new ArgumentException("Preset must be preview, interactive, standard, cinematic, or hero.");
     }
 
-    private static CadRenderView View(string name, Vector3 center, float distance, double fill)
+    private static CadRenderView View(string name, Vector3 center, float distance)
     {
         var key = name.Trim().ToLowerInvariant();
         var eye = key switch
@@ -88,6 +87,6 @@ public static class CadStillRig
         };
         if (eye == center)
             throw new InvalidOperationException("Camera eye collapsed onto the subject.");
-        return new CadRenderView(key, eye, center, 35, fill);
+        return new CadRenderView(key, eye, center, 35);
     }
 }

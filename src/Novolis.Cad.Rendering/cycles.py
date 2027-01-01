@@ -122,15 +122,28 @@ else:
     s.render.image_settings.file_format = "PNG"
     s.view_settings.view_transform = "AgX"
     s.view_settings.look = "AgX - Medium High Contrast"
+    env = data.pop("environment", None) or {}
+    sky = env.get("skyColor") or [0.46, 0.58, 0.74]
+    sky_strength = float(env.get("skyStrength") if env.get("skyStrength") is not None else 0.42)
     s.world = bpy.data.worlds.new("World")
     s.world.use_nodes = True
     background = s.world.node_tree.nodes["Background"]
-    background.inputs[0].default_value = (0.42, 0.48, 0.56, 1.0)
-    background.inputs[1].default_value = 0.85
-
+    background.inputs[0].default_value = (float(sky[0]), float(sky[1]), float(sky[2]), 1.0)
+    background.inputs[1].default_value = sky_strength
     def link(obj):
         s.collection.objects.link(obj)
         return obj
+
+    sun_dir = env.get("sunDirection") or [0.42, -0.46, 0.78]
+    sun = bpy.data.lights.new("Sun", "SUN")
+    sun.energy = float(env.get("sunIrradiance") if env.get("sunIrradiance") is not None else 4.2)
+    sun.angle = 0.009
+    sun_obj = link(bpy.data.objects.new("Sun", sun))
+    sun_obj.visible_camera = False
+    toward = Vector((float(sun_dir[0]), float(sun_dir[1]), float(sun_dir[2])))
+    if toward.length < 1e-6:
+        toward = Vector((0.42, -0.46, 0.78))
+    sun_obj.rotation_euler = (-toward.normalized()).to_track_quat("-Z", "Y").to_euler()
 
     materials = {}
 
@@ -283,10 +296,6 @@ else:
     cam.clip_start = 0.025
     cam.sensor_fit = "HORIZONTAL"
     cam.sensor_width = 36
-    fill = bpy.data.lights.new("Fill", "POINT")
-    fill.shadow_soft_size = 0.24
-    lamp = link(bpy.data.objects.new("Fill", fill))
-    lamp.visible_camera = False
     for i, entry in pending:
         entry_view = views[i]
         label, pos, aim, lens, watts = entry_view[:5]
@@ -306,8 +315,6 @@ else:
                 hidden = j not in visible
                 obj.hide_render = hidden
                 obj.hide_viewport = hidden
-        lamp.location = pos
-        fill.energy = watts
         cam.lens = lens
         cam.clip_start = near
         if far:

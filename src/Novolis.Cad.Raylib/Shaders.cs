@@ -80,10 +80,11 @@ internal static class Shaders
         uniform sampler2DArrayShadow depths;
         uniform sampler3D irradiance;
         uniform vec3 gridOrigin,gridExtent;
-        uniform int count,enhanced,regions;
+        uniform int count,enhanced,regions,sunLayer;
         uniform vec3 eye,mid[16],spanBox[16],bounce[16];
-        uniform vec3 forwardDir,rightDir;
+        uniform vec3 forwardDir,rightDir,sunDir,sunTint,skyColor,sunEye,sunAxis,sunSide;
         uniform vec2 lens,depthClip;
+        uniform float sunWatts,skyStrength;
         vec3 environment(vec3 start,vec3 ray,vec3 sky){
             vec3 up=cross(forwardDir,rightDir);
             float stepSize=.025;
@@ -111,7 +112,7 @@ internal static class Shaders
             ivec2 pixel=ivec2(gl_FragCoord.xy);
             vec4 a=texelFetch(layer0,pixel,0),b=texelFetch(layer1,pixel,0),c=texelFetch(layer2,pixel,0);
             vec3 p=a.xyz,n=b.xyz,v=normalize(-p);
-            if(dot(n,n)<.2){frag=vec4(.016,.023,.038,1);return;}
+            if(dot(n,n)<.2){frag=vec4(skyColor*max(skyStrength,.18),1);return;}
             bool display=a.w<0.;
             bool smoothed=b.w<0.;
             float metal=max(a.w,0.),rough=clamp(smoothed?-1.-b.w:b.w,.07,1.);
@@ -131,16 +132,38 @@ internal static class Shaders
                 ao+=max(0.,dot(d,n)-.004)/(dist+.001)*(1.-smoothstep(.08,.55,dist));
             }
             float occlusion=clamp(1.-ao*.129,.22,1.);
-            vec3 dif=vec3(.095,.11,.13)*(.89+.11*n.y);
+            vec3 dif=vec3(0.);
             for(int j=0;j<regions;j++){
                 vec3 d=spanBox[j]-abs(eye+p-mid[j]);
                 float weight=smoothstep(-.23,.23,min(d.x,min(d.y,d.z)));
                 dif+=bounce[j]*weight*(.95+.22*n.y);
             }
             vec3 energy=texture(irradiance,(eye+p+.12*n-gridOrigin)/gridExtent).rgb;
-            dif=dif*.68+1.14*energy/(1.+.75*energy);
+            dif+=1.14*energy/(1.+.75*energy);
+            dif+=skyColor*skyStrength*(.42+.58*max(n.y,0.));
             vec3 spec=vec3(0.);
             float power=(2./(rough*rough)-1.)*(1.-.45*abs(aniso));
+            vec3 sun=normalize(sunDir);
+            float sunNl=max(dot(n,sun),0.);
+            if(sunWatts>0. && sunNl>0.){
+                float vis=1.;
+                if(sunLayer>=0){
+                    vec3 d=sunEye-p;
+                    float z=dot(-d,sunAxis);
+                    if(z>.02){
+                        vec2 uv=.5-.115*vec2(dot(d,sunSide),dot(d,cross(sunAxis,sunSide)))/z;
+                        float edge=max(abs(uv.x-.5),abs(uv.y-.5));
+                        if(edge<.5){
+                            float ref=depthClip.x-depthClip.y/z-.0008;
+                            vis=texture(depths,vec4(uv,float(sunLayer),ref));
+                            vis*=1.-smoothstep(.4,.5,edge);
+                        }
+                    }
+                }
+                vec3 light=sunTint*sunWatts*.18*vis;
+                dif+=sunNl*light;
+                spec+=light*sunNl*pow(max(dot(normalize(v+sun),n),0.),power)*(power+2.)*.09;
+            }
             for(int i=0;i<count;i++){
                 vec3 d=lamp[i]-p;
                 float dd=dot(d,d);
@@ -174,7 +197,7 @@ internal static class Shaders
                 spec+=light*nl*pow(h,power)*(power+2.)*.09;
             }
             vec3 reflection=reflect(-v,n);
-            vec3 ambient=mix(vec3(.022,.035,.052),vec3(1.8,1.96,2.2),smoothstep(.22,.6,reflection.y));
+            vec3 ambient=skyColor*skyStrength*(.35+.65*smoothstep(-.1,.7,reflection.y));
             if(metal>.5 || rough<.3)ambient=mix(ambient,environment(p+n*.025,reflection,ambient),.58);
             // Rough dielectric finishes scatter the environment over a wider lobe.
             ambient*=1.-.83*(1.-metal)*smoothstep(.32,.78,rough);

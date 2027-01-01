@@ -29,7 +29,7 @@ public sealed class CadNamedCamera
 
     public double? Far { get; set; }
 
-    /// <summary>Optional still fill lamp at the eye, in watts.</summary>
+    /// <summary>Legacy camera-eye fill, in watts. Readers keep the field; render paths ignore it.</summary>
     public double FillWatts { get; set; }
 
     /// <summary>Optional job tag used to select a subset of cameras.</summary>

@@ -8,7 +8,7 @@ namespace Novolis.Cad.Raylib;
 
 /// <summary>
 /// Tessellates remaining CAD roots and writes Raylib stills or movies.
-/// Same remaining-root path as Cycles; cameras, lamps, and bounce scale to the document.
+/// Same remaining-root path as Cycles; cameras, lamps, and sun/sky come from the CAD document.
 /// </summary>
 public static class CadRaylib
 {
@@ -24,7 +24,7 @@ public static class CadRaylib
     /// Writes named PNG stills for a CAD document. The scene is uploaded once, then each
     /// camera only changes pose. Sibling <c>&lt;model-name&gt;.cameras.json</c> cameras are
     /// used when present. Default views are iso, front, and top.
-    /// Documents with spaces get one bounce volume unless <paramref name="volumes"/> is supplied.
+    /// Caller-supplied bounce volumes stay optional. Default volumes are empty.
     /// </summary>
     public static IReadOnlyList<string> RenderDocument(
         string folder,
@@ -134,19 +134,12 @@ public static class CadRaylib
         return loaded.Select(ToVolume).ToArray();
     }
 
-    /// <summary>One bounce box covering a document that already has spaces. Parts stay unboxed.</summary>
+    /// <summary>Default bounce volumes are empty. Indirect light comes from fixtures, emission, and sun/sky.</summary>
     public static AmbientVolume[] DefaultVolumes(CadDocument document, IReadOnlyList<CadTourSolid> solids)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(solids);
-        if (!document.Entities.Any(entity => CadEntityKinds.Is(entity, CadEntityKind.Space)))
-            return [];
-        var (min, max, center, size) = CadStillRig.Bounds(solids);
-        var half = (max - min) * 0.5f + new Vector3(0.15f);
-        var irradiance = size > 8f
-            ? new Vector3(0.12f, 0.12f, 0.11f)
-            : new Vector3(0.18f, 0.17f, 0.16f);
-        return [new AmbientVolume(center, half, irradiance)];
+        return [];
     }
 
     internal static PreparedScene Prepare(
@@ -166,8 +159,6 @@ public static class CadRaylib
 
         var resources = CadCyclesResources.Translate(document, solids);
         var lights = resources.Lights.Where(light => light.Watts > 0).ToArray();
-        if (lights.Length == 0)
-            lights = CadStillRig.DefaultLights(resources.Solids);
 
         var camerasResolved = namedStills
             ? CadCameras.Resolve(document, resources.Solids, cameras, views, group)

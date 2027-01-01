@@ -111,7 +111,8 @@ public sealed class CadSceneBridgeTests
         await Assert.That(scene.Nodes.OfType<MaterialNode>().Any(material => material.RecipeId == "cad.stock.concrete")).IsTrue();
         await Assert.That(scene.CadLinks).IsNotNull();
         await Assert.That(scene.CadLinks!.Count).IsEqualTo(1);
-        await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(3);
+        await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(4);
+        await Assert.That(scene.Nodes.OfType<LightNode>().Any(light => light.Name == "Sun")).IsTrue();
 
         var tmp = Path.Combine(Path.GetTempPath(), $"cad-bridge-{Guid.NewGuid():N}.nov3djson");
         try

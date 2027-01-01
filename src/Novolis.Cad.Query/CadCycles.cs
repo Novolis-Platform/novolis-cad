@@ -12,7 +12,7 @@ public static class CadCycles
     => Render(folder, solids, finish, lights, views, new RenderOptions(width, height, samples));
 
   /// <summary>
-  /// Tessellates remaining roots once, lights the subject from its bounds, and writes one Cycles still per camera.
+  /// Tessellates remaining roots once, lights the subject from CAD fixtures and sun/sky, and writes one Cycles still per camera.
   /// Sibling cameras are used when present. Default views are iso, front, and top. Default preset is Preview.
   /// </summary>
   public static IReadOnlyList<string> RenderDocument(
@@ -38,10 +38,10 @@ public static class CadCycles
       throw new InvalidOperationException("Document has no drawable mesh.");
 
     var resolved = CadCameras.Resolve(document, resources.Solids, cameras, views, group);
-    var lights = resources.Lights.Count > 0 ? resources.Lights : CadStillRig.DefaultLights(resources.Solids);
+    var lights = resources.Lights;
     var quality = options ?? RenderOptions.For(preset);
     quality = quality with { CacheDirectory = quality.CacheDirectory ?? Path.Combine(folder, "cache") };
-    Render(folder, resources.Solids, resources.Finish, lights, resolved, quality, ready, cancellation);
+    Render(folder, resources.Solids, resources.Finish, lights, resolved, quality, ready, cancellation, resources.Environment);
     return resolved.Select(view => Path.Combine(Path.GetFullPath(folder), view.Name + ".png")).ToArray();
   }
 
@@ -60,12 +60,13 @@ public static class CadCycles
     ArgumentNullException.ThrowIfNull(document);
     var resources = CadCyclesResources.Translate(document, solids, overlay);
     var lights = environment is null ? resources.Lights : resources.Lights.Concat(environment);
-    Render(folder, resources.Solids, resources.Finish, lights, views, options, ready, cancellation);
+    Render(folder, resources.Solids, resources.Finish, lights, views, options, ready, cancellation, resources.Environment);
   }
 
   public static void Render(string folder, IEnumerable<CadTourSolid> solids, Func<CadTourSolid, CadFinish> finish,
       IEnumerable<CadAreaLight> lights, IReadOnlyList<CadRenderView> views, RenderOptions options,
-      Action<string>? ready = null, CancellationToken cancellation = default)
+      Action<string>? ready = null, CancellationToken cancellation = default,
+      CadEnvironment? environment = null)
   {
     if (views.Count == 0 || views.Select(v => v.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != views.Count ||
     views.Any(v => string.IsNullOrWhiteSpace(v.Name) || v.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || v.Eye == v.Target || v.LensMm <= 0))
@@ -92,13 +93,14 @@ public static class CadCycles
       lights = lightMap.Order.Select(i => rig[i]).Select(l => new object[] { XYZ(l.Eye), XYZ(l.Target), l.Watts, l.Width, l.Height, new[] { l.Tint.X, l.Tint.Y, l.Tint.Z } }),
       views = views.Select(v => new object[]
       {
-        v.Name, XYZ(v.Eye), XYZ(v.Target), v.LensMm, v.FillWatts,
+        v.Name, XYZ(v.Eye), XYZ(v.Target), v.LensMm, 0d,
         v.Near ?? 0.025, v.Far ?? 0, v.Up is { } up ? XYZ(up) : Array.Empty<float>(),
         v.Aspect ?? 0,
       }),
       objects = objectMap.Order.Select(i => geometry[i]).Select(o => new { n = o.Name, v = o.Vertices.Select(XYZ), ix = o.Indices, rgb = (int)o.Color.X << 16 | (int)o.Color.Y << 8 | (int)o.Color.Z, material = finish(o) }),
       keep = keep.Select(item => item.Objects.Select(i => objectMap.Index[i]).ToArray()).ToArray(),
-      lightKeep = keep.Select(item => item.Lights.Select(i => lightMap.Index[i]).ToArray()).ToArray()
+      lightKeep = keep.Select(item => item.Lights.Select(i => lightMap.Index[i]).ToArray()).ToArray(),
+      environment = PackEnvironment(environment ?? CadEnvironment.CreateDefault()),
     };
     CyclesBatch.Run(folder, options, scene, views.Select(v => v.Name).ToArray(), ready, cancellation);
   }
@@ -111,17 +113,31 @@ public static class CadCycles
     return (order, index);
   }
 
+  static object PackEnvironment(CadEnvironment environment)
+  {
+    var sun = environment.ResolveSunDirection();
+    var sky = environment.ResolveSkyColor();
+    return new
+    {
+      sunDirection = new[] { sun.X, -sun.Z, sun.Y },
+      sunIrradiance = environment.SunIrradiance,
+      skyColor = new[] { sky.X, sky.Y, sky.Z },
+      skyStrength = environment.SkyStrength,
+    };
+  }
+
   public static void Benchmark(string folder, CadDocument document, IEnumerable<CadTourSolid> solids,
       IReadOnlyList<CadRenderView> views, RenderPreset preset = RenderPreset.Interactive,
       Func<CadTourSolid, CadFinish?>? overlay = null)
   {
     var resources = CadCyclesResources.Translate(document, solids, overlay);
-    Benchmark(folder, resources.Solids, resources.Finish, resources.Lights, views, preset);
+    Benchmark(folder, resources.Solids, resources.Finish, resources.Lights, views, preset, resources.Environment);
   }
 
   /// <summary>Compare identical uncached batches with a repeated single-worker baseline.</summary>
   public static void Benchmark(string folder, IEnumerable<CadTourSolid> solids, Func<CadTourSolid, CadFinish> finish,
-      IEnumerable<CadAreaLight> lights, IReadOnlyList<CadRenderView> views, RenderPreset preset = RenderPreset.Interactive)
+      IEnumerable<CadAreaLight> lights, IReadOnlyList<CadRenderView> views, RenderPreset preset = RenderPreset.Interactive,
+      CadEnvironment? environment = null)
   {
     if (views.Count < 2) throw new ArgumentException("Use at least two benchmark views.", nameof(views));
     var geometry = solids.ToArray();
@@ -132,7 +148,7 @@ public static class CadCycles
     {
       var options = RenderOptions.For(preset) with { Device = device, Workers = workers };
       var clock = System.Diagnostics.Stopwatch.StartNew();
-      Render(folder, geometry, finish, rig, views, options);
+      Render(folder, geometry, finish, rig, views, options, environment: environment);
       clock.Stop();
       var row = FormattableString.Invariant($"{device},{workers},{views.Count},{clock.Elapsed.TotalSeconds:F3}");
       Console.WriteLine("BENCH " + row);

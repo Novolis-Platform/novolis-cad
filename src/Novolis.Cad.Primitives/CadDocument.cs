@@ -50,6 +50,9 @@ public sealed class CadDocument
 
     public CadCamera Camera { get; set; } = new();
 
+    /// <summary>Sun and sky used by Raylib and Cycles. Omitted documents use the default daylight environment.</summary>
+    public CadEnvironment? Environment { get; set; }
+
     /// <summary>Named configurations and authored limits for movable CAD state.</summary>
     public CadDocumentStates? States { get; set; }
 

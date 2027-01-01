@@ -221,7 +221,7 @@ public sealed class PublicApiCoverageTests
         await Assert.That(scene.Name).IsEqualTo("Cad Bridge");
         await Assert.That(scene.ActiveCameraId).IsNotNull();
         await Assert.That(scene.Nodes.OfType<CameraNode>().Count()).IsEqualTo(1);
-        await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(3);
+        await Assert.That(scene.Nodes.OfType<LightNode>().Count()).IsEqualTo(4);
         await Assert.That(scene.Nodes.OfType<MeshNode>().Count()).IsEqualTo(3);
         await Assert.That(scene.Nodes.OfType<MaterialNode>().Any(m => m.Name == "Paint")).IsTrue();
     }

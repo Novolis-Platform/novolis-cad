@@ -112,6 +112,11 @@ public static class CadStills
             hash.AppendData(System.Text.Encoding.UTF8.GetBytes(CadFingerprints.Of(scene.Finish(solid))));
         }
 
+        hash.AppendData(BitConverter.GetBytes(scene.Environment.SunIrradiance));
+        hash.AppendData(BitConverter.GetBytes(scene.Environment.SkyStrength));
+        Append(hash, scene.Environment.ResolveSunDirection());
+        Append(hash, scene.Environment.ResolveSkyColor());
+
         foreach (var light in lights)
         {
             Append(hash, light.Eye);

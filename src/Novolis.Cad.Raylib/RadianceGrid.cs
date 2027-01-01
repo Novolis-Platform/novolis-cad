@@ -26,6 +26,14 @@ sealed class RadianceGrid
         energy=new V[w*h*d];
     }
 
+    public void Deposit(V source,V flux)
+    {
+        var cell=(source-origin)/extent*new V(w,h,d);
+        int x=(int)cell.X,y=(int)cell.Y,t=(int)cell.Z;
+        if(x<0||x>=w||y<0||y>=h||t<0||t>=d)return;
+        energy[(t*h+y)*w+x]+=flux;
+    }
+
     public void Scatter(V source,V axis,V right,V flux,float[] depth,int size,float depthBias,float depthScale)
     {
         var up=V.Cross(axis,right);

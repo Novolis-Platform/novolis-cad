@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Novolis.Cad.Primitives;
 using Novolis.Cad.Query;
 using Novolis.Raylib.Windowing;
 using Silk.NET.OpenGL;
@@ -37,6 +38,10 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     readonly List<(uint texture,int first,uint count)> batches = [];
     CadAreaLight[] lights;
     CadTourSolid[] solids;
+    CadCyclesResources scene;
+    CadEnvironment environment;
+    V sunEye,sunAxis,sunSide;
+    int sunLayer=-1;
     int regions;
     bool disposed;
     bool ownsGate;
@@ -64,8 +69,11 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         shadowSize=interactive?192:384;
         this.width=width;
         this.height=height;
+        this.scene=scene;
+        environment=scene.Environment;
         lights=SelectLights(sources);
         solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
+        PlaceSun();
         Monitor.Enter(RaylibGate);
         ownsGate=true;
         try
@@ -88,6 +96,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.UseProgram(composite);
             gl.Uniform2(gl.GetUniformLocation(composite,"depthClip"),DepthBias,DepthScale);
             ApplyVolumes(volumes);
+            ApplyEnvironment();
             // The window manager may clamp even a hidden window to the desktop size.
             readback=gl.GenFramebuffer();
             gl.BindFramebuffer(FramebufferTarget.Framebuffer,readback);
@@ -205,6 +214,31 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         return chosen;
     }
 
+    void PlaceSun()
+    {
+        var toward=environment.ResolveSunDirection();
+        var (_,_,center,size)=CadStillRig.Bounds(solids.Length==0?[new CadTourSolid([V.Zero],[0],V.Zero,V.One,V.One,"",Guid.Empty)]:solids);
+        sunEye=center+toward*MathF.Max(size*2.4f,6f);
+        sunAxis=V.Normalize(center-sunEye);
+        sunSide=Side(sunAxis);
+        sunLayer=-1;
+    }
+
+    void ApplyEnvironment()
+    {
+        var sky=environment.ResolveSkyColor();
+        gl.UseProgram(composite);
+        gl.Uniform3(gl.GetUniformLocation(composite,"sunDir"),environment.ResolveSunDirection());
+        gl.Uniform3(gl.GetUniformLocation(composite,"sunTint"),new V(1f,0.97f,0.92f));
+        gl.Uniform3(gl.GetUniformLocation(composite,"skyColor"),sky);
+        gl.Uniform1(gl.GetUniformLocation(composite,"sunWatts"),environment.SunIrradiance);
+        gl.Uniform1(gl.GetUniformLocation(composite,"skyStrength"),environment.SkyStrength);
+        gl.Uniform3(gl.GetUniformLocation(composite,"sunEye"),sunEye);
+        gl.Uniform3(gl.GetUniformLocation(composite,"sunAxis"),sunAxis);
+        gl.Uniform3(gl.GetUniformLocation(composite,"sunSide"),sunSide);
+        gl.Uniform1(gl.GetUniformLocation(composite,"sunLayer"),sunLayer);
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     readonly record struct Vertex(V Position,V Normal,V Color,Vector2 UV,Vector4 Surface,Vector4 Lobe,Vector4 Film);
 
@@ -292,7 +326,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         BindContext();
         shadows=gl.GenTexture();
         gl.BindTexture(TextureTarget.Texture2DArray,shadows);
-        gl.TexImage3D(TextureTarget.Texture2DArray,0,InternalFormat.DepthComponent24,(uint)shadowSize,(uint)shadowSize,(uint)System.Math.Max(1,lights.Length),0,PixelFormat.DepthComponent,PixelType.Float,null);
+        gl.TexImage3D(TextureTarget.Texture2DArray,0,InternalFormat.DepthComponent24,(uint)shadowSize,(uint)shadowSize,(uint)System.Math.Max(1,lights.Length+1),0,PixelFormat.DepthComponent,PixelType.Float,null);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureCompareMode,(int)GLEnum.CompareRefToTexture);
@@ -315,10 +349,10 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(irradiance!=0){gl.DeleteTexture(irradiance);irradiance=0;}
         gl.GetInteger(GetPName.MaxArrayTextureLayers,out int limit);
         if(limit<=0)throw new InvalidOperationException("Raylib GL context is not current");
-        if(lights.Length>limit)throw new InvalidOperationException("Shadow array capacity exceeded");
+        if(lights.Length+1>limit)throw new InvalidOperationException("Shadow array capacity exceeded");
         shadows=gl.GenTexture();
         gl.BindTexture(TextureTarget.Texture2DArray,shadows);
-        gl.TexImage3D(TextureTarget.Texture2DArray,0,InternalFormat.DepthComponent24,(uint)shadowSize,(uint)shadowSize,(uint)System.Math.Max(1,lights.Length),0,PixelFormat.DepthComponent,PixelType.Float,null);
+        gl.TexImage3D(TextureTarget.Texture2DArray,0,InternalFormat.DepthComponent24,(uint)shadowSize,(uint)shadowSize,(uint)System.Math.Max(1,lights.Length+1),0,PixelFormat.DepthComponent,PixelType.Float,null);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMinFilter,(int)GLEnum.Linear);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
         gl.TexParameter(TextureTarget.Texture2DArray,TextureParameterName.TextureCompareMode,(int)GLEnum.CompareRefToTexture);
@@ -332,7 +366,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.UseProgram(shader);
         gl.Uniform2(gl.GetUniformLocation(shader,"lens"),.23f,.23f);
         gl.Uniform2(gl.GetUniformLocation(shader,"clip"),ClipA,-ClipC);
-        var grid=new RadianceGrid(lights.Select(x=>x.Eye));
+        var emitters=solids.Where(s=>scene.Finish(s).Emission>0).Select(s=>s.Center);
+        var grid=new RadianceGrid(lights.Select(x=>x.Eye).Concat(emitters).Append(sunEye));
         float[] distances=new float[shadowSize*shadowSize];
         for(int i=0;i<lights.Length;i++)
         {
@@ -348,6 +383,21 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                 gl.ReadPixels(0,0,(uint)shadowSize,(uint)shadowSize,PixelFormat.DepthComponent,PixelType.Float,values);
             grid.Scatter(l.Eye,axis,Side(axis),l.Tint*(float)l.Watts,distances,shadowSize,DepthBias,DepthScale);
         }
+        foreach(var solid in solids)
+        {
+            var finish=scene.Finish(solid);
+            if(finish.Emission<=0)continue;
+            var area=MathF.Max(0.01f,4f*solid.Half.X*solid.Half.Z);
+            grid.Deposit(solid.Center,solid.Color/255f*(float)finish.Emission*area*18f);
+        }
+        sunLayer=lights.Length;
+        gl.FramebufferTextureLayer(FramebufferTarget.Framebuffer,FramebufferAttachment.DepthAttachment,shadows,0,sunLayer);
+        gl.Clear(ClearBufferMask.DepthBufferBit);
+        gl.Uniform3(gl.GetUniformLocation(shader,"eye"),sunEye);
+        gl.Uniform3(gl.GetUniformLocation(shader,"forwardDir"),sunAxis);
+        gl.Uniform3(gl.GetUniformLocation(shader,"rightDir"),sunSide);
+        gl.DrawArrays(PrimitiveType.Triangles,0,(uint)batches.Sum(b=>(int)b.count));
+        ApplyEnvironment();
         irradiance=grid.Upload(gl,composite);
         gl.DeleteFramebuffer(pass);
         gl.DeleteProgram(shader);
@@ -368,9 +418,13 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(volumes?.Count>16)throw new ArgumentOutOfRangeException(nameof(volumes));
         BindContext();
         ReleaseScene();
+        this.scene=scene;
+        environment=scene.Environment;
         lights=SelectLights(sources);
         solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
+        PlaceSun();
         ApplyVolumes(volumes);
+        ApplyEnvironment();
         gl.BindVertexArray(array);
         gl.BindBuffer(BufferTargetARB.ArrayBuffer,buffer);
         Upload(scene,folder);
@@ -491,6 +545,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             j++;
         }
         gl.Uniform1(gl.GetUniformLocation(composite,"count"),j);
+        gl.Uniform3(gl.GetUniformLocation(composite,"sunEye"),sunEye-view.Eye);
+        gl.Uniform1(gl.GetUniformLocation(composite,"sunLayer"),sunLayer);
         gl.DrawArrays(PrimitiveType.Triangles,0,3);
         gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer,readback);
         gl.BlitFramebuffer(0,0,width*scale,height*scale,0,0,width,height,ClearBufferMask.ColorBufferBit,BlitFramebufferFilter.Linear);
