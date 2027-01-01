@@ -108,6 +108,43 @@ public sealed class CadRaylibTests
 
     [Test]
     [NotInParallel("cad-raylib-gpu")]
+    public async Task Render_LoadsFileAndWritesSiblingCameras()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var plate = Body.Box(0.080f, 0.060f, 0.010f, "plate", [0.72f, 0.74f, 0.76f]);
+        var dir = Path.Combine(Path.GetTempPath(), "novolis-cad-raylib-file-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var cad = Path.Combine(dir, "plate.cadjson");
+            CadQuery.Save(plate.Document, cad);
+            File.WriteAllText(Path.Combine(dir, "plate.cameras.json"), """
+                {
+                  "format": "novolis.cameras",
+                  "schemaVersion": 1,
+                  "cameras": [
+                    { "name": "hero", "eye": [0.18, 0.12, -0.22], "target": [0, 0, 0], "fovDeg": 40, "fillWatts": 1.5 },
+                    { "name": "side", "eye": [0.22, 0.04, 0.02], "target": [0, 0, 0], "lensMm": 50, "fillWatts": 1.2 }
+                  ]
+                }
+                """);
+            var output = Path.Combine(dir, "stills");
+            var written = CadRaylib.Render(cad, RenderOptions.For(RenderPreset.Preview), output);
+            await Assert.That(written.Count).IsEqualTo(2);
+            await Assert.That(File.Exists(Path.Combine(output, "hero.png"))).IsTrue();
+            await Assert.That(File.Exists(Path.Combine(output, "side.png"))).IsTrue();
+        }
+        finally
+        {
+            CadStills.Release();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
+    [NotInParallel("cad-raylib-gpu")]
     public async Task RenderDocument_ThenMovie_ThenStill_KeepsRaylibContextHandoff()
     {
         if (!OperatingSystem.IsWindows())

@@ -31,7 +31,13 @@ next draw. The same process reuses one renderer across batches of equal
 size and reloads only when geometry, lights, volumes, or textures change.
 Call `CadStills.Release` before a later movie capture opens its own context.
 
-`CadRaylib.RenderDocument` is the generic publication path for any `.cadjson`.
+`CadRaylib.Render` is the file path for any `.cadjson`. It loads the document,
+tessellates remaining roots once, reads sibling `<model-name>.cameras.json`
+cameras, and writes one still per camera. Pass renderer config and an optional
+output directory. Default quality is Standard. Default output is
+`<model-name>-stills` beside the document.
+
+`CadRaylib.RenderDocument` is the same path after the document is already loaded.
 It tessellates remaining roots, including holes, welds, and fillets, translates
 catalog finishes, lights the subject from document lamps or bounds-scaled
 defaults, and writes named stills. When the document was opened from disk and
@@ -43,6 +49,7 @@ Hero 3840×2160. Outputs up to 1920 px wide supersample at scale 2.
 `CadRaylib.EncodeMove` writes an orbit, flyby, or walk MP4 through FFmpeg.
 
 ```csharp
+CadRaylib.Render(@"D:\parts\plate.cadjson", RenderOptions.For(RenderPreset.Standard), @"D:\parts\plate-stills");
 CadRaylib.RenderDocument(@"D:\parts\plate-stills", document, RenderPreset.Standard);
 ```
 

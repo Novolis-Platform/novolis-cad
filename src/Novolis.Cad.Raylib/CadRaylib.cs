@@ -21,6 +21,30 @@ public static class CadRaylib
     };
 
     /// <summary>
+    /// Loads a CAD file, tessellates remaining solids once, and writes one still
+    /// per sibling camera. Default output is <c>&lt;model-name&gt;-stills</c> beside the document.
+    /// Default quality is <see cref="RenderPreset.Standard"/>.
+    /// </summary>
+    public static IReadOnlyList<string> Render(
+        string cadPath,
+        RenderOptions? config = null,
+        string? output = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cadPath);
+        cadPath = Path.GetFullPath(cadPath);
+        if (!File.Exists(cadPath))
+            throw new FileNotFoundException("CAD document is missing.", cadPath);
+
+        var document = CadScene.Load(cadPath);
+        var folder = string.IsNullOrWhiteSpace(output)
+            ? Path.Combine(
+                Path.GetDirectoryName(cadPath)!,
+                Path.GetFileNameWithoutExtension(cadPath) + "-stills")
+            : Path.GetFullPath(output);
+        return RenderDocument(folder, document, options: config ?? RenderOptions.For(RenderPreset.Standard));
+    }
+
+    /// <summary>
     /// Writes named PNG stills for a CAD document. The scene is uploaded once, then each
     /// camera only changes pose. Sibling <c>&lt;model-name&gt;.cameras.json</c> cameras are
     /// used when present. Default views are iso, front, and top.
