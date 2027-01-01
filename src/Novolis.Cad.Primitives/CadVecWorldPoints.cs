@@ -10,7 +10,8 @@ internal static class CadVecWorldPoints
         return kind switch
         {
             "line" => LinePoints(entity),
-            "circle" or "sphere" or "arc" => RadialPoints(entity),
+            "circle" or "sphere" => RadialPoints(entity),
+            "arc" => ArcPoints(entity),
             "rect" => RectPoints(entity),
             "spline" => SplinePoints(entity),
             "box" or "wedge" => BoxPoints(entity),
@@ -44,6 +45,25 @@ internal static class CadVecWorldPoints
         {
             yield return c + new Vector3(0, entity.Radius, 0);
             yield return c - new Vector3(0, entity.Radius, 0);
+        }
+    }
+
+    private static IEnumerable<Vector3> ArcPoints(CadEntity entity)
+    {
+        if (entity.Center is null)
+            yield break;
+        var c = CadVec.To(entity.Center);
+        var start = entity.StartAngle;
+        var end = entity.EndAngle;
+        if (MathF.Abs(end - start) < 1e-5f)
+            end = start + MathF.PI * 2f;
+        if (end < start)
+            end += MathF.PI * 2f;
+        const int samples = 24;
+        for (var i = 0; i <= samples; i++)
+        {
+            var t = start + (end - start) * (i / (float)samples);
+            yield return c + new Vector3(MathF.Cos(t) * entity.Radius, 0, MathF.Sin(t) * entity.Radius);
         }
     }
 
