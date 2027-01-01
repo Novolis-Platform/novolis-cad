@@ -1,4 +1,5 @@
 using System.Numerics;
+using Novolis.Cad.Primitives;
 using Novolis.Cad.Query;
 using Novolis.Cad.Query.Bodies;
 using SkiaSharp;
@@ -134,5 +135,33 @@ public sealed class CadLookAtlasTests
         var hit = CadLookFaces.Match(faces, chamfer);
         await Assert.That(hit).IsNotNull();
         await Assert.That(hit!.Value.Name).IsEqualTo("right");
+    }
+
+    [Test]
+    public async Task StoredFace_UsesMeshExtentsAndWinsASlopedMatch()
+    {
+        var session = CadSession.Create("stored-glass");
+        session.Add(Body.Box(0.100f, 0.060f, 0.012f, "plate"), "plate");
+        var entity = session.Document.Entities.Single(item => item.Name == "plate");
+        var solid = CadTourSolids.Remaining(session.Document, entity.Id).Single();
+        var normal = Vector3.Normalize(new Vector3(0.15f, 0.70f, 0.55f));
+        entity.Faces =
+        [
+            new CadFaceLook
+            {
+                Name = "glass",
+                Sample = [0f, 0f, 0f],
+                Normal = [normal.X, normal.Y, normal.Z],
+            },
+        ];
+        var listed = CadLookFaces.List(session.Document, entity).Single(face => face.Name == "glass");
+        var meshed = CadLookFaces.FromMesh(entity, solid.Vertices, solid.Indices).Single(face => face.Name == "glass");
+        await Assert.That(listed.Width).IsGreaterThan(0.05f);
+        await Assert.That(listed.Height).IsGreaterThan(0.05f);
+        await Assert.That(MathF.Abs(listed.Width - meshed.Width)).IsLessThan(0.0002f);
+        await Assert.That(MathF.Abs(listed.Height - meshed.Height)).IsLessThan(0.0002f);
+        var hit = CadLookFaces.Match(CadLookFaces.FromMesh(entity, solid.Vertices, solid.Indices), normal);
+        await Assert.That(hit).IsNotNull();
+        await Assert.That(hit!.Value.Name).IsEqualTo("glass");
     }
 }

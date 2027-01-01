@@ -36,13 +36,16 @@ public static class CadLookFaces
 
         if (entity.Faces is not null)
         {
+            var vertices = faces.Count == 0
+                ? null
+                : CadTourSolids.Remaining(document, entity.Id).FirstOrDefault()?.Vertices;
             foreach (var stored in entity.Faces)
             {
                 if (string.IsNullOrWhiteSpace(stored.Name))
                     continue;
                 if (faces.Any(face => string.Equals(face.Name, stored.Name, StringComparison.OrdinalIgnoreCase)))
                     continue;
-                if (TryStored(stored, out var frame))
+                if (TryStored(stored, vertices, out var frame))
                     faces.Add(frame);
             }
         }
@@ -76,7 +79,7 @@ public static class CadLookFaces
         ArgumentNullException.ThrowIfNull(indices);
         _ = indices;
         var faces = AxisFaces(vertices).ToList();
-        MergeStored(entity, faces);
+        MergeStored(entity, faces, vertices);
         return faces;
     }
 
@@ -190,7 +193,7 @@ public static class CadLookFaces
             MathF.Max(0.001f, Vector3.Dot(size, Vector3.Abs(up))));
     }
 
-    private static void MergeStored(CadEntity entity, List<CadFaceInfo> faces)
+    private static void MergeStored(CadEntity entity, List<CadFaceInfo> faces, IReadOnlyList<Vector3>? vertices)
     {
         if (entity.Faces is null)
             return;
@@ -200,19 +203,44 @@ public static class CadLookFaces
                 continue;
             if (faces.Any(face => string.Equals(face.Name, stored.Name, StringComparison.OrdinalIgnoreCase)))
                 continue;
-            if (TryStored(stored, out var frame))
+            if (TryStored(stored, vertices, out var frame))
                 faces.Add(frame);
         }
     }
 
-    private static bool TryStored(CadFaceLook stored, out CadFaceInfo frame)
+    private static bool TryStored(CadFaceLook stored, IReadOnlyList<Vector3>? vertices, out CadFaceInfo frame)
     {
         frame = default;
         if (stored.Sample is not { Length: >= 3 } sample || stored.Normal is not { Length: >= 3 } normal)
             return false;
         var n = Vector3.Normalize(new Vector3(normal[0], normal[1], normal[2]));
         Frame(n, out var right, out var up);
-        frame = new CadFaceInfo(stored.Name, new Vector3(sample[0], sample[1], sample[2]), n, right, up, 1f, 1f);
+        var origin = new Vector3(sample[0], sample[1], sample[2]);
+        var width = 1f;
+        var height = 1f;
+        if (vertices is { Count: > 0 })
+        {
+            var minR = float.PositiveInfinity;
+            var maxR = float.NegativeInfinity;
+            var minU = float.PositiveInfinity;
+            var maxU = float.NegativeInfinity;
+            foreach (var point in vertices)
+            {
+                var delta = point - origin;
+                var alongRight = Vector3.Dot(delta, right);
+                var alongUp = Vector3.Dot(delta, up);
+                minR = MathF.Min(minR, alongRight);
+                maxR = MathF.Max(maxR, alongRight);
+                minU = MathF.Min(minU, alongUp);
+                maxU = MathF.Max(maxU, alongUp);
+            }
+
+            width = MathF.Max(0.001f, maxR - minR);
+            height = MathF.Max(0.001f, maxU - minU);
+            origin += right * ((minR + maxR) * 0.5f) + up * ((minU + maxU) * 0.5f);
+        }
+
+        frame = new CadFaceInfo(stored.Name, origin, n, right, up, width, height);
         return true;
     }
 

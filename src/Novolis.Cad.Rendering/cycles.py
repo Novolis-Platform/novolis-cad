@@ -1,5 +1,5 @@
 import bpy, json, sys, os, hashlib, time, shutil
-from mathutils import Vector
+from mathutils import Vector, Matrix
 
 start = time.monotonic()
 job, worker = sys.argv[-2:]
@@ -213,7 +213,15 @@ else:
             coords = style["UV"]
             per_corner = len(coords) == len(mesh.loops)
             for loop in mesh.loops:
-                uv.data[loop.index].uv = coords[loop.index if per_corner else loop.vertex_index]
+                # Mesh faces reverse CAD winding for Blender. Look-atlas UVs are
+                # image-space with V down, while Blender V grows upward.
+                source = loop.index
+                if per_corner:
+                    source = (loop.index // 3) * 3 + (2 - loop.index % 3)
+                u, v = coords[source if per_corner else loop.vertex_index]
+                if style.get("Decal"):
+                    v = 1 - v
+                uv.data[loop.index].uv = (u, v)
             t = image(style["Texture"])
             base = t.outputs["Color"]
             if style.get("Decal"):
@@ -293,6 +301,8 @@ else:
         lamps.append(o)
     cam = bpy.data.cameras.new("Review")
     s.camera = link(bpy.data.objects.new("Review", cam))
+    # Raylib screen-right is cross(worldUp, forward); Blender is right-handed.
+    s.camera.scale = (-1, 1, 1)
     cam.clip_start = 0.025
     cam.sensor_fit = "HORIZONTAL"
     cam.sensor_width = 36
@@ -328,14 +338,36 @@ else:
             s.render.resolution_x = options["Width"]
             s.render.resolution_y = options["Height"]
         s.camera.location = pos
+        # CAD +Y is Blender +Z. Vertical views use CAD +Z (Blender -Y) so the bow stays at the top.
+        forward = (Vector(aim) - Vector(pos)).normalized()
         if up:
-            s.camera.rotation_euler = (
-                (Vector(aim) - Vector(pos)).to_track_quat("-Z", Vector(up)).to_euler()
-            )
+            world_up = Vector(up)
+        elif abs(forward.z) > 0.98:
+            world_up = Vector((0.0, -1.0, 0.0))
         else:
-            s.camera.rotation_euler = (
-                (Vector(aim) - Vector(pos)).to_track_quat("-Z", "Y").to_euler()
+            world_up = Vector((0.0, 0.0, 1.0))
+        if world_up.length < 1e-8:
+            world_up = Vector((0.0, 0.0, 1.0))
+        else:
+            world_up.normalize()
+        right = forward.cross(world_up)
+        if right.length < 1e-8:
+            world_up = Vector((0.0, -1.0, 0.0))
+            right = forward.cross(world_up)
+        right.normalize()
+        cam_up = right.cross(forward).normalized()
+        s.camera.rotation_mode = "QUATERNION"
+        basis = Matrix(
+            (
+                (right.x, cam_up.x, -forward.x, pos[0]),
+                (right.y, cam_up.y, -forward.y, pos[1]),
+                (right.z, cam_up.z, -forward.z, pos[2]),
+                (0.0, 0.0, 0.0, 1.0),
             )
+        )
+        s.camera.matrix_world = basis
+        s.camera.scale = (-1, 1, 1)
+        bpy.context.view_layer.update()
         temp = (entry or job) + "." + str(os.getpid())
         s.render.filepath = temp + ".png"
         try:
