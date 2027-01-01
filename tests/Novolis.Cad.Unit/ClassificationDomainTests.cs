@@ -194,10 +194,11 @@ public sealed class ClassificationDomainTests
         await Assert.That(drawing.Manifest.GeometrySourceIds.ToHashSet().SetEquals(selectedIds)).IsTrue();
         await Assert.That(drawing.Manifest.GeometrySourceIds.Count).IsGreaterThan(0);
 
+        await Assert.That(selected.Any(entity => entity.Name == "UNIT-A-DOOR-L1")).IsTrue();
         var scene = CadSceneBridge.ToSceneDocument(doc, new CadSceneBridgeOptions { Classification = filter });
         var meshNames = scene.Nodes.OfType<MeshNode>().Select(node => node.Name).ToHashSet(StringComparer.Ordinal);
         await Assert.That(meshNames).Contains("UNIT-A");
-        await Assert.That(meshNames).Contains("UNIT-A-DOOR-L1");
+        await Assert.That(meshNames).DoesNotContain("UNIT-A-DOOR-L1");
         await Assert.That(meshNames).DoesNotContain("UNIT-B");
         await Assert.That(meshNames).DoesNotContain("UNIT-A-DOOR-L2");
     }
@@ -226,10 +227,11 @@ public sealed class ClassificationDomainTests
             registry);
         await Assert.That(drawing.Manifest.GeometrySourceIds.ToHashSet().SetEquals(selectedIds)).IsTrue();
 
+        await Assert.That(selected.Any(entity => entity.Name == "OPEN-STAIR-CORR-L0")).IsTrue();
         var scene = CadSceneBridge.ToSceneDocument(doc, new CadSceneBridgeOptions { Classification = filter });
         var meshNames = scene.Nodes.OfType<MeshNode>().Select(node => node.Name).ToHashSet(StringComparer.Ordinal);
         await Assert.That(meshNames).Contains("STAIR");
-        await Assert.That(meshNames).Contains("OPEN-STAIR-CORR-L0");
+        await Assert.That(meshNames).DoesNotContain("OPEN-STAIR-CORR-L0");
         await Assert.That(meshNames).Contains("W-STAIR-CORR-L0");
         await Assert.That(meshNames).DoesNotContain("OPEN-STAIR-CORR-L1");
         await Assert.That(meshNames).DoesNotContain("CORR");
