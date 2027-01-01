@@ -434,14 +434,17 @@ public static class CadAtlasResolver
 
     static CadAtlasPart[] ApplyHold(CadAtlasPart[] selected, CadAtlasHold hold)
     {
-        var cropped = hold.CropNamePrefix is null || hold.Crop?.Min is null || hold.Crop.Max is null
-            ? []
-            : selected.Where(p => p.Name.StartsWith(hold.CropNamePrefix, StringComparison.Ordinal))
-                .Select(p => CadAtlasGeom.Crop(p, CadAtlasGeom.Vec(hold.Crop.Min), CadAtlasGeom.Vec(hold.Crop.Max)))
-                .OfType<CadAtlasPart>();
-        return selected.Where(p => (hold.OmitProperties is null || !hold.OmitProperties.Any(key => CadAtlasGeom.HasProperty(p.Entity, key)))
+        var kept = selected.Where(p => (hold.OmitProperties is null || !hold.OmitProperties.Any(key => CadAtlasGeom.HasProperty(p.Entity, key)))
                 && (hold.ExcludeNamePrefix is null || !hold.ExcludeNamePrefix.Any(p.Name.StartsWith)))
-            .Concat(cropped)
+            .ToArray();
+        if (hold.CropNamePrefix is null || hold.Crop?.Min is null || hold.Crop.Max is null)
+            return kept;
+        var min = CadAtlasGeom.Vec(hold.Crop.Min);
+        var max = CadAtlasGeom.Vec(hold.Crop.Max);
+        return kept.Select(p => p.Name.StartsWith(hold.CropNamePrefix, StringComparison.Ordinal)
+                ? CadAtlasGeom.Crop(p, min, max)
+                : p)
+            .OfType<CadAtlasPart>()
             .ToArray();
     }
 

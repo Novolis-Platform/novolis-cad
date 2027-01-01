@@ -65,7 +65,7 @@ internal static class CadAtlasSvg
         var depth = CadAtlasRaster.Depth(job.Parts, view.Width, view.Height - 46, view.Right, view.Up, view.Eye, view.Scale, view.Origin, cut);
         if (Orientation(view) is { } orientation)
         {
-            var byId = welded.ToDictionary(p => p.Entity.Id);
+            var byId = welded.GroupBy(p => p.Entity.Id).ToDictionary(g => g.Key, g => g.Last());
             var projected = ViewProjector.ProjectOrthographic(geometry, orientation, ViewProjector.EdgeMode.Silhouette, false);
             foreach (var group in projected.Segments.GroupBy(s => s.SourceEntityId))
             {

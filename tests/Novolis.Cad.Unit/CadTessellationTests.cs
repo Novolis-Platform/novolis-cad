@@ -46,7 +46,10 @@ public sealed class CadTessellationTests
             Height = 2.1f,
             Footprint = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(0.9f, 0, 0), CadVec.Xyz(0.9f, 0, 0.1f), CadVec.Xyz(0, 0, 0.1f)],
         };
-        await Assert.That(CadEntityTessellator.TryTessellate(opening)).IsNotNull();
+        await Assert.That(CadEntityTessellator.TryTessellate(opening)).IsNull();
+
+        var door = CadDoors.Classic("ENTRY", new Vector3(0, 0, 0), new Vector3(0.9f, 0, 0));
+        await Assert.That(CadEntityTessellator.TryTessellate(door)).IsNotNull();
 
         var sphere = new CadEntity { Kind = "sphere", Center = [0, 1, 0], Radius = 1 };
         await Assert.That(CadEntityTessellator.TryTessellate(sphere)!.VertexCount).IsGreaterThan(10);
