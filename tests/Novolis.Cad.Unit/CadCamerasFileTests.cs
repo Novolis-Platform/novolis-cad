@@ -118,6 +118,33 @@ public sealed class CadCamerasFileTests
     }
 
     [Test]
+    public async Task Resolve_SkipsEmptySiblingCameraList()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "novolis-cameras-empty-sibling-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var cad = Path.Combine(dir, "plate.cadjson");
+        try
+        {
+            var plate = Body.Box(0.100f, 0.060f, 0.010f, "plate");
+            CadQuery.Save(plate.Document, cad);
+            File.WriteAllText(Path.Combine(dir, "plate.cameras.json"), """
+                { "format": "novolis.cameras", "schemaVersion": 1, "cameras": [] }
+                """);
+            var document = CadQuery.Load(cad);
+            var solids = CadTourSolids.Remaining(document);
+            await Assert.That(CadCameras.EmptySibling(document)).IsTrue();
+            await Assert.That(CadCameras.Resolve(document, solids, cameras: null, views: null).Length).IsEqualTo(0);
+            await Assert.That(CadCameras.Resolve(cad, document, solids, cameras: null, views: null).Length).IsEqualTo(0);
+            await Assert.That(CadRaylib.RenderDocument(Path.Combine(dir, "stills"), document).Count).IsEqualTo(0);
+            await Assert.That(CadCycles.RenderDocument(Path.Combine(dir, "cycles"), document).Count).IsEqualTo(0);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Test]
     public async Task ToViews_UniquifiesRepeatedNamesWithGroup()
     {
         var document = new CadCamerasDocument

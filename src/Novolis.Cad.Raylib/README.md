@@ -42,8 +42,8 @@ It tessellates remaining roots, including holes, welds, and fillets, translates
 catalog finishes, lights the subject from document lamps or bounds-scaled
 defaults, and writes named stills. When the document was opened from disk and
 `<model-name>.cameras.json` lists cameras, those stills are used. Callers may
-still pass named cameras or default view names. An empty or missing sibling
-falls back to `iso`, `front`, and `top`. Documents that already contain spaces
+still pass named cameras or default view names. A missing sibling falls back
+to `iso`, `front`, and `top`. An empty sibling camera list writes nothing. Documents that already contain spaces
 get one bounce volume. `--preset` sizes match Cycles: Preview 768×432 through
 Hero 3840×2160. Outputs up to 1920 px wide supersample at scale 2.
 `CadRaylib.EncodeMove` writes an orbit, flyby, or walk MP4 through FFmpeg.

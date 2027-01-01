@@ -47,7 +47,7 @@ public static class CadRaylib
     /// <summary>
     /// Writes named PNG stills for a CAD document. The scene is uploaded once, then each
     /// camera only changes pose. Sibling <c>&lt;model-name&gt;.cameras.json</c> cameras are
-    /// used when present. Default views are iso, front, and top.
+    /// used when present. An empty sibling list writes nothing. Default views are iso, front, and top.
     /// Caller-supplied bounce volumes stay optional. Default volumes are empty.
     /// </summary>
     public static IReadOnlyList<string> RenderDocument(
@@ -65,7 +65,12 @@ public static class CadRaylib
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         ArgumentNullException.ThrowIfNull(document);
+        if (cameras is not { Count: > 0 } && CadCameras.EmptySibling(document) &&
+            string.IsNullOrWhiteSpace(group) && (views is null || views.Count == 0 || CadCamerasFile.IsAll(views)))
+            return [];
         var prepared = Prepare(document, solidId, classification, solidIds, views, cameras, volumes, group);
+        if (prepared.Views.Length == 0)
+            return [];
         var quality = options ?? RenderOptions.For(preset);
         folder = Directory.CreateDirectory(folder).FullName;
         var scale = quality.Width <= 1920 ? 2 : 1;

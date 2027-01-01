@@ -21,6 +21,13 @@ public static class CadCameras
         return ToViews(CadCamerasFile.Select(sibling, names, group));
     }
 
+    public static bool EmptySibling(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var sibling = CadCamerasFile.TryLoadSibling(document);
+        return sibling is not null && sibling.Cameras.Count == 0;
+    }
+
     public static CadRenderView[] Resolve(
         CadDocument document,
         IReadOnlyList<CadTourSolid> solids,
@@ -34,6 +41,13 @@ public static class CadCameras
             views = null;
         if (cameras is { Count: > 0 })
             return Filter(cameras, views, group);
+
+        if (EmptySibling(document) && cameras is not { Count: > 0 })
+        {
+            if (!string.IsNullOrWhiteSpace(group) || (views is { Count: > 0 } && !CadCamerasFile.IsAll(views)))
+                throw new InvalidDataException("Sibling camera list is empty.");
+            return [];
+        }
 
         var sibling = ForDocument(document, views, group);
         if (sibling.Length > 0)
@@ -71,8 +85,14 @@ public static class CadCameras
         if (File.Exists(siblingPath))
         {
             var sibling = CadCamerasFile.Load(siblingPath);
-            if (sibling.Cameras.Count > 0)
-                return ToViews(CadCamerasFile.Select(sibling, views, group));
+            if (sibling.Cameras.Count == 0)
+            {
+                if (!string.IsNullOrWhiteSpace(group) || (views is { Count: > 0 } && !CadCamerasFile.IsAll(views)))
+                    throw new InvalidDataException("Sibling camera list is empty.");
+                return [];
+            }
+
+            return ToViews(CadCamerasFile.Select(sibling, views, group));
         }
 
         return Resolve(document, solids, cameras: null, views, group);

@@ -12,8 +12,33 @@ public static class CadCycles
     => Render(folder, solids, finish, lights, views, new RenderOptions(width, height, samples));
 
   /// <summary>
+  /// Loads a CAD file, tessellates remaining solids once, and writes one Cycles still
+  /// per sibling camera. Default output is <c>&lt;model-name&gt;-stills</c> beside the document.
+  /// Default quality is <see cref="RenderPreset.Standard"/>.
+  /// </summary>
+  public static IReadOnlyList<string> Render(
+      string cadPath,
+      RenderOptions? config = null,
+      string? output = null)
+  {
+    ArgumentException.ThrowIfNullOrWhiteSpace(cadPath);
+    cadPath = Path.GetFullPath(cadPath);
+    if (!File.Exists(cadPath))
+      throw new FileNotFoundException("CAD document is missing.", cadPath);
+
+    var document = CadScene.Load(cadPath);
+    var folder = string.IsNullOrWhiteSpace(output)
+        ? Path.Combine(
+            Path.GetDirectoryName(cadPath)!,
+            Path.GetFileNameWithoutExtension(cadPath) + "-stills")
+        : Path.GetFullPath(output);
+    return RenderDocument(folder, document, options: config ?? RenderOptions.For(RenderPreset.Standard));
+  }
+
+  /// <summary>
   /// Tessellates remaining roots once, lights the subject from CAD fixtures and sun/sky, and writes one Cycles still per camera.
   /// Sibling cameras are used when present. Default views are iso, front, and top. Default preset is Preview.
+  /// An empty sibling camera list writes nothing.
   /// </summary>
   public static IReadOnlyList<string> RenderDocument(
       string folder,
@@ -31,6 +56,10 @@ public static class CadCycles
   {
     ArgumentException.ThrowIfNullOrWhiteSpace(folder);
     ArgumentNullException.ThrowIfNull(document);
+    if (cameras is not { Count: > 0 } && CadCameras.EmptySibling(document) &&
+        string.IsNullOrWhiteSpace(group) && (views is null || views.Count == 0 || CadCamerasFile.IsAll(views)))
+      return [];
+
     var resources = CadCyclesResources.Translate(
         document,
         CadTourSolids.Remaining(document, solidId, classification, solidIds));
@@ -38,6 +67,8 @@ public static class CadCycles
       throw new InvalidOperationException("Document has no drawable mesh.");
 
     var resolved = CadCameras.Resolve(document, resources.Solids, cameras, views, group);
+    if (resolved.Length == 0)
+      return [];
     var lights = resources.Lights;
     var quality = options ?? RenderOptions.For(preset);
     quality = quality with { CacheDirectory = quality.CacheDirectory ?? Path.Combine(folder, "cache") };
