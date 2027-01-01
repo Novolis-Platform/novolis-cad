@@ -195,9 +195,53 @@ public static class CadAssembly
         Expanded.AddOrUpdate(doc,snapshot);
     }
 
+    /// <summary>Rebuild resolved placement copies from the current instance records.</summary>
+    public static void Sync(CadDocument doc, string path)
+    {
+        if (doc.Instances is { Count: > 0 })
+        {
+            var ids = doc.Instances.SelectMany(instance => instance.Members.Values).ToHashSet();
+            doc.Entities.RemoveAll(entity => ids.Contains(entity.Id));
+        }
+
+        Expanded.Remove(doc);
+        Refresh(doc, path);
+    }
+
     public static IEnumerable<CadInstance> Movable(CadDocument doc) =>
         Expanded.TryGetValue(doc, out var snapshot)
             ? (doc.Instances ?? []).Where(i => snapshot.Movable.ContainsKey(i.Id)) : [];
+
+    /// <summary>True when the entity is a resolved copy of a placement member.</summary>
+    public static bool IsResolvedMember(CadDocument doc, Guid id) =>
+        Expanded.TryGetValue(doc, out var snapshot) && snapshot.Members.ContainsKey(id);
+
+    /// <summary>Include every member of any placement touched by the given IDs.</summary>
+    public static HashSet<Guid> IncludePlacementMembers(CadDocument doc, IEnumerable<Guid> ids)
+    {
+        var result = ids.ToHashSet();
+        if (doc.Instances is null)
+            return result;
+        foreach (var instance in doc.Instances)
+        {
+            if (result.Contains(instance.Id) || instance.Members.Values.Any(result.Contains))
+            {
+                foreach (var member in instance.Members.Values)
+                    result.Add(member);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Drop placements whose instance or members are in the given ID set.</summary>
+    public static void DropPlacementsTouching(CadDocument doc, IReadOnlySet<Guid> ids)
+    {
+        if (doc.Instances is null)
+            return;
+        doc.Instances = [.. doc.Instances.Where(instance =>
+            !ids.Contains(instance.Id) && !instance.Members.Values.Any(ids.Contains))];
+    }
 
     /// <summary>Sample an occurrence timeline. The module maps its own position to each track.</summary>
     public static Dictionary<Guid,float> Interpolate(IReadOnlyDictionary<Guid,float> from,
@@ -254,7 +298,7 @@ public static class CadAssembly
             if(!remaining.Remove(e.Id,out var digest) || digest!=Signature(e))
                 throw new InvalidDataException("Edit the definition or placement, not a resolved member: "+e.Name);
         }
-        if(remaining.Count!=0)throw new InvalidDataException("Remove the placement instead of individual members");
+        // Missing copies are restored from the placement on Refresh/Save.
         return local;
     }
 

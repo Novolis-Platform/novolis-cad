@@ -63,6 +63,7 @@ public static class CadDocumentFile
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var previous = doc.ModifiedAt;
         var liveEntities = doc.Entities;
+        var saved = false;
         try
         {
             doc.ModifiedAt = DateTime.UtcNow.ToString("O");
@@ -79,6 +80,7 @@ public static class CadDocumentFile
             CadMaterialLibrary.SaveSidecar(doc, path);
             CadLayersSidecar.Save(doc, path);
             Versions.AddOrUpdate(doc, new(path, Convert.ToHexString(SHA256.HashData(bytes))));
+            saved = true;
         }
         catch
         {
@@ -88,6 +90,8 @@ public static class CadDocumentFile
         finally
         {
             doc.Entities = liveEntities;
+            if (saved && (doc.Definitions != null || doc.Instances != null))
+                CadAssembly.Sync(doc, path);
             File.Delete(temp);
         }
     }

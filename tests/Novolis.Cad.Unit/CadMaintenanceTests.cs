@@ -131,10 +131,16 @@ public sealed class CadMaintenanceTests
             await Assert.That(again.Entities.Single(e=>e.Id==id).Points![0][0]).IsEqualTo(7f);
             again.Entities[0].Points![0][0]=10;
             Reject(()=>CadDocumentFile.Save(again,file));
+            var missing=CadDocumentFile.Open(file);
+            missing.Entities.RemoveAll(entity=>entity.Id==id);
+            CadDocumentFile.Save(missing,file);
+            var restored=CadDocumentFile.Open(file);
+            await Assert.That(restored.Entities.Single(e=>e.Id==id).Points![0][0]).IsEqualTo(7f);
+            await Assert.That(missing.Entities.Any(e=>e.Id==id)).IsTrue();
             var hash=CadPublication.Hash(file);
             File.AppendAllText(source," ");
             Reject(()=>CadDocumentFile.Open(file));
-            Reject(()=>CadDocumentFile.Save(loaded,file));
+            Reject(()=>CadDocumentFile.Save(restored,file));
             await Assert.That(CadPublication.Hash(file)).IsEqualTo(hash);
             loaded.Definitions![0]=definition with{Import=source};
             Reject(()=>CadAssembly.Refresh(loaded,file));
