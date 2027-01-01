@@ -230,6 +230,35 @@ public sealed class CadSceneBridgeTests
     }
 
     [Test]
+    public async Task ToSceneDocument_StageOptions_SkipCamerasAndSun()
+    {
+        var cad = new CadDocument { Name = "StageFixture" };
+        cad.Entities.Add(new CadEntity
+        {
+            Kind = "box",
+            Name = "Hull",
+            Center = [0, 0.5f, 0],
+            HalfExtents = [1, 0.5f, 1],
+        });
+        cad.Entities.Add(new CadEntity
+        {
+            Kind = "camera",
+            Name = "CadCamera",
+            Center = [4, 3, 6],
+        });
+
+        var scene = CadSceneBridge.ToSceneDocument(cad, new CadSceneBridgeOptions
+        {
+            IncludeCameras = false,
+            IncludeEnvironmentSun = false,
+            EnsureStudioLights = false,
+        });
+        await Assert.That(scene.Nodes.OfType<CameraNode>().Any()).IsFalse();
+        await Assert.That(scene.Nodes.OfType<LightNode>().Any(light => light.Name == "Sun")).IsFalse();
+        await Assert.That(scene.Nodes.OfType<MeshNode>().Any(mesh => mesh.Name == "Hull")).IsTrue();
+    }
+
+    [Test]
     public async Task SolidTessellator_Tube_KeepsOpenBore()
     {
         var tube = CadSolidTessellator.Tube(1.43f, 1.25f, 0.79f, 24);

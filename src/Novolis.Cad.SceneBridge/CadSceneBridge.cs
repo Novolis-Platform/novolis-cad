@@ -42,13 +42,15 @@ public static class CadSceneBridge
                 continue;
             if (kind is "camera")
             {
-                AddCamera(doc, root.Id, entity);
+                if (options.IncludeCameras)
+                    AddCamera(doc, root.Id, entity);
                 continue;
             }
 
             if (kind is "light")
             {
-                AddLight(doc, root.Id, entity);
+                if (options.IncludeCadLights)
+                    AddLight(doc, root.Id, entity);
                 continue;
             }
 
@@ -94,14 +96,15 @@ public static class CadSceneBridge
             ApplyWallSideMaterials(doc, root.Id, materials, entity, meshNode, library);
             doc.Nodes.Add(meshNode);
 
-            if (kind is not "light")
+            if (options.IncludeFixtureLights && kind is not "light")
                 AddFixtureLight(doc, root.Id, entity, library.Resolve(entity));
         }
 
         if (options.EnsureStudioLights && !doc.Nodes.OfType<LightNode>().Any())
             EnsureStudioLights(doc, root.Id);
 
-        AddSun(doc, root.Id, CadEnvironment.Resolve(cad));
+        if (options.IncludeEnvironmentSun)
+            AddSun(doc, root.Id, CadEnvironment.Resolve(cad));
 
         if (doc.ActiveCameraId is null)
         {
