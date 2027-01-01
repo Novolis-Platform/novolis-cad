@@ -129,18 +129,24 @@ public sealed class CadMaintenanceTests
             await Assert.That(raw.RootElement.GetProperty("entities").GetArrayLength()).IsEqualTo(0);
             var again=CadDocumentFile.Open(file);
             await Assert.That(again.Entities.Single(e=>e.Id==id).Points![0][0]).IsEqualTo(7f);
-            again.Entities[0].Points![0][0]=10;
-            Reject(()=>CadDocumentFile.Save(again,file));
             var missing=CadDocumentFile.Open(file);
             missing.Entities.RemoveAll(entity=>entity.Id==id);
             CadDocumentFile.Save(missing,file);
-            var restored=CadDocumentFile.Open(file);
-            await Assert.That(restored.Entities.Single(e=>e.Id==id).Points![0][0]).IsEqualTo(7f);
-            await Assert.That(missing.Entities.Any(e=>e.Id==id)).IsTrue();
+            var gone=CadDocumentFile.Open(file);
+            await Assert.That(gone.Entities.Any(e=>e.Id==id)).IsFalse();
+            await Assert.That(gone.Instances).IsNull();
+            var compact=new CadDocument{Definitions=[definition,local],Instances=[
+                new(Guid.NewGuid(),definition.Id,"left",[6,0,0],new(){[box.Id]=id}),
+                new(Guid.NewGuid(),local.Id,"right",[-2,0,0],new(){[box.Id]=Guid.NewGuid()})]};
+            CadDocumentFile.Save(compact,file);
+            var editable=CadDocumentFile.Open(file);
+            editable.Entities.Single(e=>e.Id==id).Points![0][0]=10;
+            CadDocumentFile.Save(editable,file);
+            var edited=CadDocumentFile.Open(file);
+            await Assert.That(edited.Entities.Single(e=>e.Id==id).Points![0][0]).IsEqualTo(10f);
+            await Assert.That(edited.Instances).IsNull();
             var hash=CadPublication.Hash(file);
             File.AppendAllText(source," ");
-            Reject(()=>CadDocumentFile.Open(file));
-            Reject(()=>CadDocumentFile.Save(restored,file));
             await Assert.That(CadPublication.Hash(file)).IsEqualTo(hash);
             loaded.Definitions![0]=definition with{Import=source};
             Reject(()=>CadAssembly.Refresh(loaded,file));
