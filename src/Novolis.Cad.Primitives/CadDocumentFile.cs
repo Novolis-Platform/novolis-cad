@@ -49,6 +49,7 @@ public static class CadDocumentFile
         }
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         var previous = doc.ModifiedAt;
+        var liveEntities = doc.Entities;
         try
         {
             doc.ModifiedAt = DateTime.UtcNow.ToString("O");
@@ -57,6 +58,8 @@ public static class CadDocumentFile
             library.SidecarPath = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + ".cadshapejson");
             if (library.Dirty && library.Shapes.Shapes.Count > 0)
                 doc.ShapesDocument ??= Path.GetFileName(library.SidecarPath);
+            if (CadInsertDisplay.IsExpanded(doc))
+                doc.Entities = CadInsertDisplay.Local(doc);
             var bytes = CadAssembly.Serialize(doc,path);
             File.WriteAllBytes(temp, bytes);
             File.Move(temp, path, true);
@@ -69,7 +72,11 @@ public static class CadDocumentFile
             doc.ModifiedAt = previous;
             throw;
         }
-        finally { File.Delete(temp); }
+        finally
+        {
+            doc.Entities = liveEntities;
+            File.Delete(temp);
+        }
     }
 
     private static void RetargetSidecars(CadDocument doc, string path)

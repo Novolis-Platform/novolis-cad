@@ -47,7 +47,7 @@ public static class CadWorkFrame
         ArgumentNullException.ThrowIfNull(ids);
         var selectedIds = Expand(document, ids, related);
         if (selectedIds.Count == 0)
-            throw new InvalidOperationException("No entities matched the working set.");
+            throw new InvalidOperationException("No entities matched the isolation.");
 
         var selected = document.Entities.Where(entity => selectedIds.Contains(entity.Id)).ToList();
         var frameOrigin = origin ?? OriginFor(document, selected, spaceName);
