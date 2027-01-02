@@ -70,7 +70,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(volumes?.Count>16)throw new ArgumentOutOfRangeException(nameof(volumes));
         this.scale=scale;
         this.interactive=interactive;
-        shadowSize=interactive?192:384;
+        shadowSize=interactive?192: width>=3840 ? 1024 : 384;
         this.width=width;
         this.height=height;
         this.scene=scene;
@@ -528,6 +528,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             :(float)view.LensMm;
         if(!float.IsFinite(r.X)||lensMm<=0)throw new ArgumentException("Invalid view",nameof(view));
         gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
+        gl.Viewport(0,0,(uint)(width*scale),(uint)(height*scale));
         gl.Enable(EnableCap.DepthTest);
         gl.ClearColor(0,0,0,0);
         gl.Clear(ClearBufferMask.ColorBufferBit|ClearBufferMask.DepthBufferBit);
@@ -541,6 +542,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         float far=view.Far is > 0 ? (float)view.Far.Value : Far;
         float clipA=(far+near)/(far-near), clipC=2f*far*near/(far-near);
         gl.Uniform2(gl.GetUniformLocation(geometry,"clip"),clipA,-clipC);
+        gl.BindVertexArray(array);
         gl.ActiveTexture(TextureUnit.Texture0);
         foreach(var (texture,first,count) in batches)
         {
@@ -655,6 +657,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.DepthMask(true);
         gl.Disable(EnableCap.Blend);
         gl.Disable(EnableCap.DepthTest);
+        gl.BindVertexArray(array);
     }
 
     float ViewNear(V eye)
