@@ -219,11 +219,71 @@ public sealed class CadMaintenanceTests
             CadDocumentFile.Save(document, ship);
             var loaded = CadDocumentFile.Open(ship);
             await Assert.That(CadClassificationAxes.ClassificationTagsOf(loaded.Entities.Single(entity => entity.Id == member))).Contains("furniture");
+            loaded.Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                [CadSemanticRegistry.DocumentPropertyKey] = JsonSerializer.SerializeToElement(new CadSemanticRegistry
+                {
+                    Assemblies = [new CadSemanticAssembly { Id = "SHIP", DisplayName = "Ship" }],
+                    Parts =
+                    [
+                        new CadSemanticPart
+                        {
+                            Id = "member",
+                            AssemblyId = "SHIP",
+                            DisplayName = "captain-chair",
+                            EntityId = member,
+                        },
+                    ],
+                }, CadJson.Options),
+            };
             CadDocumentFile.Save(loaded, ship);
             using var raw = JsonDocument.Parse(File.ReadAllBytes(ship));
             await Assert.That(raw.RootElement.GetProperty("definitions").GetArrayLength()).IsEqualTo(1);
             await Assert.That(raw.RootElement.GetProperty("instances").GetArrayLength()).IsEqualTo(1);
             await Assert.That(raw.RootElement.GetProperty("entities").GetArrayLength()).IsEqualTo(0);
+            var savedIds = raw.RootElement.GetProperty("entities").EnumerateArray()
+                .Select(entity => entity.GetProperty("id").GetGuid())
+                .ToHashSet();
+            if (raw.RootElement.TryGetProperty("properties", out var properties)
+                && properties.TryGetProperty("semanticRegistry", out var registry))
+            {
+                foreach (var savedPart in registry.GetProperty("parts").EnumerateArray())
+                {
+                    await Assert.That(savedPart.TryGetProperty("entityId", out var entityId)).IsTrue();
+                    await Assert.That(savedIds.Contains(entityId.GetGuid())).IsTrue();
+                }
+            }
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Test]
+    public async Task SaveKeepsMeshWhenSolidKernelRecipeIsMissing()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "liner.cadjson");
+            var document = new CadDocument
+            {
+                Entities =
+                [
+                    new CadEntity
+                    {
+                        Name = "outfit-CORR_P-liner-inboard",
+                        Kind = "mesh",
+                        SolidKernel = "fittedProfile",
+                        MeshVertices = [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                        MeshIndices = [0, 1, 2],
+                    },
+                ],
+            };
+            CadDocumentFile.Save(document, path);
+            using var raw = JsonDocument.Parse(File.ReadAllBytes(path));
+            var entity = raw.RootElement.GetProperty("entities")[0];
+            await Assert.That(entity.GetProperty("kind").GetString()).IsEqualTo("mesh");
+            await Assert.That(entity.TryGetProperty("solidKernel", out _)).IsFalse();
+            await Assert.That(entity.GetProperty("meshVertices").GetArrayLength()).IsEqualTo(3);
         }
         finally { dir.Delete(true); }
     }

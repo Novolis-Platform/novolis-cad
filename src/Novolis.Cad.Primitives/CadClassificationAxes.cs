@@ -30,14 +30,21 @@ public static class CadClassificationAxes
 
         FoldNonDeckLayers(document);
         CleanRegistry(document);
+        RepairRegistryBindings(document);
         CadClassification.RefreshMembership(document);
         EnsureOwnershipAssemblies(document);
         EnsureProductAssemblies(document);
+        RewriteClassificationTags(document);
+        CadClassification.RefreshMembership(document);
+        WriteInstanceClassification(document);
+    }
+
+    public static void RewriteClassificationTags(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
         WriteLocalTags(document);
         WriteDefinitionTags(document);
         StripSpaceTags(document);
-        CadClassification.RefreshMembership(document);
-        WriteInstanceClassification(document);
     }
 
     public static IReadOnlyList<string> ClassificationTagsOf(CadEntity entity)
@@ -193,7 +200,9 @@ public static class CadClassificationAxes
     {
         if (string.IsNullOrWhiteSpace(tag))
             return "";
-        if (tag.EndsWith("-light", StringComparison.OrdinalIgnoreCase) || tag.EndsWith("-lamp", StringComparison.OrdinalIgnoreCase))
+        if (tag.EndsWith("-light", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-lamp", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "spotlight", StringComparison.OrdinalIgnoreCase))
             return "light";
         if (tag.EndsWith("-hatch", StringComparison.OrdinalIgnoreCase))
             return "hatch";
@@ -236,7 +245,7 @@ public static class CadClassificationAxes
     private static void WriteLocalTags(CadDocument document)
     {
         foreach (var entity in document.Entities)
-            entity.Tags = EmptyToNull(ClassificationTagsOf(entity));
+            entity.Tags = EmptyToNull(ShipTagsOf(entity));
     }
 
     private static void WriteDefinitionTags(CadDocument document)
@@ -249,8 +258,22 @@ public static class CadClassificationAxes
             if (definition.Entities is not { Count: > 0 })
                 continue;
             foreach (var entity in definition.Entities)
-                entity.Tags = EmptyToNull(ClassificationTagsOf(entity));
+                entity.Tags = EmptyToNull(ShipTagsOf(entity));
         }
+    }
+
+    private static List<string> ShipTagsOf(CadEntity entity)
+    {
+        var tags = ClassificationTagsOf(entity).ToList();
+        foreach (var tag in entity.Tags ?? [])
+        {
+            if (IsClassificationTag(tag) || IsManagerTag(tag) || string.IsNullOrWhiteSpace(tag))
+                continue;
+            if (!tags.Contains(tag, StringComparer.OrdinalIgnoreCase))
+                tags.Add(tag);
+        }
+
+        return tags;
     }
 
     private static void WriteInstanceClassification(CadDocument document)
@@ -319,6 +342,60 @@ public static class CadClassificationAxes
 
         registry.Assemblies.RemoveAll(assembly => drop.Contains(assembly.Id));
         registry.Parts.RemoveAll(part => drop.Contains(part.AssemblyId));
+        document.Properties ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        document.Properties[CadSemanticRegistry.DocumentPropertyKey] =
+            JsonSerializer.SerializeToElement(registry, CadJson.Options);
+    }
+
+    private static void RepairRegistryBindings(CadDocument document)
+    {
+        if (!CadDocumentHierarchy.TryReadRegistry(document, out var registry))
+            return;
+
+        var byId = document.Entities.ToDictionary(entity => entity.Id);
+        var byName = document.Entities
+            .Where(entity => !string.IsNullOrWhiteSpace(entity.Name))
+            .GroupBy(entity => entity.Name!, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var part in registry.Parts)
+        {
+            CadEntity? bound = null;
+            if (part.EntityId is { } id)
+                byId.TryGetValue(id, out bound);
+
+            if (bound is not null
+                && (string.IsNullOrWhiteSpace(part.DisplayName)
+                    || string.Equals(bound.Name, part.DisplayName, StringComparison.OrdinalIgnoreCase)))
+            {
+                part.DisplayName = bound.Name ?? part.DisplayName;
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(part.DisplayName)
+                && byName.TryGetValue(part.DisplayName, out var named))
+            {
+                part.EntityId = named.Id;
+                part.DisplayName = named.Name ?? part.DisplayName;
+                continue;
+            }
+
+            part.EntityId = null;
+        }
+
+        registry.Parts.RemoveAll(part => part.EntityId is null || !byId.ContainsKey(part.EntityId.Value));
+
+        var kept = new HashSet<Guid>();
+        registry.Parts.RemoveAll(part =>
+        {
+            if (part.EntityId is not { } id || !kept.Add(id))
+                return true;
+            if (byId.TryGetValue(id, out var entity))
+                part.DisplayName = entity.Name ?? part.DisplayName;
+            return false;
+        });
+
         document.Properties ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         document.Properties[CadSemanticRegistry.DocumentPropertyKey] =
             JsonSerializer.SerializeToElement(registry, CadJson.Options);
@@ -452,7 +529,7 @@ public static class CadClassificationAxes
             tags.Add("furniture");
             if (ContainsAny(text, "chair"))
                 tags.Add("chair");
-            if (ContainsAny(text, "seat") && !ContainsAny(text, "seatToward", "deckseat"))
+            if (ContainsAny(text, "seat") && !IsMechanicalSeat(text))
                 tags.Add("seat");
             if (ContainsAny(text, "bunk", "berth"))
                 tags.Add("bunk");
@@ -469,9 +546,12 @@ public static class CadClassificationAxes
 
     private static bool IsFurniture(string text) =>
         (ContainsAny(text, "furniture", "chair", "bunk", "berth", "locker", "table", "cabinet", "bench", "stool", "sofa", "couch", "workbench", "wardrobe")
-         || (ContainsAny(text, "seat") && !ContainsAny(text, "deckseat", "seatToward")))
+         || (ContainsAny(text, "seat") && !IsMechanicalSeat(text)))
         && !IsLight(text)
         && !ContainsAny(text, "hatch", "door");
+
+    private static bool IsMechanicalSeat(string text) =>
+        ContainsAny(text, "deckseat", "seatToward", "hatch-seat", "seal-seat", "bulkhead-seat", "seat-annulus", "housing-seal-seat");
 
     public static string? OwnerToken(string? name, IReadOnlyCollection<string> spaceNames)
     {
@@ -532,6 +612,7 @@ public static class CadClassificationAxes
         token.ToUpperInvariant() switch
         {
             "BRIDGE" => "Bridge fit-out",
+            "BRIDGE-LIGHTING" => "Bridge lighting",
             "ARMORY" => "Armory",
             "LIGHTING" => "Fill lighting",
             "PHYS" => "Hull and decks",
@@ -621,6 +702,8 @@ public static class CadClassificationAxes
             return "CORR_S";
         if (name.StartsWith("wc-", StringComparison.OrdinalIgnoreCase))
             return "WC";
+        if (name.Contains("CROSSING", StringComparison.OrdinalIgnoreCase))
+            return "CROSSING";
         return null;
     }
 
@@ -694,11 +777,17 @@ public static class CadClassificationAxes
                 continue;
             }
 
-            if (IsLightPart(entity))
+            if (IsLightPart(entity) || IsFillLight(entity.Name))
             {
                 var lightToken = TokenFromSpaces(document, entity, spaceNames)
                     ?? MatchSpaceToken(entity.Name ?? "", spaceNames)
                     ?? "PHYS";
+                if (lightToken is "BRIDGE")
+                {
+                    AssignPart(registry, partsByEntity, entity, EnsureBridgeLighting(registry));
+                    continue;
+                }
+
                 if (lightToken is not "LIGHTING")
                     AssignPart(registry, partsByEntity, entity, EnsureOwnerAssembly(registry, lightToken));
                 continue;
@@ -786,6 +875,18 @@ public static class CadClassificationAxes
             return null;
         if (name.StartsWith("Pilot station", StringComparison.OrdinalIgnoreCase))
             return ("FIT-BRIDGE-PILOT", "Pilot station", "FIT-BRIDGE", "Bridge fit-out");
+        if (name.StartsWith("Jump seat PORT 01", StringComparison.OrdinalIgnoreCase))
+            return ("FIT-BRIDGE-JUMP-PORT-01", "Jump seat PORT 01", "FIT-BRIDGE", "Bridge fit-out");
+        if (name.StartsWith("Jump seat PORT 02", StringComparison.OrdinalIgnoreCase))
+            return ("FIT-BRIDGE-JUMP-PORT-02", "Jump seat PORT 02", "FIT-BRIDGE", "Bridge fit-out");
+        if (name.StartsWith("Jump seat STBD 01", StringComparison.OrdinalIgnoreCase))
+            return ("FIT-BRIDGE-JUMP-STBD-01", "Jump seat STBD 01", "FIT-BRIDGE", "Bridge fit-out");
+        if (name.StartsWith("Jump seat STBD 02", StringComparison.OrdinalIgnoreCase))
+            return ("FIT-BRIDGE-JUMP-STBD-02", "Jump seat STBD 02", "FIT-BRIDGE", "Bridge fit-out");
+        if (name.StartsWith("Command chair", StringComparison.OrdinalIgnoreCase))
+            return ("FIT-BRIDGE-COMMAND", "Command chair assembly", "FIT-BRIDGE", "Bridge fit-out");
+        if (name.StartsWith("Owner lock", StringComparison.OrdinalIgnoreCase))
+            return ("FIT-BRIDGE-OWNER-LOCK", "Owner lock", "FIT-BRIDGE", "Bridge fit-out");
         if (name.StartsWith("Bridge lighting", StringComparison.OrdinalIgnoreCase))
             return ("FIT-BRIDGE-LIGHTING", "Bridge lighting", "FIT-BRIDGE", "Bridge fit-out");
         if (name.StartsWith("PORT 01", StringComparison.OrdinalIgnoreCase)
@@ -842,6 +943,7 @@ public static class CadClassificationAxes
         if (partsByEntity.TryGetValue(entity.Id, out var part))
         {
             part.AssemblyId = assembly.Id;
+            part.DisplayName = entity.Name ?? part.DisplayName;
             return;
         }
 
@@ -907,7 +1009,7 @@ public static class CadClassificationAxes
     {
         if (string.IsNullOrWhiteSpace(name))
             return null;
-        return registry.Assemblies
+        var hatch = registry.Assemblies
             .Where(assembly => (assembly.Id ?? "").StartsWith("hatch-", StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(assembly => assembly.Id.Length)
             .FirstOrDefault(assembly =>
@@ -915,7 +1017,52 @@ public static class CadClassificationAxes
                 var token = assembly.Id["hatch-".Length..];
                 return token.Length >= 4 && name.Contains(token, StringComparison.OrdinalIgnoreCase);
             });
+        if (hatch is not null)
+            return hatch;
+
+        foreach (var (token, assemblyId) in AirlockOwners)
+        {
+            if (!name.Contains(token, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var airlock = registry.Assemblies.FirstOrDefault(assembly =>
+                string.Equals(assembly.Id, assemblyId, StringComparison.OrdinalIgnoreCase));
+            if (airlock is not null)
+                return airlock;
+        }
+
+        if (name.Contains("PASS-BRIDGE", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("bridge-hatch", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("BRIDGE-hatch", StringComparison.OrdinalIgnoreCase))
+        {
+            return registry.Assemblies.FirstOrDefault(assembly =>
+                string.Equals(assembly.Id, "hatch-PASS-BRIDGE-ACCESS-D0", StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (name.Contains("CROSSING", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("PASS-ACCESS-CROSS", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("PASS-CROSS", StringComparison.OrdinalIgnoreCase))
+        {
+            return registry.Assemblies.FirstOrDefault(assembly =>
+                string.Equals(assembly.Id, "FIT-CROSSING", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(assembly.DisplayName, "Crossing fit-out", StringComparison.OrdinalIgnoreCase));
+        }
+
+        return null;
     }
+
+    private static readonly (string Token, string AssemblyId)[] AirlockOwners =
+    [
+        ("AIRLOCK_A_PORT", "FIT-AIRLOCK_A_PORT"),
+        ("AIRLOCK A port", "FIT-AIRLOCK_A_PORT"),
+        ("AIRLOCK_A_STBD", "FIT-AIRLOCK_A_STBD"),
+        ("AIRLOCK A stbd", "FIT-AIRLOCK_A_STBD"),
+        ("AIRLOCK_B_PORT", "FIT-AIRLOCK_B_PORT"),
+        ("AIRLOCK B port", "FIT-AIRLOCK_B_PORT"),
+        ("AIRLOCK_B_STBD", "FIT-AIRLOCK_B_STBD"),
+        ("AIRLOCK B stbd", "FIT-AIRLOCK_B_STBD"),
+        ("L-Airlock port", "FIT-AIRLOCK_A_PORT"),
+        ("L-Airlock stbd", "FIT-AIRLOCK_A_STBD"),
+    ];
 
     private static bool IsClosurePart(CadEntity entity)
     {
@@ -924,16 +1071,37 @@ public static class CadClassificationAxes
         if (name.StartsWith("D3-", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("D3 ", StringComparison.OrdinalIgnoreCase))
             return false;
-        if (IsLightPart(entity) || IsElevatorPart(name) || IsStairPart(name))
+        if (IsLightPart(entity) || IsElevatorPart(name) || IsStairPart(name) || IsFurnitureClosure(name))
             return false;
         if (kind is "opening" or "airlock")
             return true;
-        if (name.Contains("hatch", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("hinge", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("gasket", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("door", StringComparison.OrdinalIgnoreCase)
+        if (name.StartsWith("seal-", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("hatch", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("airlock", StringComparison.OrdinalIgnoreCase)
             || name.Contains("swing-leaf", StringComparison.OrdinalIgnoreCase)
-            || name.Contains("pressure-leaf", StringComparison.OrdinalIgnoreCase))
+            || name.Contains("pressure-leaf", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("PASS-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("hatch-host-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("hinge-PASS-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("hinge-hatch-", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if ((name.Contains("hinge", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("gasket", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("door", StringComparison.OrdinalIgnoreCase))
+            && (name.Contains("hatch", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("airlock", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("AIRLOCK", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("D0-", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("D1-", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("D2-", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("D-1", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        if (name.Length >= 4
+            && name[0] is 'D' or 'd'
+            && name[1] is '0' or '1' or '2'
+            && name[2] == '-'
+            && name[3] is 'P' or 'S' or 'p' or 's'
+            && (name.Length == 4 || name[4] is '-' or ' '))
             return true;
         if (name.Length < 4 || name[0] is not ('D' or 'd') || name[1] is not ('0' or '1' or '2'))
             return false;
@@ -942,6 +1110,26 @@ public static class CadClassificationAxes
             && dash + 2 < name.Length
             && name[dash + 1] is 'P' or 'S' or 'p' or 's'
             && name[dash + 2] == '-';
+    }
+
+    private static CadSemanticAssembly EnsureBridgeLighting(CadSemanticRegistry registry)
+    {
+        var existing = registry.Assemblies.FirstOrDefault(assembly =>
+            string.Equals(assembly.Id, "FIT-BRIDGE-LIGHTING", StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+            return existing;
+
+        var bridge = EnsureOwnerAssembly(registry, "BRIDGE");
+        var lighting = new CadSemanticAssembly
+        {
+            Id = "FIT-BRIDGE-LIGHTING",
+            DisplayName = "Bridge lighting",
+            Kind = "OutfitGroup",
+            System = "Ownership",
+            ParentId = bridge.Id,
+        };
+        registry.Assemblies.Add(lighting);
+        return lighting;
     }
 
     private static CadSemanticAssembly EnsureOwnerAssembly(CadSemanticRegistry registry, string token)
@@ -999,7 +1187,8 @@ public static class CadClassificationAxes
     {
         if (tags is null)
             return null;
-        var kept = tags.Where(IsClassificationTag).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var kept = tags.Where(tag => IsClassificationTag(tag) || (!IsManagerTag(tag) && !string.IsNullOrWhiteSpace(tag)))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var tag in kept.ToArray())
             AddParentTags(kept, tag);
         return kept.Count == 0 ? null : kept.OrderBy(tag => tag, StringComparer.OrdinalIgnoreCase).ToList();
@@ -1026,7 +1215,8 @@ public static class CadClassificationAxes
             || tag.EndsWith("-table", StringComparison.OrdinalIgnoreCase)
             || tag.Equals("captain-chair", StringComparison.OrdinalIgnoreCase)
             || tag.Equals("jump-seat", StringComparison.OrdinalIgnoreCase)
-            || tag.Equals("wall-seat", StringComparison.OrdinalIgnoreCase);
+            || tag.Equals("wall-seat", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("spotlight", StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly HashSet<string> FamilyTags = new(StringComparer.OrdinalIgnoreCase)
@@ -1062,10 +1252,25 @@ public static class CadClassificationAxes
         return IsLight(text);
     }
 
+    private static bool IsFillLight(string? name) =>
+        !string.IsNullOrWhiteSpace(name)
+        && name.Contains("LIGHTING-fill", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsFurnitureClosure(string name) =>
+        name.Contains("wet-unit", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("locker", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("mirror-door", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("prep-door", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("prep-hinge", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("serving-door", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("serving-hinge", StringComparison.OrdinalIgnoreCase);
+
     private static bool IsElevatorPart(string? name) =>
         !string.IsNullOrWhiteSpace(name)
         && (name.StartsWith("ELEV", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("elev-", StringComparison.OrdinalIgnoreCase));
+            || name.StartsWith("elev-", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("ELEV_S", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("outfit-ELEV", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsStairPart(string? name) =>
         !string.IsNullOrWhiteSpace(name)
@@ -1092,7 +1297,9 @@ public static class CadClassificationAxes
 
     private static void AddParentTags(HashSet<string> tags, string tag)
     {
-        if (tag.EndsWith("-light", StringComparison.OrdinalIgnoreCase) || tag.EndsWith("-lamp", StringComparison.OrdinalIgnoreCase))
+        if (tag.EndsWith("-light", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-lamp", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("spotlight", StringComparison.OrdinalIgnoreCase))
             tags.Add("light");
         if (tag.EndsWith("-hatch", StringComparison.OrdinalIgnoreCase))
             tags.Add("hatch");

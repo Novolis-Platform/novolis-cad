@@ -402,14 +402,43 @@ public static class CadDocumentHierarchy
             ? entity.Name
             : node.Name;
 
-    private static bool IsNameFamilyChild(string parent, string child) =>
-        child.StartsWith(parent + "-", StringComparison.OrdinalIgnoreCase)
-        || child.StartsWith(parent + " ", StringComparison.OrdinalIgnoreCase)
-        || child.StartsWith(parent + " / ", StringComparison.OrdinalIgnoreCase)
-        || child.StartsWith(parent + " - ", StringComparison.OrdinalIgnoreCase)
-        || (parent.Length >= 12
-            && child.Length > parent.Length
-            && child.Contains(parent, StringComparison.OrdinalIgnoreCase));
+    private static bool IsNameFamilyChild(string parent, string child)
+    {
+        if (TryNameFamilyRemainder(child, parent, prefixOnly: true, out var prefixRemainder))
+            return !IsNumericSiblingToken(prefixRemainder);
+        if (parent.Length < 12)
+            return false;
+        var index = child.IndexOf(parent, StringComparison.OrdinalIgnoreCase);
+        if (index < 0 || child.Length == parent.Length)
+            return false;
+        var after = child[(index + parent.Length)..];
+        if (after.Length == 0)
+            return false;
+        if (after[0] is '-' or ' ' or '/')
+            return !IsNumericSiblingToken(after.TrimStart('-', ' ', '/'));
+        return true;
+    }
+
+    private static bool TryNameFamilyRemainder(string child, string parent, bool prefixOnly, out string remainder)
+    {
+        _ = prefixOnly;
+        foreach (var separator in new[] { " / ", " - ", "-", " " })
+        {
+            if (!child.StartsWith(parent + separator, StringComparison.OrdinalIgnoreCase))
+                continue;
+            remainder = child[(parent.Length + separator.Length)..];
+            return remainder.Length > 0;
+        }
+
+        remainder = "";
+        return false;
+    }
+
+    private static bool IsNumericSiblingToken(string remainder)
+    {
+        var token = remainder.Split(['-', ' ', '/'], 2)[0];
+        return token.Length > 0 && token.All(char.IsDigit);
+    }
 
     private static void GroupCrowdedHosts(CadHierarchyNode node, IReadOnlyDictionary<Guid, CadEntity> byId)
     {

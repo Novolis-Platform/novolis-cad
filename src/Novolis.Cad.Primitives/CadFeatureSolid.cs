@@ -152,6 +152,12 @@ public static class CadFeatureSolid
     internal static CadEntity Source(CadEntity entity)
     {
         if(entity.SolidKernel==null)return entity;
+        if(entity.Properties?.TryGetValue(entity.SolidKernel, out _)!=true)
+        {
+            var mesh=entity.ShallowCopy();
+            mesh.SolidKernel=null;
+            return mesh;
+        }
         var copy=entity.ShallowCopy();
         copy.Properties=new(entity.Properties!);
         Rebuild(copy);

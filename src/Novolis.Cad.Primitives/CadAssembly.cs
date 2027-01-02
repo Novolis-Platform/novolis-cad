@@ -327,12 +327,32 @@ public static class CadAssembly
         if(doc.Definitions!=null || doc.Instances!=null || Expanded.TryGetValue(doc,out _))Refresh(doc,path);
         var saved=doc.Entities;
         var definitions=doc.Definitions;
+        var properties=doc.Properties;
         try
         {
             doc.Entities=Local(doc).Select(CadFeatureSolid.Source).ToList();
             doc.Definitions=definitions?.Select(d=>d with { Entities=d.Entities?.Select(CadFeatureSolid.Source).ToList() }).ToList();
+            CompactRegistry(doc);
             return JsonSerializer.SerializeToUtf8Bytes(doc,CadJson.Options);
         }
-        finally {doc.Entities=saved;doc.Definitions=definitions;}
+        finally {doc.Entities=saved;doc.Definitions=definitions;doc.Properties=properties;}
+    }
+
+    private static void CompactRegistry(CadDocument doc)
+    {
+        if (doc.Properties is null
+            || !doc.Properties.TryGetValue(CadSemanticRegistry.DocumentPropertyKey, out var element))
+            return;
+
+        var registry = element.Deserialize<CadSemanticRegistry>(CadJson.Options);
+        if (registry is null)
+            return;
+
+        var live = doc.Entities.Select(entity => entity.Id).ToHashSet();
+        registry.Parts.RemoveAll(part => part.EntityId is not { } id || !live.Contains(id));
+        doc.Properties = new Dictionary<string, JsonElement>(doc.Properties, StringComparer.OrdinalIgnoreCase)
+        {
+            [CadSemanticRegistry.DocumentPropertyKey] = JsonSerializer.SerializeToElement(registry, CadJson.Options),
+        };
     }
 }
