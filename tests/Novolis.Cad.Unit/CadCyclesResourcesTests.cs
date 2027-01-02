@@ -1,3 +1,4 @@
+using System.Numerics;
 using Novolis.Cad.Primitives;
 using Novolis.Cad.Query;
 using Novolis.Cad.Query.Bodies;
@@ -147,5 +148,38 @@ public sealed class CadCyclesResourcesTests
         var resources = CadCyclesResources.Translate(plate.Document);
         await Assert.That(view.FillWatts).IsEqualTo(18);
         await Assert.That(resources.Lights.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Transform_MovesSolidsAndLampsIntoWorldSpace()
+    {
+        var session = CadSession.Create("lamp");
+        session.Add(Body.Box(0.30f, 0.02f, 0.40f, "panel", [0.95f, 0.93f, 0.86f]), "panel");
+        var panel = session.RequireRoot("panel");
+        panel.Intensity = 12f;
+        panel.LightType = "area";
+        var local = CadCyclesResources.Translate(session.Document);
+        var world = Matrix4x4.CreateTranslation(4f, 1f, -2f);
+        var moved = local.Transform(world);
+        await Assert.That(moved.Solids[0].Center.X).IsEqualTo(local.Solids[0].Center.X + 4f).Within(0.001f);
+        await Assert.That(moved.Solids[0].Center.Y).IsEqualTo(local.Solids[0].Center.Y + 1f).Within(0.001f);
+        await Assert.That(moved.Solids[0].Center.Z).IsEqualTo(local.Solids[0].Center.Z - 2f).Within(0.001f);
+        await Assert.That(moved.Lights[0].Eye.X).IsEqualTo(local.Lights[0].Eye.X + 4f).Within(0.001f);
+        await Assert.That(moved.Finish(moved.Solids[0]).Metallic).IsEqualTo(local.Finish(local.Solids[0]).Metallic);
+    }
+
+    [Test]
+    public async Task Combine_KeepsBothModelsAndIndependentFinishes()
+    {
+        var first = Body.Box(0.20f, 0.10f, 0.10f, "hull");
+        var second = Body.Box(0.10f, 0.10f, 0.20f, "bee");
+        var left = CadCyclesResources.Translate(first.Document);
+        var right = CadCyclesResources.Translate(second.Document).Transform(Matrix4x4.CreateTranslation(3f, 0f, 0f));
+        var combined = CadCyclesResources.Combine([left, right]);
+        await Assert.That(combined.Solids.Count).IsEqualTo(2);
+        await Assert.That(combined.Solids[0].EntityId).IsNotEqualTo(combined.Solids[1].EntityId);
+        await Assert.That(combined.Solids[1].Center.X).IsEqualTo(right.Solids[0].Center.X).Within(0.001f);
+        await Assert.That(combined.Finish(combined.Solids[0]).Roughness).IsEqualTo(left.Finish(left.Solids[0]).Roughness);
+        await Assert.That(combined.Finish(combined.Solids[1]).Roughness).IsEqualTo(right.Finish(right.Solids[0]).Roughness);
     }
 }

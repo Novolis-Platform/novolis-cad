@@ -1,4 +1,5 @@
 using Novolis.Cad.Primitives;
+using System.Numerics;
 using V = System.Numerics.Vector3;
 
 namespace Novolis.Cad.Query;
@@ -32,6 +33,70 @@ public sealed class CadCyclesResources
 
     public CadFinish Finish(CadTourSolid solid) =>
         _finishes.TryGetValue(solid.EntityId, out var finish) ? finish : CadStillRig.DefaultFinish(solid);
+
+    /// <summary>Resolves relative finish maps against the model folder so combined scenes can share one texture root.</summary>
+    public CadCyclesResources ResolveTextures(string folder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        var finishes = new Dictionary<Guid, CadFinish>(_finishes.Count);
+        foreach (var (id, finish) in _finishes)
+            finishes[id] = ResolveFinish(finish, folder);
+        return new CadCyclesResources(Solids.ToArray(), Lights.ToArray(), finishes, Environment);
+    }
+
+    /// <summary>Places local CAD meshes and lamps into the stage world.</summary>
+    public CadCyclesResources Transform(Matrix4x4 world)
+    {
+        var solids = new CadTourSolid[Solids.Count];
+        for (var i = 0; i < Solids.Count; i++)
+            solids[i] = TransformSolid(Solids[i], world);
+        var lights = new CadAreaLight[Lights.Count];
+        for (var i = 0; i < Lights.Count; i++)
+        {
+            var light = Lights[i];
+            lights[i] = light with
+            {
+                Eye = V.Transform(light.Eye, world),
+                Target = V.Transform(light.Target, world),
+            };
+        }
+
+        return new CadCyclesResources(solids, lights, new Dictionary<Guid, CadFinish>(_finishes), Environment);
+    }
+
+    /// <summary>Merges prepared CAD models into one publication scene. Entity ids are remapped so finishes stay independent.</summary>
+    public static CadCyclesResources Combine(IReadOnlyList<CadCyclesResources> parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        if (parts.Count == 0)
+            throw new ArgumentException("Combine needs at least one prepared model.", nameof(parts));
+        if (parts.Count == 1)
+            return parts[0];
+
+        var solids = new List<CadTourSolid>();
+        var lights = new List<CadAreaLight>();
+        var finishes = new Dictionary<Guid, CadFinish>();
+        foreach (var part in parts)
+        {
+            ArgumentNullException.ThrowIfNull(part);
+            var remap = new Dictionary<Guid, Guid>();
+            foreach (var solid in part.Solids)
+            {
+                if (!remap.TryGetValue(solid.EntityId, out var id))
+                {
+                    id = Guid.NewGuid();
+                    remap[solid.EntityId] = id;
+                    finishes[id] = part.Finish(solid);
+                }
+
+                solids.Add(solid with { EntityId = id });
+            }
+
+            lights.AddRange(part.Lights);
+        }
+
+        return new CadCyclesResources(solids.ToArray(), lights.ToArray(), finishes, parts[0].Environment);
+    }
 
     /// <summary>
     /// Tessellates remaining solids when <paramref name="solids"/> is omitted.
@@ -222,4 +287,45 @@ public sealed class CadCyclesResources
 
     private static float Channel(float value) =>
         System.Math.Clamp(MathF.Round(value * 255f), 0f, 255f);
+
+    static CadFinish ResolveFinish(CadFinish finish, string folder) => finish with
+    {
+        Texture = ResolveMap(finish.Texture, folder),
+        RoughnessMap = ResolveMap(finish.RoughnessMap, folder),
+        MetallicMap = ResolveMap(finish.MetallicMap, folder),
+        NormalMap = ResolveMap(finish.NormalMap, folder),
+        EmissionMap = ResolveMap(finish.EmissionMap, folder),
+    };
+
+    static string? ResolveMap(string? path, string folder)
+    {
+        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path))
+            return path;
+        return Path.GetFullPath(Path.Combine(folder, path));
+    }
+
+    static CadTourSolid TransformSolid(CadTourSolid solid, Matrix4x4 world)
+    {
+        var vertices = new V[solid.Vertices.Length];
+        for (var i = 0; i < solid.Vertices.Length; i++)
+            vertices[i] = V.Transform(solid.Vertices[i], world);
+        var (center, half) = TransformBounds(solid.Center, solid.Half, world);
+        return solid with { Vertices = vertices, Center = center, Half = half };
+    }
+
+    static (V Center, V Half) TransformBounds(V center, V half, Matrix4x4 world)
+    {
+        var min = new V(float.PositiveInfinity);
+        var max = new V(float.NegativeInfinity);
+        for (var x = -1; x <= 1; x += 2)
+        for (var y = -1; y <= 1; y += 2)
+        for (var z = -1; z <= 1; z += 2)
+        {
+            var corner = V.Transform(center + new V(half.X * x, half.Y * y, half.Z * z), world);
+            min = V.Min(min, corner);
+            max = V.Max(max, corner);
+        }
+
+        return ((min + max) * 0.5f, (max - min) * 0.5f);
+    }
 }

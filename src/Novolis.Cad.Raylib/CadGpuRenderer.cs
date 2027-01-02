@@ -455,6 +455,64 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         Check();
     }
 
+    /// <summary>Moves already uploaded solids when only the stage pose changed. Textures and the last bake stay in place.</summary>
+    public bool TryUpdatePose(CadCyclesResources scene, IEnumerable<CadAreaLight> sources)
+    {
+        ObjectDisposedException.ThrowIf(disposed,this);
+        ArgumentNullException.ThrowIfNull(scene);
+        BindContext();
+        var groups=scene.Solids.Select(s=>(s,f:scene.Finish(s))).GroupBy(x=>x.f.Texture).ToArray();
+        if(groups.Length!=batches.Count)
+            return false;
+
+        this.scene=scene;
+        environment=scene.Environment;
+        lights=SelectLights(sources);
+        solids=scene.Solids as CadTourSolid[]??scene.Solids.ToArray();
+        PlaceSun();
+        ApplyEnvironment();
+        gl.BindVertexArray(array);
+        gl.BindBuffer(BufferTargetARB.ArrayBuffer,buffer);
+        var verts=new List<Vertex>();
+        var next=new List<(uint texture,int first,uint count)>(groups.Length);
+        for(int g=0;g<groups.Length;g++)
+        {
+            var texture=batches[g].texture;
+            int first=verts.Count;
+            foreach(var (s,f) in groups[g])
+            {
+                var smooth=s.Tags.Contains("smooth-shading",StringComparer.OrdinalIgnoreCase)
+                    ? CadSmoothNormals.Calculate(s.Vertices,s.Indices,35f) : null;
+                var roughness=smooth is null?(float)f.Roughness:-1f-(float)f.Roughness;
+                var surface=new Vector4((float)f.Metallic,roughness,(float)f.Emission,texture==0?0:f.Decal?2:f.Surface=="anti-glare-display"?3:1);
+                var lobe=new Vector4((float)f.Coat,(float)f.Sheen,(float)f.Transmission,(float)f.Alpha);
+                var film=new Vector4((float)f.Ior,(float)f.Anisotropy,(float)f.GrainMm,(float)f.ReliefMm);
+                for(int i=0;i<s.Indices.Length;i+=3)
+                {
+                    V a=s.Vertices[s.Indices[i]],b=s.Vertices[s.Indices[i+1]],c=s.Vertices[s.Indices[i+2]];
+                    var cross=V.Cross(b-a,c-a);
+                    if(cross.LengthSquared()<1e-18f)continue;
+                    var n=V.Normalize(cross);
+                    for(int j=0;j<3;j++)
+                    {
+                        int k=s.Indices[i+j];
+                        var corner=f.UV==null?null:f.UV.Length==s.Indices.Length?f.UV[i+j]:f.UV[k];
+                        Vector2 uv=corner==null?default:f.Decal?new(corner[0],corner[1]):new(corner[0],1-corner[1]);
+                        verts.Add(new(s.Vertices[k],smooth?[i+j]??n,s.Color/255f,uv,surface,lobe,film));
+                    }
+                }
+            }
+
+            next.Add((texture,first,(uint)(verts.Count-first)));
+        }
+
+        batches.Clear();
+        batches.AddRange(next);
+        gl.BufferData<Vertex>(BufferTargetARB.ArrayBuffer,CollectionsMarshal.AsSpan(verts),BufferUsageARB.StaticDraw);
+        Check();
+        return true;
+    }
+
     void ApplyVolumes(IReadOnlyList<AmbientVolume>? volumes)
     {
         regions=volumes?.Count??0;
