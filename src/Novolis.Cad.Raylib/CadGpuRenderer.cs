@@ -43,6 +43,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     V sunEye,sunAxis,sunSide;
     int sunLayer=-1;
     int regions;
+    uint skybox;
+    bool useSkybox;
     bool disposed;
     bool ownsGate;
     bool lightingReady;
@@ -233,6 +235,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.Uniform3(gl.GetUniformLocation(composite,"skyColor"),sky);
         gl.Uniform1(gl.GetUniformLocation(composite,"sunWatts"),environment.SunIrradiance);
         gl.Uniform1(gl.GetUniformLocation(composite,"skyStrength"),environment.SkyStrength);
+        gl.Uniform1(gl.GetUniformLocation(composite,"useSkybox"),useSkybox?1:0);
+        gl.Uniform1(gl.GetUniformLocation(composite,"skybox"),5);
         gl.Uniform3(gl.GetUniformLocation(composite,"sunEye"),sunEye);
         gl.Uniform3(gl.GetUniformLocation(composite,"sunAxis"),sunAxis);
         gl.Uniform3(gl.GetUniformLocation(composite,"sunSide"),sunSide);
@@ -463,6 +467,29 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(irradiance!=0){gl.DeleteTexture(irradiance);irradiance=0;}
     }
 
+    /// <summary>Upload an equirectangular skybox. Pass a zero-length span to restore the flat sky.</summary>
+    public void SetSkybox(int width, int height, ReadOnlySpan<byte> rgba)
+    {
+        ObjectDisposedException.ThrowIf(disposed,this);
+        BindContext();
+        if(skybox!=0){gl.DeleteTexture(skybox);skybox=0;}
+        useSkybox=false;
+        if(rgba.Length==0)
+        {
+            ApplyEnvironment();
+            return;
+        }
+        if(width<=0||height<=0||rgba.Length!=checked(width*height*4))
+            throw new ArgumentException("Expected RGBA skybox pixels",nameof(rgba));
+        skybox=UploadTexture(new ReadyTexture(width,height,rgba.ToArray()),mipmaps:true,clamp:false);
+        gl.BindTexture(TextureTarget.Texture2D,skybox);
+        gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureWrapS,(int)GLEnum.Repeat);
+        gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureWrapT,(int)GLEnum.ClampToEdge);
+        gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
+        useSkybox=true;
+        ApplyEnvironment();
+    }
+
     /// <summary>Width in pixels.</summary>
     public int Width=>width;
     /// <summary>Height in pixels.</summary>
@@ -518,6 +545,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.BindTexture(TextureTarget.Texture3D,irradiance);
         gl.ActiveTexture(TextureUnit.Texture3);
         gl.BindTexture(TextureTarget.Texture2DArray,shadows);
+        gl.ActiveTexture(TextureUnit.Texture5);
+        gl.BindTexture(TextureTarget.Texture2D,skybox);
+        gl.ActiveTexture(TextureUnit.Texture0);
         gl.Uniform1(gl.GetUniformLocation(composite,"depths"),3);
         gl.Uniform3(gl.GetUniformLocation(composite,"forwardDir"),f);
         gl.Uniform3(gl.GetUniformLocation(composite,"rightDir"),r);
@@ -600,7 +630,11 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                     try { BindContext(); }
                     catch (InvalidOperationException) { }
                 }
-                if(ready && gl!=null)ReleaseScene();
+                if(ready && gl!=null)
+                {
+                    ReleaseScene();
+                    if(skybox!=0){gl.DeleteTexture(skybox);skybox=0;}
+                }
                 gl?.Dispose();
                 if(ready)Window.Close();
                 if(library!=0)NativeLibrary.Free(library);

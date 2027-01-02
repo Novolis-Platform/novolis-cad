@@ -85,6 +85,21 @@ internal static class Shaders
         uniform vec3 forwardDir,rightDir,sunDir,sunTint,skyColor,sunEye,sunAxis,sunSide;
         uniform vec2 lens,depthClip;
         uniform float sunWatts,skyStrength;
+        uniform sampler2D skybox;
+        uniform int useSkybox;
+        vec3 skyAt(vec3 ray){
+            if(useSkybox==0)return skyColor*max(skyStrength,.18);
+            vec3 dir=normalize(ray);
+            float u=atan(dir.z,dir.x)/6.2831853+.5;
+            float v=asin(clamp(dir.y,-1.,1.))/3.14159265+.5;
+            return texture(skybox,vec2(u,v)).rgb;
+        }
+        vec3 viewRay(){
+            vec2 res=vec2(textureSize(layer0,0));
+            vec2 ndc=(vec2(gl_FragCoord.xy)/res)*2.-1.;
+            vec3 up=cross(forwardDir,rightDir);
+            return normalize(forwardDir+rightDir*(ndc.x/lens.x)+up*(ndc.y/lens.y));
+        }
         vec3 environment(vec3 start,vec3 ray,vec3 sky){
             vec3 up=cross(forwardDir,rightDir);
             float stepSize=.025;
@@ -105,14 +120,14 @@ internal static class Shaders
                     return mix(pow(diffuse.rgb,vec3(2.2))*(.6+diffuse.a),sky,smoothstep(.35,.5,edge));
                 }
             }
-            return sky;
+            return skyAt(ray);
         }
         out vec4 frag;
         void main(){
             ivec2 pixel=ivec2(gl_FragCoord.xy);
             vec4 a=texelFetch(layer0,pixel,0),b=texelFetch(layer1,pixel,0),c=texelFetch(layer2,pixel,0);
             vec3 p=a.xyz,n=b.xyz,v=normalize(-p);
-            if(dot(n,n)<.2){frag=vec4(skyColor*max(skyStrength,.18),1);return;}
+            if(dot(n,n)<.2){frag=vec4(skyAt(viewRay()),1);return;}
             bool display=a.w<0.;
             bool smoothed=b.w<0.;
             float metal=max(a.w,0.),rough=clamp(smoothed?-1.-b.w:b.w,.07,1.);
@@ -197,7 +212,7 @@ internal static class Shaders
                 spec+=light*nl*pow(h,power)*(power+2.)*.09;
             }
             vec3 reflection=reflect(-v,n);
-            vec3 ambient=skyColor*skyStrength*(.35+.65*smoothstep(-.1,.7,reflection.y));
+            vec3 ambient=useSkybox==1?skyAt(reflection)*.55:skyColor*skyStrength*(.35+.65*smoothstep(-.1,.7,reflection.y));
             if(metal>.5 || rough<.3)ambient=mix(ambient,environment(p+n*.025,reflection,ambient),.58);
             // Rough dielectric finishes scatter the environment over a wider lobe.
             ambient*=1.-.83*(1.-metal)*smoothstep(.32,.78,rough);

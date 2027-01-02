@@ -27,15 +27,19 @@ internal static class CadLegacyLevelJson
                 break;
             case JsonArray array:
                 foreach (var item in array)
-                    Rewrite(item);
+                {
+                    if (item is JsonObject or JsonArray)
+                        Rewrite(item);
+                }
+
                 break;
         }
     }
 
     public static T Read<T>(ref Utf8JsonReader reader)
     {
-        using var document = JsonDocument.ParseValue(ref reader);
-        var node = JsonNode.Parse(document.RootElement.GetRawText());
+        var node = JsonNode.Parse(ref reader)
+            ?? throw new JsonException($"Empty {typeof(T).Name}.");
         Rewrite(node);
         return node.Deserialize<T>(CadJson.PlainOptions)
             ?? throw new JsonException($"Empty {typeof(T).Name}.");
