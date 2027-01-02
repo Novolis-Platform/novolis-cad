@@ -52,7 +52,7 @@ public static class CadLookAtlas
             .Select(decal => ArtworkStamp(document, decal.Artwork))
             .ToArray();
         var faceNames = look.Faces.Select(face => face.Name).ToArray();
-        var hash = CadFingerprints.Of(new { entity.Id, entity.Coating, entity.Faces, entity.Material, artwork, faceNames, tile });
+        var hash = CadFingerprints.Of(new { bake = 2, entity.Id, entity.Coating, entity.Faces, entity.Material, artwork, faceNames, tile });
         var folder = Path.Combine(CadFingerprints.CacheRoot, "looks");
         Directory.CreateDirectory(folder);
         texturePath = Path.Combine(folder, hash + ".png");
@@ -163,10 +163,6 @@ public static class CadLookAtlas
         {
             using var art = CadLookArtwork.Load(document, decal.Artwork);
             if (art.Width <= 1 && art.Height <= 1)
-                continue;
-            if (face.Frame.Width > 0f && decal.Width > face.Frame.Width * 1.25f)
-                continue;
-            if (face.Frame.Height > 0f && decal.Height > face.Frame.Height * 1.25f)
                 continue;
             var u0 = face.Frame.Width <= 0f ? 0f : (decal.U + face.Frame.Width * 0.5f) / face.Frame.Width;
             var v0 = face.Frame.Height <= 0f ? 0f : (decal.V + face.Frame.Height * 0.5f) / face.Frame.Height;

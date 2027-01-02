@@ -168,6 +168,22 @@ public static class CadAssembly
             for(int k=0;k<turns;k++)(point[0],point[2])=(point[2],-point[0]);
             for(int axis=0;axis<3;axis++)point[axis]+=instance.Translation[axis];
         }
+        void Turn(float[] axis)
+        {
+            if(axis.Length!=3)throw new InvalidDataException("Invalid coordinate");
+            for(int k=0;k<turns;k++)(axis[0],axis[2])=(axis[2],-axis[0]);
+        }
+        if(e.Faces is not null)
+        {
+            foreach(var face in e.Faces)
+            {
+                CadFaceTangents.Ensure(face);
+                if(face.Sample is {Length:3} sample)Move(sample);
+                if(face.Normal is {Length:3} normal)Turn(normal);
+                if(face.Right is {Length:3} right)Turn(right);
+                if(face.Up is {Length:3} up)Turn(up);
+            }
+        }
         var origin=e.Points?.FirstOrDefault()?.ToArray();
         if(e.Points is {Count:2})
         {

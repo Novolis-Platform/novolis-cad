@@ -266,6 +266,8 @@ public static class CadLook
             Name = frame.Name,
             Sample = [frame.Origin.X, frame.Origin.Y, frame.Origin.Z],
             Normal = [frame.Normal.X, frame.Normal.Y, frame.Normal.Z],
+            Right = [frame.Right.X, frame.Right.Y, frame.Right.Z],
+            Up = [frame.Up.X, frame.Up.Y, frame.Up.Z],
         };
         entity.Faces.Add(created);
         return created;

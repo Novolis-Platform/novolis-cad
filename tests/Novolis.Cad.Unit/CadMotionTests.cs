@@ -54,4 +54,56 @@ public sealed class CadMotionTests
         }
         finally { dir.Delete(true); }
     }
+
+    [Test]
+    public async Task PoseAndQuarterTurnCarryFaceSampleAndNormal()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var module = Path.Combine(dir.FullName, "seat.cadjson");
+            var ship = Path.Combine(dir.FullName, "ship.cadjson");
+            var mesh = new CadEntity
+            {
+                Id = Guid.NewGuid(),
+                Kind = "mesh",
+                Name = "cushion",
+                MeshVertices = [[0,0,0],[0.2f,0,0],[0.2f,0.02f,0.2f],[0,0.02f,0.2f]],
+                MeshIndices = [0,1,2,0,2,3],
+                Faces =
+                [
+                    new CadFaceLook
+                    {
+                        Name = "top",
+                        Sample = [0.1f, 0.02f, 0.1f],
+                        Normal = [0f, 1f, 0f],
+                    },
+                ],
+            };
+            CadDocumentFile.Save(new CadDocument
+            {
+                Entities = [mesh],
+                Motion = [new([mesh.Id], "swing", [0,0,1], Pivot: [0,0,0], Degrees: 90)],
+            }, module);
+            var def = CadAssembly.Import(Guid.NewGuid(), module, ship);
+            var instance = new CadInstance(Guid.NewGuid(), def.Id, "seat", [1,0,0], new() { [mesh.Id] = Guid.NewGuid() },
+                QuarterTurns: 1) { Position = 100 };
+            CadDocumentFile.Save(new CadDocument { Definitions = [def], Instances = [instance] }, ship);
+            var doc = CadDocumentFile.Open(ship);
+            var face = doc.Entities.Single(item => item.Name == "seat-cushion").Faces!.Single();
+            await Assert.That(face.Normal![0]).IsEqualTo(0f).Within(0.0001f);
+            await Assert.That(face.Normal[1]).IsEqualTo(0f).Within(0.0001f);
+            await Assert.That(face.Normal[2]).IsEqualTo(1f).Within(0.0001f);
+            await Assert.That(face.Sample![0]).IsEqualTo(1.1f).Within(0.0001f);
+            await Assert.That(face.Sample[1]).IsEqualTo(0.1f).Within(0.0001f);
+            await Assert.That(face.Sample[2]).IsEqualTo(0.02f).Within(0.0001f);
+            await Assert.That(face.Right![0]).IsEqualTo(0f).Within(0.0001f);
+            await Assert.That(face.Right[1]).IsEqualTo(1f).Within(0.0001f);
+            await Assert.That(face.Right[2]).IsEqualTo(0f).Within(0.0001f);
+            await Assert.That(face.Up![0]).IsEqualTo(-1f).Within(0.0001f);
+            await Assert.That(face.Up[1]).IsEqualTo(0f).Within(0.0001f);
+            await Assert.That(face.Up[2]).IsEqualTo(0f).Within(0.0001f);
+        }
+        finally { dir.Delete(true); }
+    }
 }

@@ -58,5 +58,32 @@ public sealed record CadMotion(List<Guid> Members, string Mode, float[] Vector,
             point[1] = v.Y;
             point[2] = v.Z;
         }
+
+        if (part.Faces is null)
+            return;
+        foreach (var face in part.Faces)
+        {
+            CadFaceTangents.Ensure(face);
+            if (face.Sample is { Length: 3 } sample)
+            {
+                var point = Vector3.Transform(Read(sample), matrix);
+                face.Sample = [point.X, point.Y, point.Z];
+            }
+
+            if (face.Normal is { Length: 3 } normal)
+                face.Normal = Turn(normal, matrix);
+            if (face.Right is { Length: 3 } right)
+                face.Right = Turn(right, matrix);
+            if (face.Up is { Length: 3 } up)
+                face.Up = Turn(up, matrix);
+        }
+    }
+
+    private static float[] Turn(float[] axis, Matrix4x4 matrix)
+    {
+        var turned = Vector3.TransformNormal(Read(axis), matrix);
+        if (turned.LengthSquared() > 1e-12f)
+            turned = Vector3.Normalize(turned);
+        return [turned.X, turned.Y, turned.Z];
     }
 }

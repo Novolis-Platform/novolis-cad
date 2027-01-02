@@ -39,15 +39,7 @@ public static class CadLookFaces
             var vertices = faces.Count == 0
                 ? null
                 : CadTourSolids.Remaining(document, entity.Id).FirstOrDefault()?.Vertices;
-            foreach (var stored in entity.Faces)
-            {
-                if (string.IsNullOrWhiteSpace(stored.Name))
-                    continue;
-                if (faces.Any(face => string.Equals(face.Name, stored.Name, StringComparison.OrdinalIgnoreCase)))
-                    continue;
-                if (TryStored(stored, vertices, out var frame))
-                    faces.Add(frame);
-            }
+            ApplyStored(entity, faces, vertices);
         }
 
         cache.Faces[entity.Id] = (stamp, faces);
@@ -58,7 +50,11 @@ public static class CadLookFaces
     {
         int faces = entity.Faces?.Count ?? 0;
         int decals = entity.Faces?.Sum(face => face.Decals?.Count ?? 0) ?? 0;
-        return $"{entity.Name}|{entity.Coating}|{faces}|{decals}|{entity.Kind}";
+        var pose = entity.Faces is null
+            ? ""
+            : string.Join("|", entity.Faces.Select(face =>
+                $"{face.Name}:{face.Sample?[0]},{face.Normal?[0]},{face.Right?[0]}"));
+        return $"{entity.Name}|{entity.Coating}|{faces}|{decals}|{entity.Kind}|{pose}";
     }
 
     private sealed class FaceCache
@@ -79,7 +75,7 @@ public static class CadLookFaces
         ArgumentNullException.ThrowIfNull(indices);
         _ = indices;
         var faces = AxisFaces(vertices).ToList();
-        MergeStored(entity, faces, vertices);
+        ApplyStored(entity, faces, vertices);
         return faces;
     }
 
@@ -193,20 +189,34 @@ public static class CadLookFaces
             MathF.Max(0.001f, Vector3.Dot(size, Vector3.Abs(up))));
     }
 
-    private static void MergeStored(CadEntity entity, List<CadFaceInfo> faces, IReadOnlyList<Vector3>? vertices)
+    private static void ApplyStored(CadEntity entity, List<CadFaceInfo> faces, IReadOnlyList<Vector3>? vertices)
     {
         if (entity.Faces is null)
             return;
+        var storedFrames = new List<CadFaceInfo>();
         foreach (var stored in entity.Faces)
         {
             if (string.IsNullOrWhiteSpace(stored.Name))
                 continue;
-            if (faces.Any(face => string.Equals(face.Name, stored.Name, StringComparison.OrdinalIgnoreCase)))
+            if (!TryStored(stored, vertices, out var frame))
                 continue;
-            if (TryStored(stored, vertices, out var frame))
+            storedFrames.Add(frame);
+            var index = faces.FindIndex(face => string.Equals(face.Name, stored.Name, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
+                faces[index] = frame;
+            else
                 faces.Add(frame);
         }
+
+        if (storedFrames.Count == 0)
+            return;
+        faces.RemoveAll(face =>
+            storedFrames.All(stored => !string.Equals(stored.Name, face.Name, StringComparison.OrdinalIgnoreCase))
+            && storedFrames.Any(stored => Vector3.Dot(Normalize(stored.Normal), Normalize(face.Normal)) > 0.95f));
     }
+
+    private static Vector3 Normalize(Vector3 value) =>
+        value.LengthSquared() < 1e-12f ? Vector3.UnitY : Vector3.Normalize(value);
 
     private static bool TryStored(CadFaceLook stored, IReadOnlyList<Vector3>? vertices, out CadFaceInfo frame)
     {
@@ -214,7 +224,23 @@ public static class CadLookFaces
         if (stored.Sample is not { Length: >= 3 } sample || stored.Normal is not { Length: >= 3 } normal)
             return false;
         var n = Vector3.Normalize(new Vector3(normal[0], normal[1], normal[2]));
-        Frame(n, out var right, out var up);
+        Vector3 right;
+        Vector3 up;
+        if (stored.Right is { Length: >= 3 } storedRight && stored.Up is { Length: >= 3 } storedUp)
+        {
+            right = new Vector3(storedRight[0], storedRight[1], storedRight[2]);
+            up = new Vector3(storedUp[0], storedUp[1], storedUp[2]);
+            right -= n * Vector3.Dot(right, n);
+            if (right.LengthSquared() < 1e-12f)
+                CadFaceTangents.FromNormal(n, out right, out up);
+            else
+            {
+                right = Vector3.Normalize(right);
+                up = Vector3.Normalize(Vector3.Cross(n, right));
+            }
+        }
+        else
+            CadFaceTangents.FromNormal(n, out right, out up);
         var origin = new Vector3(sample[0], sample[1], sample[2]);
         var width = 1f;
         var height = 1f;
@@ -269,11 +295,4 @@ public static class CadLookFaces
     }
 
     static int AxisRank(int axis) => axis == 1 ? 2 : axis;
-
-    private static void Frame(Vector3 normal, out Vector3 right, out Vector3 up)
-    {
-        up = MathF.Abs(normal.Y) > 0.9f ? Vector3.UnitZ : Vector3.UnitY;
-        right = Vector3.Normalize(Vector3.Cross(up, normal));
-        up = Vector3.Normalize(Vector3.Cross(normal, right));
-    }
 }
