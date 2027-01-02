@@ -171,7 +171,8 @@ public static class CadRaylib
         return [];
     }
 
-    internal static PreparedScene Prepare(
+    /// <summary>Tessellates remaining solids and binds publication lights, cameras, and bounce volumes.</summary>
+    public static PreparedScene Prepare(
         CadDocument document,
         Guid? solidId,
         CadClassificationFilter? classification,
@@ -206,7 +207,7 @@ public static class CadRaylib
         return new Vector3(values[0], values[1], values[2]);
     }
 
-    internal sealed record PreparedScene(
+    public sealed record PreparedScene(
         CadCyclesResources Resources,
         CadAreaLight[] Lights,
         CadRenderView[] Views,
