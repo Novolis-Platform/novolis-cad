@@ -444,6 +444,45 @@ public sealed class CadDocumentHierarchyTests
     }
 
     [Test]
+    public async Task ConfigureShip_RegistersLeftoverStructureAndAccessParts()
+    {
+        var sealId = Guid.NewGuid();
+        var rampId = Guid.NewGuid();
+        var deckId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(RoleBox(sealId, "D3-P / Continuous structural annulus", "structure"));
+        document.Entities.Add(RoleBox(rampId, "ramp-jamb-backing--1", "arrangement-fitout"));
+        document.Entities.Add(RoleBox(deckId, "deck-sandwich-dk0-z20", "structure"));
+        document.Properties = RegistryProperties(new CadSemanticRegistry
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "CALYPSO", DisplayName = "Calypso", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "PHYS-STRUCTURE", DisplayName = "Physical structure", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "CAL-ACCESS", DisplayName = "Access and closures", ParentId = "CALYPSO" },
+            ],
+        });
+
+        CadClassificationAxes.ConfigureShip(document);
+        await Assert.That(CadDocumentHierarchy.TryReadRegistry(document, out var registry)).IsTrue();
+        await Assert.That(registry.Parts.Any(part => part.EntityId == sealId)).IsTrue();
+        await Assert.That(registry.Parts.Any(part => part.EntityId == rampId)).IsTrue();
+        await Assert.That(registry.Parts.Any(part => part.EntityId == deckId)).IsTrue();
+
+        var tree = CadDocumentHierarchy.Build(document);
+        await Assert.That(FindNode(FindNamed(tree, "Hull and decks") ?? tree, sealId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Access fit-out") ?? FindNamed(tree, "Access and closures") ?? tree, rampId)).IsNotNull();
+        await Assert.That(FindNamed(tree, "Interior fit-out")).IsNull();
+    }
+
+    [Test]
     public async Task Tags_KeepSpecificAndFamilyNames()
     {
         var light = new CadEntity

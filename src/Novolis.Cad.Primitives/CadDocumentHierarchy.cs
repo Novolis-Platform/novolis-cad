@@ -922,13 +922,16 @@ public static class CadDocumentHierarchy
         if (IsCargoHandling(role, name) || HasFlag(entity, "cargoRigging"))
             return CargoHandlingHost(nest, registry);
         if (IsEngineering(role, name))
-            return FindAssembly(nest, registry, "Machinery", "Engineering systems", "Machinery and equipment");
+            return FindAssembly(nest, registry, "Engineering fit-out", "ENG2 drive", "Machinery", "Engineering systems", "Machinery and equipment");
         if (IsOutfit(role, name))
             return OutfitHost(nest, registry, name);
+        if (CadClassificationAxes.OwnerToken(name, FallbackOwnerTokens) is { } leftover
+            && FindAssembly(nest, registry, CadClassificationAxes.OwnerDisplayName(leftover), CadClassificationAxes.OwnerAssemblyId(leftover)) is { } owned)
+            return owned;
         if (kind is "reference" or "pressurevolume" || ContainsAny(role, "reference", "clearance"))
             return FindAssembly(nest, registry, "ReferenceGeometry", "Reference geometry");
-        if (ContainsAny(role, "structure", "frame") || ContainsAny(name, "frame-"))
-            return FindAssembly(nest, registry, "PhysicalStructure", "Physical structure");
+        if (ContainsAny(role, "structure", "frame") || ContainsAny(name, "frame-", "deck-", "D3", "shell-", "ext-", "int-"))
+            return FindAssembly(nest, registry, "Hull and decks", "PhysicalStructure", "Physical structure");
         return MatchRegistryText(entity, nest, registry);
     }
 

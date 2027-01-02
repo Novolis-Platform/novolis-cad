@@ -30,6 +30,7 @@ public static class CadClassificationAxes
 
         FoldNonDeckLayers(document);
         CleanRegistry(document);
+        CadClassification.RefreshMembership(document);
         EnsureOwnershipAssemblies(document);
         WriteLocalTags(document);
         StripSpaceTags(document);
@@ -132,6 +133,63 @@ public static class CadClassificationAxes
     public static string SystemTagOf(CadEntity entity) =>
         TagsOf(entity).FirstOrDefault() ?? "";
 
+    public static CadEntity? FindManagedSpace(CadDocument document, string name)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (string.IsNullOrWhiteSpace(name) || string.Equals(name, HullSpaceName, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var spaces = document.Entities
+            .Where(entity => string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        var unique = spaces.Where(space =>
+            string.Equals(UniqueSpaceName(document, space), name, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (unique.Length == 1)
+            return unique[0];
+
+        var named = CadClassification.SpacesNamed(document, name);
+        return named.Count == 1 ? named[0] : null;
+    }
+
+    public static IReadOnlyList<string> SpaceNamesOf(CadDocument document, CadEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(entity);
+        if (entity.SpaceIds is not { Count: > 0 })
+            return HasDeckLayers(document) ? [HullSpaceName] : [];
+
+        return entity.SpaceIds
+            .Select(id => document.Entities.FirstOrDefault(candidate => candidate.Id == id))
+            .Where(space => space is not null)
+            .Select(space => UniqueSpaceName(document, space!))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public static string TagFamily(string tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+            return "";
+        if (tag.EndsWith("-light", StringComparison.OrdinalIgnoreCase) || tag.EndsWith("-lamp", StringComparison.OrdinalIgnoreCase))
+            return "light";
+        if (tag.EndsWith("-hatch", StringComparison.OrdinalIgnoreCase))
+            return "hatch";
+        if (tag.EndsWith("-door", StringComparison.OrdinalIgnoreCase))
+            return "door";
+        if (tag.EndsWith("-hull", StringComparison.OrdinalIgnoreCase))
+            return "hull";
+        if (tag is "chair" or "seat" or "bunk" or "locker" or "table"
+            || tag.EndsWith("-chair", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-seat", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-bunk", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-locker", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-table", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "captain-chair", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "command-chair-assembly", StringComparison.OrdinalIgnoreCase))
+            return "furniture";
+        return tag;
+    }
+
     public static string UniqueSpaceName(CadDocument document, CadEntity space)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -233,6 +291,15 @@ public static class CadClassificationAxes
             JsonSerializer.SerializeToElement(registry, CadJson.Options);
     }
 
+    private static bool IsLayerAssembly(CadSemanticAssembly assembly)
+    {
+        var name = assembly.DisplayName ?? "";
+        var id = assembly.Id ?? "";
+        return id.StartsWith("PHYS-", StringComparison.OrdinalIgnoreCase)
+            && (string.Equals(name, HullLayerName, StringComparison.OrdinalIgnoreCase)
+                || DeckLayerNames.Any(layer => string.Equals(name, layer, StringComparison.OrdinalIgnoreCase)));
+    }
+
     private static bool IsAxisAssembly(CadSemanticAssembly assembly)
     {
         var name = assembly.DisplayName ?? "";
@@ -244,7 +311,8 @@ public static class CadClassificationAxes
             || name.Contains("spaces", StringComparison.OrdinalIgnoreCase)
             || id.StartsWith("REF-SPACES", StringComparison.OrdinalIgnoreCase)
             || string.Equals(id, "REF-COMPARTMENT-ENVELOPES", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(id, "PHYS-FURNITURE", StringComparison.OrdinalIgnoreCase);
+            || string.Equals(id, "PHYS-FURNITURE", StringComparison.OrdinalIgnoreCase)
+            || IsLayerAssembly(assembly);
     }
 
     private static CadLayer EnsureHullLayer(CadDocument document)
@@ -374,6 +442,8 @@ public static class CadClassificationAxes
         if (name.StartsWith("armory-", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("armory ", StringComparison.OrdinalIgnoreCase))
             return "ARMORY";
+        if (LeftoverOwnerToken(name) is { } leftover)
+            return leftover;
 
         var text = name;
         if (text.StartsWith("mount-outfit-", StringComparison.OrdinalIgnoreCase))
@@ -424,6 +494,8 @@ public static class CadClassificationAxes
             "BRIDGE" => "Bridge fit-out",
             "ARMORY" => "Armory",
             "LIGHTING" => "Fill lighting",
+            "PHYS" => "Hull and decks",
+            "STRUCTURE" => "Hull and decks",
             "LOUNGE" => "Lounge fit-out",
             "GALLEY" => "Galley fit-out",
             "INFIRMARY" => "Infirmary fit-out",
@@ -439,6 +511,7 @@ public static class CadClassificationAxes
             "CROSSING" => "Crossing fit-out",
             "STORE_P1" => "Store fit-out",
             "UTILITY_M1" => "Utility fit-out",
+            "WC" => "WC fit-out",
             _ when token.StartsWith("CREW_", StringComparison.OrdinalIgnoreCase)
                 => "Crew cabin " + token["CREW_".Length..],
             _ when token.StartsWith("PAX_", StringComparison.OrdinalIgnoreCase)
@@ -449,6 +522,52 @@ public static class CadClassificationAxes
         };
 
     public static string OwnerAssemblyId(string token) => "FIT-" + token.ToUpperInvariant();
+
+    private static string? LeftoverOwnerToken(string name)
+    {
+        if (name.StartsWith("D3", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("deck-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("frame-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("shell-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("ext-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("int-", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Habitable", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Technical", StringComparison.OrdinalIgnoreCase))
+            return "PHYS";
+        if (name.StartsWith("ramp-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("ELEV", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("STAIRS", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("D-1", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("D0-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("D1-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("D2-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("L-Airlock", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("coaming-", StringComparison.OrdinalIgnoreCase))
+            return "ACCESS";
+        if (name.StartsWith("sys-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("service-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("brown-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Pump-", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Fuel volume", StringComparison.OrdinalIgnoreCase))
+            return "ENG";
+        if (name.StartsWith("UTILITY", StringComparison.OrdinalIgnoreCase))
+            return "UTILITY_M1";
+        if (name.StartsWith("EXT-CARGO", StringComparison.OrdinalIgnoreCase))
+            return "HOLD";
+        if (name.StartsWith("Cabin CREW_", StringComparison.OrdinalIgnoreCase) && name.Length >= 12)
+            return "CREW_" + name["Cabin CREW_".Length];
+        if (name.StartsWith("Cabin PAX_", StringComparison.OrdinalIgnoreCase) && name.Length >= 11)
+            return "PAX_" + name["Cabin PAX_".Length];
+        if (name.StartsWith("Dressing ", StringComparison.OrdinalIgnoreCase))
+            return "LOUNGE";
+        if (name.StartsWith("liner-port", StringComparison.OrdinalIgnoreCase))
+            return "CORR_P";
+        if (name.StartsWith("liner-starboard", StringComparison.OrdinalIgnoreCase))
+            return "CORR_S";
+        if (name.StartsWith("wc-", StringComparison.OrdinalIgnoreCase))
+            return "WC";
+        return null;
+    }
 
     private static string? MatchSpaceToken(string text, IReadOnlyCollection<string> spaceNames) =>
         spaceNames
@@ -463,7 +582,7 @@ public static class CadClassificationAxes
 
     private static string? TokenFromSpaces(CadDocument document, CadEntity entity, IReadOnlyCollection<string> spaceNames)
     {
-        if (entity.SpaceIds is not { Count: 1 })
+        if (entity.SpaceIds is not { Count: > 0 })
             return null;
         var space = document.Entities.FirstOrDefault(candidate => candidate.Id == entity.SpaceIds[0]);
         var name = space?.Name;
@@ -493,7 +612,7 @@ public static class CadClassificationAxes
             var token = OwnerToken(entity.Name, spaceNames);
             if (token is "LIGHTING" or null)
                 token = TokenFromSpaces(document, entity, spaceNames) ?? token;
-            if (token is null or "LIGHTING")
+            if (token is null)
                 continue;
 
             var assembly = EnsureOwnerAssembly(registry, token);
@@ -548,6 +667,8 @@ public static class CadClassificationAxes
                     string.Equals(assembly.Id, key, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(assembly.DisplayName, key, StringComparison.OrdinalIgnoreCase)))?.Id;
 
+        if (token is "PHYS" or "STRUCTURE")
+            return Find("PHYS-STRUCTURE", "Physical structure", "CAL-STRUCTURE") ?? "CALYPSO";
         if (token is "ENG" or "ENG2" or "FUEL")
             return Find("CAL-SYSTEMS", "Engineering systems", "PHYS-MACHINERY") ?? "CALYPSO";
         if (token is "HOLD")
