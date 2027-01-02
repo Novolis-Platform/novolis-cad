@@ -33,7 +33,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
     readonly nint hdc;
     readonly nint hglrc;
     readonly int width, height;
-    readonly uint geometry, composite, framebuffer, array, buffer;
+    readonly uint geometry, composite, particles, framebuffer, array, buffer;
+    readonly uint particleArray, particleBuffer;
+    CadGlowParticle[] glow = [];
     readonly uint[] targets = new uint[5];
     readonly List<(uint texture,int first,uint count)> batches = [];
     CadAreaLight[] lights;
@@ -93,6 +95,7 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.Viewport(0,0,(uint)width,(uint)height);
             geometry=Program(Shaders.Vertex,Shaders.Material);
             composite=Program(Shaders.Screen,Shaders.Composite);
+            particles=Program(Shaders.ParticleVertex,Shaders.ParticleFragment);
             gl.UseProgram(geometry);
             gl.Uniform2(gl.GetUniformLocation(geometry,"clip"),ClipA,-ClipC);
             gl.UseProgram(composite);
@@ -116,6 +119,12 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer,rb);
             gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer,InternalFormat.Rgba8,(uint)width,(uint)height);
             gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer,FramebufferAttachment.ColorAttachment0,RenderbufferTarget.Renderbuffer,(uint)rb);
+            uint resolveDepth=gl.GenRenderbuffer();
+            gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer,resolveDepth);
+            gl.RenderbufferStorage(RenderbufferTarget.Renderbuffer,InternalFormat.DepthComponent24,(uint)width,(uint)height);
+            gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer,FramebufferAttachment.DepthAttachment,RenderbufferTarget.Renderbuffer,resolveDepth);
+            if(gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer)!=GLEnum.FramebufferComplete)
+                throw new InvalidOperationException("Incomplete resolve framebuffer");
             framebuffer=gl.GenFramebuffer();
             gl.BindFramebuffer(FramebufferTarget.Framebuffer,framebuffer);
             var draws=new DrawBufferMode[5];
@@ -140,6 +149,8 @@ public sealed unsafe class CadGpuRenderer : IDisposable
             gl.BindVertexArray(array);
             buffer=gl.GenBuffer();
             gl.BindBuffer(BufferTargetARB.ArrayBuffer,buffer);
+            particleArray=gl.GenVertexArray();
+            particleBuffer=gl.GenBuffer();
             Upload(scene,folder);
             if(interactive)AllocateLightingPlaceholders();
             else
@@ -467,6 +478,12 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         if(irradiance!=0){gl.DeleteTexture(irradiance);irradiance=0;}
     }
 
+    /// <summary>Replace the glow sprites drawn after the publication composite.</summary>
+    public void SetParticles(IReadOnlyList<CadGlowParticle>? next)
+    {
+        glow=next is { Count: > 0 } ? next.ToArray() : [];
+    }
+
     /// <summary>Upload an equirectangular skybox. Pass a zero-length span to restore the flat sky.</summary>
     public void SetSkybox(int width, int height, ReadOnlySpan<byte> rgba)
     {
@@ -578,11 +595,66 @@ public sealed unsafe class CadGpuRenderer : IDisposable
         gl.Uniform3(gl.GetUniformLocation(composite,"sunEye"),sunEye-view.Eye);
         gl.Uniform1(gl.GetUniformLocation(composite,"sunLayer"),sunLayer);
         gl.DrawArrays(PrimitiveType.Triangles,0,3);
+        DrawParticles(view,f,r,lensMm,near,far);
         gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer,readback);
         gl.BlitFramebuffer(0,0,width*scale,height*scale,0,0,width,height,ClearBufferMask.ColorBufferBit,BlitFramebufferFilter.Linear);
         gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer,readback);
         fixed(byte* p=pixels)gl.ReadPixels(0,0,(uint)width,(uint)height,PixelFormat.Rgba,PixelType.UnsignedByte,p);
         Check();
+    }
+
+    unsafe void DrawParticles(CadRenderView view,V forward,V right,float lensMm,float near,float far)
+    {
+        if(glow.Length==0)return;
+        gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer,framebuffer);
+        gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer,resolve);
+        gl.BlitFramebuffer(0,0,width*scale,height*scale,0,0,width*scale,height*scale,ClearBufferMask.DepthBufferBit,BlitFramebufferFilter.Nearest);
+        gl.BindFramebuffer(FramebufferTarget.Framebuffer,resolve);
+        gl.Viewport(0,0,(uint)(width*scale),(uint)(height*scale));
+        gl.Enable(EnableCap.DepthTest);
+        gl.DepthMask(false);
+        gl.Enable(EnableCap.Blend);
+        gl.BlendFunc(BlendingFactor.SrcAlpha,BlendingFactor.One);
+        gl.UseProgram(particles);
+        gl.Uniform3(gl.GetUniformLocation(particles,"eye"),view.Eye);
+        gl.Uniform3(gl.GetUniformLocation(particles,"forwardDir"),forward);
+        gl.Uniform3(gl.GetUniformLocation(particles,"rightDir"),right);
+        gl.Uniform2(gl.GetUniformLocation(particles,"lens"),lensMm/18,lensMm*width/(18*height));
+        float clipA=(far+near)/(far-near), clipC=2f*far*near/(far-near);
+        gl.Uniform2(gl.GetUniformLocation(particles,"clip"),clipA,-clipC);
+        gl.BindVertexArray(particleArray);
+        gl.BindBuffer(BufferTargetARB.ArrayBuffer,particleBuffer);
+        Span<float> corners=[-1,-1, 1,-1, 1,1, -1,-1, 1,1, -1,1];
+        foreach(var sprite in glow)
+        {
+            float[] verts=new float[6*9];
+            for(int i=0;i<6;i++)
+            {
+                int o=i*9;
+                verts[o]=sprite.Position.X;
+                verts[o+1]=sprite.Position.Y;
+                verts[o+2]=sprite.Position.Z;
+                verts[o+3]=corners[i*2];
+                verts[o+4]=corners[i*2+1];
+                verts[o+5]=sprite.Color.X;
+                verts[o+6]=sprite.Color.Y;
+                verts[o+7]=sprite.Color.Z;
+                verts[o+8]=sprite.Alpha;
+            }
+            fixed(float* p=verts)
+                gl.BufferData(BufferTargetARB.ArrayBuffer,(nuint)(verts.Length*sizeof(float)),p,BufferUsageARB.DynamicDraw);
+            gl.EnableVertexAttribArray(0);
+            gl.VertexAttribPointer(0,3,VertexAttribPointerType.Float,false,9*sizeof(float),null);
+            gl.EnableVertexAttribArray(1);
+            gl.VertexAttribPointer(1,2,VertexAttribPointerType.Float,false,9*sizeof(float),(void*)(3*sizeof(float)));
+            gl.EnableVertexAttribArray(2);
+            gl.VertexAttribPointer(2,4,VertexAttribPointerType.Float,false,9*sizeof(float),(void*)(5*sizeof(float)));
+            gl.Uniform1(gl.GetUniformLocation(particles,"size"),sprite.Size);
+            gl.DrawArrays(PrimitiveType.Triangles,0,6);
+        }
+        gl.DepthMask(true);
+        gl.Disable(EnableCap.Blend);
+        gl.Disable(EnableCap.DepthTest);
     }
 
     float ViewNear(V eye)
@@ -634,6 +706,9 @@ public sealed unsafe class CadGpuRenderer : IDisposable
                 {
                     ReleaseScene();
                     if(skybox!=0){gl.DeleteTexture(skybox);skybox=0;}
+                    if(particleBuffer!=0)gl.DeleteBuffer(particleBuffer);
+                    if(particleArray!=0)gl.DeleteVertexArray(particleArray);
+                    if(particles!=0)gl.DeleteProgram(particles);
                 }
                 gl?.Dispose();
                 if(ready)Window.Close();

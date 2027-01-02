@@ -231,4 +231,33 @@ internal static class Shaders
             frag=vec4(pow(max(lit,vec3(0)),vec3(.51)),1);
         }
         """;
+    internal const string ParticleVertex="""
+        #version 330 core
+        layout(location=0) in vec3 center;
+        layout(location=1) in vec2 corner;
+        layout(location=2) in vec4 tint;
+        uniform vec3 eye,forwardDir,rightDir;
+        uniform vec2 lens,clip;
+        uniform float size;
+        out vec2 uv;
+        out vec4 color;
+        void main(){
+            vec3 up=cross(rightDir,forwardDir);
+            vec3 world=center+rightDir*corner.x*size+up*corner.y*size;
+            vec3 p=world-eye;
+            float z=dot(p,forwardDir);
+            gl_Position=vec4(lens*vec2(dot(p,rightDir),dot(p,cross(forwardDir,rightDir))),clip.x*z+clip.y,z);
+            uv=corner;color=tint;
+        }
+        """;
+    internal const string ParticleFragment="""
+        #version 330 core
+        in vec2 uv;
+        in vec4 color;
+        out vec4 frag;
+        void main(){
+            float glow=smoothstep(1.0,0.12,length(uv));
+            frag=vec4(color.rgb,color.a*glow);
+        }
+        """;
 }
