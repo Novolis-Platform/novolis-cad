@@ -45,8 +45,7 @@ public static class CadClassificationQuery
     {
         var membership = CadClassification.SpaceMembership(entity);
         if (filter.HasIncludeSpace
-            && !membership.Any(filter.IncludeSpaceIds.Contains)
-            && !(filter.IncludeUnspaced && membership.Count == 0))
+            && !membership.Any(filter.IncludeSpaceIds.Contains))
             return false;
         if (filter.ExcludeSpaceIds.Count == 0)
             return true;
@@ -103,7 +102,6 @@ public static class CadClassificationQuery
         public bool RequireAllIncludeTags { get; init; }
         public bool HasIncludeLayer { get; init; }
         public bool HasIncludeSpace { get; init; }
-        public bool IncludeUnspaced { get; init; }
         public bool UseSystemTags { get; init; }
 
         public static ResolvedFilter Create(CadDocument document, CadClassificationFilter filter)
@@ -113,8 +111,6 @@ public static class CadClassificationQuery
                 RequireAllIncludeTags = filter.RequireAllIncludeTags,
                 HasIncludeLayer = filter.IncludeLayerIds.Count > 0 || filter.IncludeLayerNames.Count > 0,
                 HasIncludeSpace = filter.IncludeSpaceIds.Count > 0 || filter.IncludeSpaceNames.Count > 0,
-                IncludeUnspaced = filter.IncludeSpaceNames.Any(name =>
-                    string.Equals(name, CadClassificationAxes.HullSpaceName, StringComparison.OrdinalIgnoreCase)),
                 UseSystemTags = CadClassificationAxes.HasDeckLayers(document),
             };
 
@@ -157,8 +153,6 @@ public static class CadClassificationQuery
                              .Where(node => string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase)
                                             && node.EntityId is not null))
                     spaceIds.Add(space.EntityId!.Value);
-                if (string.Equals(name, CadClassificationAxes.HullSpaceName, StringComparison.OrdinalIgnoreCase))
-                    continue;
             }
         }
     }

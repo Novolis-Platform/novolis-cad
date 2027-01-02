@@ -884,9 +884,9 @@ public sealed class CadDocumentHierarchyTests
         await Assert.That(CadClassificationAxes.ManagerSpaces(document).Select(node => node.Name).ToArray())
             .Contains("BRIDGE");
         await Assert.That(CadClassificationAxes.ManagerSpaces(document).Select(node => node.Name).ToArray())
-            .Contains("Hull");
-        await Assert.That(CadClassificationAxes.ManagerSpaces(document).First(node => node.Name == "Hull").EntityIds)
-            .Contains(hullId);
+            .DoesNotContain("Hull");
+        await Assert.That(CadClassificationAxes.SpaceNamesOf(document, document.Entities.First(entity => entity.Id == hullId)))
+            .IsEmpty();
         await Assert.That(CadClassificationAxes.ManagerSpaces(document).First(node => node.Name == "BRIDGE").EntityIds)
             .Contains(deckId);
         await Assert.That(CadClassificationAxes.ManagerTags(document).Any(node => node.Name == "hull"
@@ -1013,6 +1013,15 @@ public sealed class CadDocumentHierarchyTests
         await Assert.That(noisyTags).DoesNotContain("display:station-0");
         await Assert.That(noisyTags).DoesNotContain("smooth-shading");
         await Assert.That(noisyTags).DoesNotContain("container:body");
+        var jump = new CadEntity { Kind = "box", Name = "Jump seat PORT 01-Lower cross tube", Tags = ["structure", "jump-seat"] };
+        await Assert.That(CadClassificationAxes.ClassificationTagsOf(jump)).DoesNotContain("structure");
+        await Assert.That(CadClassificationAxes.ClassificationTagsOf(jump)).Contains("jump-seat");
+        await Assert.That(CadClassificationAxes.ClassificationTagsOf(jump)).Contains("furniture");
+        var vinyl = new CadEntity { Kind = "box", Name = "vinyl-PAX_1-1" };
+        await Assert.That(CadClassificationAxes.ClassificationTagsOf(vinyl)).Contains("vinyl");
+        await Assert.That(CadClassificationAxes.ClassificationTagsOf(vinyl)).Contains("floor");
+        var frame = new CadEntity { Kind = "box", Name = "frame-F11.3-annulus", Tags = ["structure"] };
+        await Assert.That(CadClassificationAxes.ClassificationTagsOf(frame)).Contains("structure");
     }
 
     [Test]
@@ -1045,6 +1054,50 @@ public sealed class CadDocumentHierarchyTests
         await Assert.That(tags).DoesNotContain("bridge");
         await Assert.That(CadClassificationAxes.ManagerTags(document).Any(node => node.Name.StartsWith("display:", StringComparison.OrdinalIgnoreCase)))
             .IsFalse();
+    }
+
+    [Test]
+    public async Task Save_PersistsRewrittenShipTags()
+    {
+        var panelId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(new CadEntity
+        {
+            Id = panelId,
+            Kind = "box",
+            Name = "outfit-BRIDGE-bank-port-1",
+            LayerId = document.Layers[2].Id,
+            Tags = ["interior", "bridge", "console"],
+            Points = [CadVec.Xyz(-3.4f, 5.5f, 25.6f), CadVec.Xyz(0.04f, 0.4f, 0.3f)],
+        });
+
+        var path = Path.Combine(Path.GetTempPath(), "novolis-ship-tags-" + Guid.NewGuid().ToString("N") + ".cadjson");
+        try
+        {
+            CadDocumentFile.Save(document, path);
+            using var raw = JsonDocument.Parse(File.ReadAllBytes(path));
+            var tags = raw.RootElement.GetProperty("entities")[0].GetProperty("tags")
+                .EnumerateArray()
+                .Select(tag => tag.GetString() ?? "")
+                .ToArray();
+            await Assert.That(tags).Contains("console");
+            await Assert.That(tags).DoesNotContain("interior");
+            await Assert.That(tags).DoesNotContain("bridge");
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+            if (File.Exists(path + ".lock"))
+                File.Delete(path + ".lock");
+        }
     }
 
     [Test]

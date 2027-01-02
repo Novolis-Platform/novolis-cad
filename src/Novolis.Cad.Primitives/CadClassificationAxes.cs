@@ -4,12 +4,11 @@ namespace Novolis.Cad.Primitives;
 
 /// <summary>
 /// Ship classification axes: four layers (Hull + three decks), named space
-/// volumes, a Hull group for parts outside every volume, and specific plus family tags.
+/// volumes, and specific plus family tags. Hull is a layer. A space is a volume.
 /// </summary>
 public static class CadClassificationAxes
 {
     public const string HullLayerName = "Hull";
-    public const string HullSpaceName = "Hull";
     public const string DeckMinusOne = "Deck -1";
     public const string DeckZero = "Deck 0";
     public const string DeckPlusOne = "Deck +1";
@@ -55,6 +54,8 @@ public static class CadClassificationAxes
         {
             if (!IsClassificationTag(tag))
                 continue;
+            if (string.Equals(tag, "structure", StringComparison.OrdinalIgnoreCase) && !IsStructurePart(entity))
+                continue;
             tags.Add(tag);
             AddParentTags(tags, tag);
         }
@@ -98,18 +99,7 @@ public static class CadClassificationAxes
     public static IReadOnlyList<CadHierarchyNode> ManagerSpaces(CadDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        var spaces = CadDocumentHierarchy.Spaces(document).ToList();
-        if (!HasDeckLayers(document))
-            return spaces;
-
-        spaces.Add(new CadHierarchyNode
-        {
-            Id = "space:hull",
-            Name = HullSpaceName,
-            Kind = "space",
-            EntityIds = HullMembers(document),
-        });
-        return spaces;
+        return CadDocumentHierarchy.Spaces(document);
     }
 
     public static IReadOnlyList<CadHierarchyNode> ManagerTags(CadDocument document)
@@ -148,6 +138,8 @@ public static class CadClassificationAxes
         {
             if (!IsManagerTag(tag) || IsSpaceAxisTag(tag) || IsInstanceLabelTag(tag))
                 continue;
+            if (string.Equals(tag, "structure", StringComparison.OrdinalIgnoreCase) && !IsStructurePart(entity))
+                continue;
             tags.Add(tag);
             AddParentTags(tags, tag);
         }
@@ -166,7 +158,7 @@ public static class CadClassificationAxes
     public static CadEntity? FindManagedSpace(CadDocument document, string name)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (string.IsNullOrWhiteSpace(name) || string.Equals(name, HullSpaceName, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(name))
             return null;
 
         var spaces = document.Entities
@@ -186,7 +178,7 @@ public static class CadClassificationAxes
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(entity);
         if (entity.SpaceIds is not { Count: > 0 })
-            return HasDeckLayers(document) ? [HullSpaceName] : [];
+            return [];
 
         return entity.SpaceIds
             .Select(id => document.Entities.FirstOrDefault(candidate => candidate.Id == id))
@@ -220,6 +212,8 @@ public static class CadClassificationAxes
             || string.Equals(tag, "jump-seat", StringComparison.OrdinalIgnoreCase)
             || string.Equals(tag, "wall-seat", StringComparison.OrdinalIgnoreCase))
             return "furniture";
+        if (tag is "vinyl" or "carpet" or "grating" or "cargo-plate" or "deck-finish")
+            return "floor";
         return tag;
     }
 
@@ -454,14 +448,6 @@ public static class CadClassificationAxes
         return hull;
     }
 
-    private static List<Guid> HullMembers(CadDocument document) =>
-        document.Entities
-            .Where(entity =>
-                !string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase)
-                && (entity.SpaceIds is null || entity.SpaceIds.Count == 0))
-            .Select(entity => entity.Id)
-            .ToList();
-
     private static int CompareLayers(CadLayer left, CadLayer right) =>
         LayerOrder(left.Name).CompareTo(LayerOrder(right.Name));
 
@@ -524,6 +510,13 @@ public static class CadClassificationAxes
             tags.Add("cargo");
         if (ContainsAny(text, "frame-", "bulkhead", "bh-"))
             tags.Add("structure");
+        if (ContainsAny(text, "jump seat", "jump-seat"))
+        {
+            tags.Add("jump-seat");
+            tags.Add("wall-seat");
+            tags.Add("seat");
+            tags.Add("furniture");
+        }
         if (IsFurniture(text))
         {
             tags.Add("furniture");
@@ -538,6 +531,34 @@ public static class CadClassificationAxes
             if (ContainsAny(text, "table"))
                 tags.Add("table");
         }
+
+        AddFloorTags(tags, text);
+    }
+
+    private static void AddFloorTags(HashSet<string> tags, string text)
+    {
+        if (tags.Contains("furniture") || tags.Contains("jump-seat"))
+            return;
+        if (ContainsAny(text, "passage-sheet") && ContainsAny(text, "seat"))
+            return;
+        if (ContainsAny(text, "vinyl-", "coin-dot", "coin vinyl", "med-vinyl"))
+            Add(tags, "vinyl", "floor");
+        else if (ContainsAny(text, "carpet", "floor-carpet"))
+            Add(tags, "carpet", "floor");
+        else if (ContainsAny(text, "grating", "eng-floor", "finish-eng-floor"))
+            Add(tags, "grating", "floor");
+        else if (ContainsAny(text, "cargo-plate", "cargo plate"))
+            Add(tags, "cargo-plate", "floor");
+        else if (ContainsAny(text, "passage-sheet", "anti-skid", "airlock") && ContainsAny(text, "deck", "passage-sheet", "floor"))
+            Add(tags, "deck-finish", "floor");
+        else if (ContainsAny(text, "floor"))
+            tags.Add("floor");
+    }
+
+    private static bool IsStructurePart(CadEntity entity)
+    {
+        var text = $"{RoleOf(entity)} {entity.Name} {entity.Kind}";
+        return ContainsAny(text, "frame-", "bulkhead", "bh-", "deck-sandwich", "stringer", "shell-panel");
     }
 
     private static bool IsLight(string text) =>
@@ -1216,13 +1237,18 @@ public static class CadClassificationAxes
             || tag.Equals("captain-chair", StringComparison.OrdinalIgnoreCase)
             || tag.Equals("jump-seat", StringComparison.OrdinalIgnoreCase)
             || tag.Equals("wall-seat", StringComparison.OrdinalIgnoreCase)
-            || tag.Equals("spotlight", StringComparison.OrdinalIgnoreCase);
+            || tag.Equals("spotlight", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("vinyl", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("carpet", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("grating", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("cargo-plate", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("deck-finish", StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly HashSet<string> FamilyTags = new(StringComparer.OrdinalIgnoreCase)
     {
         "furniture", "light", "hatch", "door", "hull", "cargo", "structure",
-        "chair", "seat", "bunk", "locker", "table", "console", "lift",
+        "chair", "seat", "bunk", "locker", "table", "console", "lift", "floor",
     };
 
     private static bool IsSpaceAxisTag(string? tag)
@@ -1321,6 +1347,9 @@ public static class CadClassificationAxes
             || string.Equals(tag, "jump-seat", StringComparison.OrdinalIgnoreCase)
             || string.Equals(tag, "wall-seat", StringComparison.OrdinalIgnoreCase))
             tags.Add("furniture");
+        if (tag is "vinyl" or "carpet" or "grating" or "cargo-plate" or "deck-finish"
+            || string.Equals(tag, "floor", StringComparison.OrdinalIgnoreCase))
+            tags.Add("floor");
     }
 
     private static void Add(HashSet<string> tags, params string[] values)

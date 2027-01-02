@@ -75,6 +75,7 @@ public static class CadDocumentFile
             library.SidecarPath = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + ".cadshapejson");
             if (library.Dirty && library.Shapes.Shapes.Count > 0)
                 doc.ShapesDocument ??= Path.GetFileName(library.SidecarPath);
+            CadClassificationAxes.ConfigureShip(doc);
             if (CadInsertDisplay.IsExpanded(doc))
                 doc.Entities = CadInsertDisplay.Local(doc);
             var bytes = CadAssembly.Serialize(doc,path);
