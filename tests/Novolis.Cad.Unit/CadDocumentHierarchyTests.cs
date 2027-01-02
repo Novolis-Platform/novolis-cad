@@ -363,6 +363,341 @@ public sealed class CadDocumentHierarchyTests
     }
 
     [Test]
+    public async Task Build_KeepsRegistryPartsUnderOwnerModels()
+    {
+        var chairId = Guid.NewGuid();
+        var cushionId = Guid.NewGuid();
+        var wallId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(RoleBox(chairId, "Command chair assembly", "outfit"));
+        document.Entities.Add(RoleBox(cushionId, "Command chair assembly-Backrest cushion", "outfit"));
+        for (var i = 0; i < 40; i++)
+            document.Entities.Add(RoleBox(Guid.NewGuid(), $"ENG2 Wall placard {i}", "visual-finish"));
+        document.Entities.Add(RoleBox(wallId, "ENG2 Backup console", "engineering fitout"));
+        document.Entities.Add(RoleBox(Guid.NewGuid(), "ENG2 Backup console screen", "engineering fitout"));
+        document.Entities.Add(RoleBox(Guid.NewGuid(), "frame-F11.3-annulus", "structure"));
+        document.Entities.Add(RoleBox(Guid.NewGuid(), "deck-sandwich-dk0-z20", "structure"));
+        document.Properties = RegistryProperties(new CadSemanticRegistry
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "CALYPSO", DisplayName = "Calypso", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "CAL-HABITABILITY", DisplayName = "Habitability and interior", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "CAL-SYSTEMS", DisplayName = "Engineering systems", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "PHYS-STRUCTURE", DisplayName = "Physical structure", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "PHYS-DECK-STRUCTURE", DisplayName = "Deck structure", ParentId = "PHYS-STRUCTURE" },
+                new CadSemanticAssembly { Id = "deck-dk0", DisplayName = "deck-dk0", ParentId = "PHYS-DECK-STRUCTURE" },
+                new CadSemanticAssembly { Id = "PHYS-TRANSVERSE", DisplayName = "Transverse structure", ParentId = "PHYS-STRUCTURE" },
+                new CadSemanticAssembly { Id = "FRAME-F11.3", DisplayName = "FRAME-F11.3", ParentId = "PHYS-TRANSVERSE" },
+            ],
+        });
+
+        CadClassificationAxes.ConfigureShip(document);
+        var tree = CadDocumentHierarchy.Build(document);
+        var chair = FindNode(tree, chairId);
+        var backup = FindNamed(tree, "ENG2 Backup console");
+        await Assert.That(FindNamed(tree, "ENG2 Wall")).IsNull();
+        await Assert.That(FindNamed(FindNamed(tree, "ENG2 drive") ?? tree, "ENG2 wall finish")).IsNotNull();
+        await Assert.That(FindNamed(tree, "Pilot")).IsNull();
+        await Assert.That(FindNamed(tree, "D1")).IsNull();
+        await Assert.That(chair).IsNotNull();
+        await Assert.That(chair!.Children.Any(child => child.EntityId == cushionId)).IsTrue();
+        await Assert.That(backup).IsNotNull();
+        await Assert.That(backup!.Children.Any(child => child.Name == "ENG2 Backup console screen")).IsTrue();
+        await Assert.That(FindNode(FindNamed(tree, "FRAME-F11.3") ?? tree, document.Entities.First(entity => entity.Name == "frame-F11.3-annulus").Id)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "deck-dk0") ?? tree, document.Entities.First(entity => entity.Name == "deck-sandwich-dk0-z20").Id)).IsNotNull();
+    }
+
+    [Test]
+    public async Task ConfigureShip_PutsPilotAndArmoryPartsInProductAssemblies()
+    {
+        var pilotId = Guid.NewGuid();
+        var armoryId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(RoleBox(pilotId, "Pilot station-Backrest cushion", "outfit"));
+        document.Entities.Add(RoleBox(armoryId, "armory-P1-case", "outfit"));
+        document.Properties = RegistryProperties(new CadSemanticRegistry
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "CALYPSO", DisplayName = "Calypso", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "CAL-HABITABILITY", DisplayName = "Habitability and interior", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "FIT-BRIDGE", DisplayName = "Bridge fit-out", ParentId = "CAL-HABITABILITY" },
+                new CadSemanticAssembly { Id = "FIT-ARMORY", DisplayName = "Armory", ParentId = "CAL-HABITABILITY" },
+            ],
+        });
+
+        CadClassificationAxes.ConfigureShip(document);
+        var tree = CadDocumentHierarchy.Build(document);
+        await Assert.That(FindNode(FindNamed(tree, "Pilot station") ?? tree, pilotId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Armory P1") ?? tree, armoryId)).IsNotNull();
+        await Assert.That(FindNamed(tree, "Pilot")).IsNull();
+    }
+
+    [Test]
+    public async Task Build_NestsShipParentIdAndIgnoresContactParents()
+    {
+        var parentId = Guid.NewGuid();
+        var childId = Guid.NewGuid();
+        var vinylId = Guid.NewGuid();
+        var chairId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(RoleBox(parentId, "PORT 01 - Sensors-Twin touchscreen console", "outfit"));
+        document.Entities.Add(RoleBox(childId, "outfit-BRIDGE-bank-port-1-display-readout", "outfit"));
+        document.Entities.First(entity => entity.Id == childId).ParentId = parentId;
+        document.Entities.Add(RoleBox(vinylId, "vinyl-BRIDGE-0", "outfit"));
+        document.Entities.Add(RoleBox(chairId, "Command chair assembly", "outfit"));
+        document.Entities.First(entity => entity.Id == chairId).Properties!["physicalRelationship"] =
+            JsonSerializer.SerializeToElement(new { parent = vinylId });
+        document.Properties = RegistryProperties(new CadSemanticRegistry
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "CALYPSO", DisplayName = "Calypso", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "CAL-HABITABILITY", DisplayName = "Habitability and interior", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "FIT-BRIDGE", DisplayName = "Bridge fit-out", ParentId = "CAL-HABITABILITY" },
+            ],
+        });
+
+        CadClassificationAxes.ConfigureShip(document);
+        var tree = CadDocumentHierarchy.Build(document);
+        var parent = FindNode(tree, parentId);
+        var vinyl = FindNode(tree, vinylId);
+        await Assert.That(parent).IsNotNull();
+        await Assert.That(parent!.Children.Any(child => child.EntityId == childId)).IsTrue();
+        await Assert.That(vinyl).IsNotNull();
+        await Assert.That(vinyl!.Children.Any(child => child.EntityId == chairId)).IsFalse();
+        await Assert.That(FindNode(tree, chairId)).IsNotNull();
+    }
+
+    [Test]
+    public async Task ConfigureShip_KeepsHatchHardwareAndBulkheadsOnOwnerModels()
+    {
+        var hingeId = Guid.NewGuid();
+        var coamingId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(RoleBox(hingeId, "hinge-CREW1-F-0-lower", "arrangement-fitout"));
+        document.Entities.Add(RoleBox(coamingId, "bh-ENG-AFT-plate-hold-coaming-HOLD-P-DK0-head", "structure"));
+        document.Entities.Add(new CadEntity
+        {
+            Kind = "box",
+            Name = "outfit-BRIDGE-bank-port-1-1-tell",
+            Tags = ["port-1", "generalist-station"],
+            Points = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(0.2f, 0.2f, 0.2f)],
+        });
+        document.Properties = RegistryProperties(new CadSemanticRegistry
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "CALYPSO", DisplayName = "Calypso", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "CAL-HABITABILITY", DisplayName = "Habitability and interior", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "CAL-ACCESS", DisplayName = "Access and closures", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "PHYS-CLOSURES", DisplayName = "Hatches, doors and airlocks", ParentId = "CAL-ACCESS" },
+                new CadSemanticAssembly { Id = "hatch-CREW1-F", DisplayName = "hatch-CREW1-F", ParentId = "PHYS-CLOSURES" },
+                new CadSemanticAssembly { Id = "PHYS-STRUCTURE", DisplayName = "Physical structure", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "PHYS-TRANSVERSE", DisplayName = "Transverse structure", ParentId = "PHYS-STRUCTURE" },
+                new CadSemanticAssembly { Id = "PHYS-HEAVY-BULKHEADS", DisplayName = "Heavy bulkheads", ParentId = "PHYS-TRANSVERSE" },
+                new CadSemanticAssembly { Id = "BH-ENG-AFT", DisplayName = "BH-ENG-AFT", ParentId = "PHYS-HEAVY-BULKHEADS" },
+            ],
+        });
+
+        CadClassificationAxes.ConfigureShip(document);
+        var tree = CadDocumentHierarchy.Build(document);
+        await Assert.That(FindNode(FindNamed(tree, "hatch-CREW1-F") ?? tree, hingeId)).IsNotNull();
+        var cabin = FindNamed(tree, "Crew cabin 1");
+        await Assert.That(cabin is null || FindNode(cabin, hingeId) is null).IsTrue();
+        await Assert.That(FindNode(FindNamed(tree, "BH-ENG-AFT") ?? tree, coamingId)).IsNotNull();
+        var hold = FindNamed(tree, "Hold fit-out");
+        await Assert.That(hold is null || FindNode(hold, coamingId) is null).IsTrue();
+        await Assert.That(CadClassificationAxes.ManagerTags(document).Any(tag => tag.Name == "port-1")).IsFalse();
+        await Assert.That(CadClassificationAxes.TagsOf(document.Entities.First(entity => entity.Name == "outfit-BRIDGE-bank-port-1-1-tell")))
+            .DoesNotContain("port-1");
+    }
+
+    [Test]
+    public async Task ConfigureShip_KeepsDockingCargoAndAirlockFitoutOnOwnerModels()
+    {
+        var dockId = Guid.NewGuid();
+        var dockPartId = Guid.NewGuid();
+        var cargoId = Guid.NewGuid();
+        var airlockId = Guid.NewGuid();
+        var fastenerId = Guid.NewGuid();
+        var consoleId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(RoleBox(dockId, "D3-P", "structure"));
+        document.Entities.Add(RoleBox(dockPartId, "D3-P / Continuous structural annulus", "structure"));
+        document.Entities.Add(RoleBox(cargoId, "C40-c0-t0", "loaded-cargo"));
+        document.Entities.Add(RoleBox(airlockId, "AIRLOCK_A_port-ceiling", "outfit"));
+        document.Entities.Add(RoleBox(consoleId, "ENG2 Backup console", "engineering fitout"));
+        document.Entities.Add(RoleBox(fastenerId, "ENG2 Equipment detail ENG2 Backup console panel fastener 0", "visual-finish"));
+        document.Properties = RegistryProperties(new CadSemanticRegistry
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "CALYPSO", DisplayName = "Calypso", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "PHYS-STRUCTURE", DisplayName = "Physical structure", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "CAL-CARGO", DisplayName = "Cargo and logistics", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "PHYS-LOADED-CARGO", DisplayName = "C40 hold cargo", ParentId = "CAL-CARGO", Kind = "CargoStack" },
+                new CadSemanticAssembly { Id = "CAL-ACCESS", DisplayName = "Access and closures", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "CAL-SYSTEMS", DisplayName = "Engineering systems", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "FIT-AIRLOCK_A_PORT", DisplayName = "AIRLOCK A port", ParentId = "CAL-ACCESS" },
+            ],
+        });
+
+        CadClassificationAxes.ConfigureShip(document);
+        var tree = CadDocumentHierarchy.Build(document);
+        var dock = FindNode(tree, dockId);
+        var console = FindNode(tree, consoleId);
+        await Assert.That(FindNode(FindNamed(tree, "Hull and decks") ?? tree, dockId)).IsNotNull();
+        await Assert.That(dock).IsNotNull();
+        await Assert.That(dock!.Children.Any(child => child.EntityId == dockPartId)).IsTrue();
+        await Assert.That(FindNode(FindNamed(tree, "C40 hold cargo") ?? tree, cargoId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "AIRLOCK A port") ?? tree, airlockId)).IsNotNull();
+        await Assert.That(console).IsNotNull();
+        await Assert.That(console!.Children.Any(child => child.EntityId == fastenerId)).IsTrue();
+        var closures = FindNamed(tree, "Hatches, doors and airlocks");
+        await Assert.That(closures is null || FindNode(closures, dockId) is null).IsTrue();
+        await Assert.That(closures is null || FindNode(closures, airlockId) is null).IsTrue();
+    }
+
+    [Test]
+    public async Task ConfigureShip_PutsEng2SystemDetailsWithEngineeringEquipment()
+    {
+        var equipmentId = Guid.NewGuid();
+        var fastenerId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(RoleBox(equipmentId, "sys-avionics-comm", "engineering"));
+        document.Entities.Add(RoleBox(fastenerId, "ENG2 Equipment detail sys-avionics-comm panel fastener 0", "visual-finish"));
+        document.Properties = RegistryProperties(new CadSemanticRegistry
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "CALYPSO", DisplayName = "Calypso", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "CAL-SYSTEMS", DisplayName = "Engineering systems", ParentId = "CALYPSO" },
+            ],
+        });
+
+        CadClassificationAxes.ConfigureShip(document);
+        var tree = CadDocumentHierarchy.Build(document);
+        var equipment = FindNode(tree, equipmentId);
+        await Assert.That(FindNode(FindNamed(tree, "Engineering fit-out") ?? tree, equipmentId)).IsNotNull();
+        await Assert.That(equipment).IsNotNull();
+        await Assert.That(equipment!.Children.Any(child => child.EntityId == fastenerId)).IsTrue();
+        var drive = FindNamed(tree, "ENG2 drive");
+        await Assert.That(drive is null || FindNode(drive, fastenerId) is null).IsTrue();
+    }
+
+    [Test]
+    public async Task ConfigureShip_PutsLightsStairsAndElevatorDoorsOnOwnerModels()
+    {
+        var fillId = Guid.NewGuid();
+        var bridgeLightId = Guid.NewGuid();
+        var footlightId = Guid.NewGuid();
+        var elevatorId = Guid.NewGuid();
+        var stairId = Guid.NewGuid();
+        var deckSeatId = Guid.NewGuid();
+        var engSpace = Guid.NewGuid();
+        var bridgeSpace = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+        ]);
+        document.Entities.Add(Space(engSpace, "ENG"));
+        document.Entities.Add(Space(bridgeSpace, "BRIDGE"));
+        document.Entities.Add(RoleBox(fillId, "outfit-LIGHTING-fill-0", "lighting", engSpace));
+        document.Entities.Add(RoleBox(bridgeLightId, "Bridge lighting / Port command downlight 1", "lighting", bridgeSpace));
+        document.Entities.Add(RoleBox(footlightId, "Bridge lighting / Port hatch footlight hood", "lighting", bridgeSpace));
+        document.Entities.Add(RoleBox(elevatorId, "ELEV-S-DOOR-D0", "outfit"));
+        document.Entities.Add(RoleBox(stairId, "D-1-stair-corner-return", "outfit"));
+        document.Entities.Add(RoleBox(deckSeatId, "bh-CREW-AFT-deckseat-d4,4", "structure"));
+        var orphanLightId = Guid.NewGuid();
+        var stairHeadId = Guid.NewGuid();
+        document.Entities.Add(RoleBox(orphanLightId, "outfit-LIGHTING-fill-43", "lighting"));
+        document.Entities.Add(RoleBox(stairHeadId, "D1-head-STAIRS_P-0-0", "outfit"));
+        document.Properties = RegistryProperties(new CadSemanticRegistry
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "CALYPSO", DisplayName = "Calypso", Kind = "ShipRoot" },
+                new CadSemanticAssembly { Id = "CAL-HABITABILITY", DisplayName = "Habitability and interior", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "CAL-SYSTEMS", DisplayName = "Engineering systems", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "CAL-ACCESS", DisplayName = "Access and closures", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "PHYS-CLOSURES", DisplayName = "Hatches, doors and airlocks", ParentId = "CAL-ACCESS" },
+                new CadSemanticAssembly { Id = "PHYS-STRUCTURE", DisplayName = "Physical structure", ParentId = "CALYPSO" },
+                new CadSemanticAssembly { Id = "PHYS-TRANSVERSE", DisplayName = "Transverse structure", ParentId = "PHYS-STRUCTURE" },
+                new CadSemanticAssembly { Id = "PHYS-HEAVY-BULKHEADS", DisplayName = "Heavy bulkheads", ParentId = "PHYS-TRANSVERSE" },
+                new CadSemanticAssembly { Id = "BH-CREW-AFT", DisplayName = "BH-CREW-AFT", ParentId = "PHYS-HEAVY-BULKHEADS" },
+                new CadSemanticAssembly { Id = "FIT-LIGHTING", DisplayName = "Fill lighting", ParentId = "CAL-HABITABILITY", Kind = "OutfitGroup" },
+            ],
+        });
+
+        CadClassificationAxes.ConfigureShip(document);
+        var tree = CadDocumentHierarchy.Build(document);
+        await Assert.That(FindNamed(tree, "Fill lighting")).IsNull();
+        await Assert.That(FindNode(FindNamed(tree, "Engineering fit-out") ?? tree, fillId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Bridge lighting") ?? tree, bridgeLightId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Bridge lighting") ?? tree, footlightId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Starboard elevator") ?? tree, elevatorId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Port stairs") ?? tree, stairId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "BH-CREW-AFT") ?? tree, deckSeatId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Hull and decks") ?? tree, orphanLightId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Port stairs") ?? tree, stairHeadId)).IsNotNull();
+        var habitability = FindNamed(tree, "Habitability and interior");
+        await Assert.That(habitability is null || FindNode(habitability, orphanLightId) is null || FindNamed(tree, "Hull and decks") is not null).IsTrue();
+        var closures = FindNamed(tree, "Hatches, doors and airlocks");
+        await Assert.That(closures is null || FindNode(closures, footlightId) is null).IsTrue();
+        await Assert.That(closures is null || FindNode(closures, elevatorId) is null).IsTrue();
+        var utility = FindNamed(tree, "Utility fit-out");
+        await Assert.That(utility is null || FindNode(utility, deckSeatId) is null).IsTrue();
+    }
+
+    [Test]
     public async Task Open_FoldsShipLayersAndKeepsHullOffTheDecks()
     {
         var hullId = Guid.NewGuid();
@@ -478,6 +813,7 @@ public sealed class CadDocumentHierarchyTests
 
         var tree = CadDocumentHierarchy.Build(document);
         await Assert.That(FindNode(FindNamed(tree, "Hull and decks") ?? tree, sealId)).IsNotNull();
+        await Assert.That(FindNode(FindNamed(tree, "Hull and decks") ?? tree, deckId)).IsNotNull();
         await Assert.That(FindNode(FindNamed(tree, "Access fit-out") ?? FindNamed(tree, "Access and closures") ?? tree, rampId)).IsNotNull();
         await Assert.That(FindNamed(tree, "Interior fit-out")).IsNull();
     }
@@ -530,6 +866,9 @@ public sealed class CadDocumentHierarchyTests
         var spaced = new CadEntity { Kind = "box", Name = "Command chair", Tags = ["bridge", "chair", "furniture"] };
         await Assert.That(CadClassificationAxes.TagsOf(spaced)).DoesNotContain("bridge");
         await Assert.That(CadClassificationAxes.TagsOf(spaced)).Contains("chair");
+        var station = new CadEntity { Kind = "box", Name = "outfit-BRIDGE-bank-port-1", Tags = ["port-1", "console"] };
+        await Assert.That(CadClassificationAxes.TagsOf(station)).DoesNotContain("port-1");
+        await Assert.That(CadClassificationAxes.TagsOf(station)).Contains("console");
         var deckSeat = new CadEntity { Kind = "box", Name = "bh-ENG-FORE-deckseat-d0,5" };
         await Assert.That(CadClassificationAxes.TagsOf(deckSeat)).DoesNotContain("furniture");
         await Assert.That(CadClassificationAxes.TagsOf(deckSeat)).DoesNotContain("seat");

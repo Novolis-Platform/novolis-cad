@@ -3,8 +3,9 @@ using System.Text.Json;
 namespace Novolis.Cad.Primitives;
 
 /// <summary>
-/// Builds the ownership tree from <c>properties.semanticRegistry</c>,
-/// <see cref="CadEntity.ParentId"/>, and <c>properties.physicalRelationship.parent</c>.
+/// Builds the ownership tree from <c>properties.semanticRegistry</c> and
+/// <see cref="CadEntity.ParentId"/>. Ship documents ignore contact
+/// <c>physicalRelationship.parent</c> links unless the user set the parent.
 /// Spaces, layers, and tags are independent classification axes and are resolved
 /// by <see cref="Find(CadDocument, string)"/>, not nested here.
 /// </summary>
@@ -64,10 +65,8 @@ public static class CadDocumentHierarchy
         else
             HoldUnplacedLeftovers(nest, byId);
 
-        NestByOwnership(root, byId);
-        NestByNameFamily(root);
-        if (registry is not null)
-            GroupRegistryHosts(nest, document, byId);
+        NestByOwnership(document, root, byId);
+        NestByNameFamily(root, byId);
         CollectIds(root);
         PruneEmpty(root);
         return root;
@@ -371,19 +370,20 @@ public static class CadDocumentHierarchy
         GroupCrowdedHosts(unplaced, byId);
     }
 
-    private static void NestByNameFamily(CadHierarchyNode node)
+    private static void NestByNameFamily(CadHierarchyNode node, IReadOnlyDictionary<Guid, CadEntity> byId)
     {
         var parents = node.Children
-            .Where(child => child.EntityId is not null && child.Name.Length >= 6)
-            .OrderByDescending(child => child.Name.Length)
+            .Where(child => child.EntityId is not null && EntityName(child, byId).Length >= 4)
+            .OrderByDescending(child => EntityName(child, byId).Length)
             .ToList();
         foreach (var parent in parents)
         {
+            var parentName = EntityName(parent, byId);
             foreach (var child in node.Children.ToList())
             {
                 if (ReferenceEquals(child, parent) || child.EntityId is null)
                     continue;
-                if (!IsNameFamilyChild(parent.Name, child.Name))
+                if (!IsNameFamilyChild(parentName, EntityName(child, byId)))
                     continue;
                 node.Children.Remove(child);
                 parent.Children.Add(child);
@@ -391,119 +391,22 @@ public static class CadDocumentHierarchy
         }
 
         foreach (var child in node.Children)
-            NestByNameFamily(child);
+            NestByNameFamily(child, byId);
     }
+
+    private static string EntityName(CadHierarchyNode node, IReadOnlyDictionary<Guid, CadEntity> byId) =>
+        node.EntityId is { } id && byId.TryGetValue(id, out var entity) && !string.IsNullOrWhiteSpace(entity.Name)
+            ? entity.Name
+            : node.Name;
 
     private static bool IsNameFamilyChild(string parent, string child) =>
         child.StartsWith(parent + "-", StringComparison.OrdinalIgnoreCase)
-        || child.StartsWith(parent + " ", StringComparison.OrdinalIgnoreCase);
-
-    private static void GroupRegistryHosts(
-        CadHierarchyNode node,
-        CadDocument document,
-        IReadOnlyDictionary<Guid, CadEntity> byId)
-    {
-        foreach (var child in node.Children.ToList())
-            GroupRegistryHosts(child, document, byId);
-
-        var authored = node.Children
-            .Where(child => child.Kind == "assembly" && child.EntityId is null)
-            .ToList();
-        var rest = node.Children
-            .Where(child => child.Kind != "assembly" || child.EntityId is not null)
-            .ToList();
-        if (rest.Count <= 32)
-            return;
-
-        var groups = SplitRegistryCrowded(rest, document, byId);
-        if (groups.Count <= 1)
-            return;
-
-        node.Children.Clear();
-        node.Children.AddRange(authored);
-        foreach (var group in groups)
-        {
-            var bucket = new CadHierarchyNode
-            {
-                Id = node.Id + ":" + group.Key,
-                Name = group.Key,
-                Kind = "group",
-            };
-            bucket.Children.AddRange(group.Children);
-            node.Children.Add(bucket);
-            GroupRegistryHosts(bucket, document, byId);
-        }
-    }
-
-    private static List<(string Key, List<CadHierarchyNode> Children)> SplitRegistryCrowded(
-        IReadOnlyList<CadHierarchyNode> rest,
-        CadDocument document,
-        IReadOnlyDictionary<Guid, CadEntity> byId)
-    {
-        _ = byId;
-        var spaceNames = SpaceNameSet(document);
-        for (var depth = 1; depth <= 8; depth++)
-        {
-            var tokenDepth = depth;
-            var byName = Bucket(rest, child => FamilyToken(child.Name, tokenDepth, spaceNames));
-            if (byName.Count > 1 && byName.Count(group => group.Children.Count == 1) * 2 <= byName.Count)
-                return byName;
-        }
-
-        return ChunkByName(rest, 32);
-    }
-
-    private static HashSet<string> SpaceNameSet(CadDocument document) =>
-        document.Entities
-            .Where(entity => string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
-            .Select(entity => entity.Name ?? "")
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-    private static string FamilyToken(string? name, int depth, HashSet<string>? spaceNames = null)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return "Parts";
-        var tokens = name.Split([' ', '-', '_', '/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0)
-            return name;
-        var start = 0;
-        if (tokens[0].Equals("outfit", StringComparison.OrdinalIgnoreCase)
-            || tokens[0].Equals("mount", StringComparison.OrdinalIgnoreCase))
-        {
-            start = tokens.Length > 1 && tokens[1].Equals("outfit", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
-        }
-
-        while (spaceNames is not null && start < tokens.Length && IsSpaceFamilyToken(tokens, start, spaceNames))
-            start++;
-        var kept = tokens
-            .Skip(start)
-            .Where((token, index) => spaceNames is null || !IsSpaceFamilyToken(tokens, start + index, spaceNames))
-            .Where(token => !token.Equals("LIGHTING", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        if (kept.Length == 0)
-            kept = tokens;
-        var take = System.Math.Min(depth, kept.Length);
-        return string.Join(" ", kept.Take(take));
-    }
-
-    private static bool IsSpaceFamilyToken(string[] tokens, int start, HashSet<string> spaceNames)
-    {
-        var token = tokens[start];
-        if (spaceNames.Contains(token))
-            return true;
-        if (start > 0 && spaceNames.Contains(tokens[start - 1] + "_" + token))
-            return true;
-        if (start + 1 < tokens.Length && spaceNames.Contains(token + "_" + tokens[start + 1]))
-            return true;
-        if (spaceNames.Any(name =>
-                name.StartsWith(token + "_", StringComparison.OrdinalIgnoreCase)
-                || name.StartsWith(token + "-", StringComparison.OrdinalIgnoreCase)))
-            return true;
-        return start > 0
-            && int.TryParse(token, out _)
-            && IsSpaceFamilyToken(tokens, start - 1, spaceNames);
-    }
+        || child.StartsWith(parent + " ", StringComparison.OrdinalIgnoreCase)
+        || child.StartsWith(parent + " / ", StringComparison.OrdinalIgnoreCase)
+        || child.StartsWith(parent + " - ", StringComparison.OrdinalIgnoreCase)
+        || (parent.Length >= 12
+            && child.Length > parent.Length
+            && child.Contains(parent, StringComparison.OrdinalIgnoreCase));
 
     private static void GroupCrowdedHosts(CadHierarchyNode node, IReadOnlyDictionary<Guid, CadEntity> byId)
     {
@@ -650,7 +553,7 @@ public static class CadDocumentHierarchy
         IndexEntityNodes(nest, nodes);
         var instanceHost = InstanceHost(document, nest, registry, byId);
         foreach (var entity in pending)
-            owner[entity.Id] = ResolveHost(entity, nest, registry, owner, registered, instanceHost, byId, []);
+            owner[entity.Id] = ResolveHost(document, entity, nest, registry, owner, registered, instanceHost, byId, []);
 
         var pendingIds = pending.Select(entity => entity.Id).ToHashSet();
         var children = ChildMap(document, pendingIds, owner);
@@ -674,12 +577,12 @@ public static class CadDocumentHierarchy
 
         foreach (var entity in pending.OrderBy(candidate => candidate, Comparer<CadEntity>.Create(CadHierarchyOrder.Compare)))
         {
-            if (placed.Contains(entity.Id) || !IsForestRoot(entity, pendingIds, owner))
+            if (placed.Contains(entity.Id) || !IsForestRoot(document, entity, pendingIds, owner))
                 continue;
             var node = BuildParentNode(entity, children, placed);
             nodes[entity.Id] = node;
             IndexEntityNodes(node, nodes);
-            var parentId = CadEntityOwnership.ParentOf(entity);
+            var parentId = TreeParent(document, entity);
             if (parentId is { } parent
                 && owner.TryGetValue(entity.Id, out var host)
                 && owner.TryGetValue(parent, out var parentHost)
@@ -695,11 +598,12 @@ public static class CadDocumentHierarchy
     }
 
     private static bool IsForestRoot(
+        CadDocument document,
         CadEntity entity,
         HashSet<Guid> pendingIds,
         IReadOnlyDictionary<Guid, CadHierarchyNode> owner)
     {
-        var parent = CadEntityOwnership.ParentOf(entity);
+        var parent = TreeParent(document, entity);
         if (parent is null || !pendingIds.Contains(parent.Value))
             return true;
         return !owner.TryGetValue(entity.Id, out var host)
@@ -817,6 +721,7 @@ public static class CadDocumentHierarchy
     }
 
     private static CadHierarchyNode ResolveHost(
+        CadDocument document,
         CadEntity entity,
         CadHierarchyNode nest,
         CadSemanticRegistry? registry,
@@ -834,23 +739,23 @@ public static class CadDocumentHierarchy
         {
             if (matched.Kind == "assembly"
                 && string.Equals(matched.Id, StructureId(nest, registry), StringComparison.OrdinalIgnoreCase)
-                && RegisteredAncestor(entity, owner, registered, byId) is { } structureHost)
+                && RegisteredAncestor(document, entity, owner, registered, byId) is { } structureHost)
                 return structureHost;
             return matched;
         }
 
-        if (CadEntityOwnership.ParentOf(entity) is { } parent
+        if (TreeParent(document, entity) is { } parent
             && byId.TryGetValue(parent, out var parentEntity)
             && visiting.Add(entity.Id))
         {
             if (registered.Contains(parent) && owner.TryGetValue(parent, out var registeredHost))
                 return registeredHost;
-            var inherited = ResolveHost(parentEntity, nest, registry, owner, registered, instanceHost, byId, visiting);
+            var inherited = ResolveHost(document, parentEntity, nest, registry, owner, registered, instanceHost, byId, visiting);
             visiting.Remove(entity.Id);
             return inherited;
         }
 
-        return RegisteredAncestor(entity, owner, registered, byId) ?? nest;
+        return RegisteredAncestor(document, entity, owner, registered, byId) ?? nest;
     }
 
     private static string? StructureId(CadHierarchyNode nest, CadSemanticRegistry? registry)
@@ -861,6 +766,7 @@ public static class CadDocumentHierarchy
     }
 
     private static CadHierarchyNode? RegisteredAncestor(
+        CadDocument document,
         CadEntity entity,
         IReadOnlyDictionary<Guid, CadHierarchyNode> owner,
         HashSet<Guid> registered,
@@ -868,7 +774,7 @@ public static class CadDocumentHierarchy
     {
         var current = entity;
         var guard = 0;
-        while (guard++ < 32 && CadEntityOwnership.ParentOf(current) is { } parent && byId.TryGetValue(parent, out var next))
+        while (guard++ < 32 && TreeParent(document, current) is { } parent && byId.TryGetValue(parent, out var next))
         {
             if (registered.Contains(parent) && owner.TryGetValue(parent, out var host))
                 return host;
@@ -885,7 +791,7 @@ public static class CadDocumentHierarchy
     {
         return document.Entities
             .Where(entity => pendingIds.Contains(entity.Id))
-            .Select(entity => (Entity: entity, Parent: CadEntityOwnership.ParentOf(entity)))
+            .Select(entity => (Entity: entity, Parent: TreeParent(document, entity)))
             .Where(item =>
                 item.Parent is { } parent
                 && pendingIds.Contains(parent)
@@ -1162,6 +1068,15 @@ public static class CadDocumentHierarchy
     private static bool ContainsAny(string text, params string[] keys) =>
         keys.Any(key => text.Contains(key, StringComparison.OrdinalIgnoreCase));
 
+    private static Guid? TreeParent(CadDocument document, CadEntity entity)
+    {
+        if (entity.ParentId is { } parentId)
+            return parentId;
+        if (CadClassificationAxes.HasDeckLayers(document) && !CadHierarchyEdit.HasUserParent(entity))
+            return null;
+        return CadEntityOwnership.ParentOf(entity);
+    }
+
     private static bool IsSpace(CadEntity entity) =>
         string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase);
 
@@ -1226,16 +1141,18 @@ public static class CadDocumentHierarchy
     }
 
     private static void NestByOwnership(
+        CadDocument document,
         CadHierarchyNode root,
         IReadOnlyDictionary<Guid, CadEntity> byId)
     {
+        var ship = CadClassificationAxes.HasDeckLayers(document);
         var nodes = new Dictionary<Guid, CadHierarchyNode>();
         IndexEntityNodes(root, nodes);
         foreach (var entity in byId.Values)
         {
             if (string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
                 continue;
-            if (CadEntityOwnership.ParentOf(entity) is not { } parentId)
+            if (TreeParent(document, entity) is not { } parentId)
                 continue;
             if (!nodes.TryGetValue(entity.Id, out var child) || !nodes.TryGetValue(parentId, out var parent))
                 continue;
@@ -1243,7 +1160,9 @@ public static class CadDocumentHierarchy
                 continue;
             if (parent.Children.Contains(child))
                 continue;
-            if (!CadHierarchyEdit.HasUserParent(entity) && !SameAssembly(root, child, parent))
+            if (!ship && !CadHierarchyEdit.HasUserParent(entity) && !SameAssembly(root, child, parent))
+                continue;
+            if (ship && entity.ParentId is null && !CadHierarchyEdit.HasUserParent(entity))
                 continue;
             Detach(root, child);
             parent.Children.Add(child);
