@@ -273,11 +273,11 @@ public sealed class CadDocumentHierarchyTests
         var plate = FindNode(tree, plateId);
         await Assert.That(plate).IsNotNull();
         await Assert.That(plate!.Children.Any(child => child.EntityId == daisId)).IsFalse();
-        var furniture = FindNamed(tree, "Furniture and fixtures");
-        await Assert.That(furniture).IsNotNull();
-        await Assert.That(FindNode(furniture!, daisId)).IsNotNull();
+        await Assert.That(FindNamed(tree, "Furniture and fixtures")).IsNull();
         var dais = FindNode(tree, daisId);
+        await Assert.That(dais).IsNotNull();
         await Assert.That(dais!.Children.Any(child => child.EntityId == chairId)).IsTrue();
+        await Assert.That(CadClassificationAxes.TagsOf(document.Entities.First(entity => entity.Id == chairId))).Contains("furniture");
     }
 
     [Test]
@@ -361,6 +361,321 @@ public sealed class CadDocumentHierarchyTests
         await Assert.That(FindNamed(tree, "ENG2 Wall")).IsNotNull();
         await Assert.That(FindNamed(tree, "ENG2 Decal")).IsNotNull();
     }
+
+    [Test]
+    public async Task Open_FoldsShipLayersAndKeepsHullOffTheDecks()
+    {
+        var hullId = Guid.NewGuid();
+        var deckId = Guid.NewGuid();
+        var dockingId = Guid.NewGuid();
+        var spaceId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Layers.AddRange(
+        [
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "none" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+            new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+            new CadLayer { Id = dockingId, Name = "Docking / seals" },
+        ]);
+        document.Entities.Add(new CadEntity
+        {
+            Id = hullId,
+            Kind = "mesh",
+            Name = "ext-oml-hull",
+            LayerId = document.Layers[0].Id,
+            Level = 0,
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["role"] = JsonSerializer.SerializeToElement("outer hull (manufacturer OML)"),
+            },
+        });
+        document.Entities.Add(new CadEntity
+        {
+            Id = spaceId,
+            Kind = "space",
+            Name = "BRIDGE",
+            Level = 0,
+            LayerId = document.Layers[2].Id,
+            Points = [CadVec.Xyz(0, 4.4f, 25), CadVec.Xyz(1, 4.4f, 25), CadVec.Xyz(1, 4.4f, 26)],
+        });
+        document.Entities.Add(new CadEntity
+        {
+            Id = deckId,
+            Kind = "box",
+            Name = "outfit-BRIDGE-bank-port-1",
+            LayerId = document.Layers[2].Id,
+            Level = 0,
+            SpaceIds = [spaceId],
+            Points = [CadVec.Xyz(0, 4.8f, 24), CadVec.Xyz(0.3f, 0.4f, 0.3f)],
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["role"] = JsonSerializer.SerializeToElement("outfit"),
+            },
+        });
+        document.Entities.Add(new CadEntity
+        {
+            Id = Guid.NewGuid(),
+            Kind = "box",
+            Name = "D3-P seal",
+            LayerId = dockingId,
+            Level = 0,
+        });
+
+        CadClassificationAxes.FoldNonDeckLayers(document);
+        await Assert.That(document.Layers.Select(layer => layer.Name).ToArray())
+            .IsEquivalentTo(["Hull", "Deck -1", "Deck 0", "Deck +1"]);
+        await Assert.That(document.Entities.First(entity => entity.Id == hullId).LayerId)
+            .IsEqualTo(document.Layers.First(layer => layer.Name == "Hull").Id);
+        await Assert.That(CadClassificationAxes.ManagerSpaces(document).Select(node => node.Name).ToArray())
+            .Contains("BRIDGE");
+        await Assert.That(CadClassificationAxes.ManagerSpaces(document).Select(node => node.Name).ToArray())
+            .Contains("Hull");
+        await Assert.That(CadClassificationAxes.ManagerSpaces(document).First(node => node.Name == "Hull").EntityIds)
+            .Contains(hullId);
+        await Assert.That(CadClassificationAxes.ManagerSpaces(document).First(node => node.Name == "BRIDGE").EntityIds)
+            .Contains(deckId);
+        await Assert.That(CadClassificationAxes.ManagerTags(document).Any(node => node.Name == "hull"
+            && node.EntityIds.Contains(hullId))).IsTrue();
+        await Assert.That(CadClassificationAxes.ManagerTags(document).Any(node => node.Name == "outer-hull"
+            && node.EntityIds.Contains(hullId))).IsTrue();
+        await Assert.That(CadClassificationAxes.ManagerTags(document).Any(node => node.Name.StartsWith("display:", StringComparison.OrdinalIgnoreCase)))
+            .IsFalse();
+    }
+
+    [Test]
+    public async Task Tags_KeepSpecificAndFamilyNames()
+    {
+        var light = new CadEntity
+        {
+            Kind = "box",
+            Name = "outfit-CREW_1-overhead-light",
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["role"] = JsonSerializer.SerializeToElement("luminaire"),
+            },
+        };
+        var hatch = new CadEntity
+        {
+            Kind = "opening",
+            Name = "D1-P",
+            Tags = ["cabin-hatch"],
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["mechanism"] = JsonSerializer.SerializeToElement("opposed-sliding"),
+                ["hatchClass"] = JsonSerializer.SerializeToElement("standardHatch"),
+            },
+        };
+
+        var chair = new CadEntity
+        {
+            Kind = "box",
+            Name = "outfit-ENG-workbench-chair",
+            Tags = ["captain-chair"],
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["role"] = JsonSerializer.SerializeToElement("outfit"),
+            },
+        };
+
+        var lightTags = CadClassificationAxes.TagsOf(light);
+        var hatchTags = CadClassificationAxes.TagsOf(hatch);
+        var chairTags = CadClassificationAxes.TagsOf(chair);
+        await Assert.That(lightTags).Contains("overhead-light");
+        await Assert.That(lightTags).Contains("light");
+        await Assert.That(hatchTags).Contains("sliding-hatch");
+        await Assert.That(hatchTags).Contains("hatch");
+        await Assert.That(hatchTags).Contains("cabin-hatch");
+        await Assert.That(chairTags).Contains("chair");
+        await Assert.That(chairTags).Contains("furniture");
+        var spaced = new CadEntity { Kind = "box", Name = "Command chair", Tags = ["bridge", "chair", "furniture"] };
+        await Assert.That(CadClassificationAxes.TagsOf(spaced)).DoesNotContain("bridge");
+        await Assert.That(CadClassificationAxes.TagsOf(spaced)).Contains("chair");
+        var deckSeat = new CadEntity { Kind = "box", Name = "bh-ENG-FORE-deckseat-d0,5" };
+        await Assert.That(CadClassificationAxes.TagsOf(deckSeat)).DoesNotContain("furniture");
+        await Assert.That(CadClassificationAxes.TagsOf(deckSeat)).DoesNotContain("seat");
+
+        var noisy = new CadEntity
+        {
+            Kind = "box",
+            Name = "display-panel",
+            Tags = ["display:station-0", "smooth-shading", "container:body", "pilot-station"],
+        };
+        var noisyTags = CadClassificationAxes.TagsOf(noisy);
+        await Assert.That(noisyTags).Contains("pilot-station");
+        await Assert.That(noisyTags).DoesNotContain("display:station-0");
+        await Assert.That(noisyTags).DoesNotContain("smooth-shading");
+        await Assert.That(noisyTags).DoesNotContain("container:body");
+    }
+
+    [Test]
+    public async Task Build_PlacesEngineeringFitoutAndDoorsInTheirSystems()
+    {
+        var furnitureId = Guid.NewGuid();
+        var engineeringId = Guid.NewGuid();
+        var doorId = Guid.NewGuid();
+        var hatchPartId = Guid.NewGuid();
+        var mountId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Entities.Add(RoleBox(furnitureId, "outfit-BRIDGE-bank-port-1", "outfit"));
+        document.Entities.Add(RoleBox(engineeringId, "ENG2 Accumulator 1", "engineering fitout"));
+        document.Entities.Add(RoleBox(doorId, "armory-P1-armor-door", "arrangement-fitout"));
+        document.Entities.Add(RoleBox(hatchPartId, "D1-P-guide", "arrangement-fitout"));
+        document.Entities.Add(RoleBox(mountId, "mount-outfit-PAX_1-bunk-lamp-outlet-d1-1", "wall block"));
+        document.Properties = RegistryProperties(ShipSystemsRegistry());
+
+        var tree = CadDocumentHierarchy.Build(document);
+        var interior = FindNamed(tree, "Habitability and interior") ?? FindNamed(tree, "Interior fit-out") ?? tree;
+        var machinery = FindNamed(tree, "Machinery and equipment");
+        var closures = FindNamed(tree, "Hatches, doors and airlocks");
+        var firstHatch = FindNamed(tree, "hatch-INF-P");
+        await Assert.That(FindNamed(tree, "Furniture and fixtures")).IsNull();
+        await Assert.That(FindNode(interior, furnitureId)).IsNotNull();
+        await Assert.That(FindNode(interior, mountId)).IsNotNull();
+        await Assert.That(FindNode(interior, engineeringId)).IsNull();
+        await Assert.That(FindNode(machinery!, engineeringId)).IsNotNull();
+        await Assert.That(FindNode(closures!, doorId)).IsNotNull();
+        await Assert.That(FindNode(closures!, hatchPartId)).IsNotNull();
+        await Assert.That(firstHatch is null || FindNode(firstHatch, hatchPartId) is null).IsTrue();
+        await Assert.That(firstHatch is null || FindNode(firstHatch, doorId) is null).IsTrue();
+    }
+
+    [Test]
+    public async Task Build_NestsNameFamilyMembersAndKeepsSpacesOutOfTheTree()
+    {
+        var bridgeId = Guid.NewGuid();
+        var crewId = Guid.NewGuid();
+        var bankId = Guid.NewGuid();
+        var seatId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Entities.Add(Space(bridgeId, "BRIDGE"));
+        document.Entities.Add(Space(crewId, "CREW_1"));
+        document.Entities.Add(RoleBox(bankId, "outfit-BRIDGE-bank-port-1", "outfit", bridgeId));
+        document.Entities.Add(RoleBox(seatId, "outfit-BRIDGE-bank-port-1-seat", "outfit", bridgeId));
+        for (var i = 0; i < 20; i++)
+        {
+            document.Entities.Add(RoleBox(Guid.NewGuid(), $"outfit-BRIDGE-lamp-{i}", "luminaire", bridgeId));
+            document.Entities.Add(RoleBox(Guid.NewGuid(), $"outfit-CREW_1-locker-{i}", "outfit", crewId));
+        }
+
+        document.Properties = RegistryProperties(ShipSystemsRegistry());
+        var tree = CadDocumentHierarchy.Build(document);
+        var interior = FindNamed(tree, "Habitability and interior") ?? FindNamed(tree, "Interior fit-out") ?? tree;
+        var bank = FindNode(tree, bankId);
+        await Assert.That(FindNamed(tree, "Furniture and fixtures")).IsNull();
+        await Assert.That(FindNamed(interior, "BRIDGE")).IsNull();
+        await Assert.That(FindNamed(interior, "CREW_1")).IsNull();
+        await Assert.That(FindNamed(interior, "CREW")).IsNull();
+        await Assert.That(FindNamed(interior, "PAX")).IsNull();
+        await Assert.That(bank).IsNotNull();
+        await Assert.That(bank!.Children.Any(child => child.EntityId == seatId)).IsTrue();
+        await Assert.That(interior.Children.Any(child => child.EntityId == seatId)).IsFalse();
+        await Assert.That(CadClassificationAxes.TagsOf(document.Entities.First(entity => entity.Id == seatId))).Contains("furniture");
+        await Assert.That(CadClassificationAxes.TagsOf(document.Entities.First(entity => entity.Id == seatId))).Contains("seat");
+    }
+
+    [Test]
+    public async Task Build_PlacesEngineeringFurnitureInEngineering()
+    {
+        var engSpace = Guid.NewGuid();
+        var chairId = Guid.NewGuid();
+        var document = new CadDocument { Name = "Ship" };
+        document.Entities.Add(Space(engSpace, "ENG"));
+        document.Entities.Add(RoleBox(chairId, "outfit-ENG-workbench-chair", "outfit", engSpace));
+        document.Properties = RegistryProperties(ShipSystemsRegistry());
+
+        var tree = CadDocumentHierarchy.Build(document);
+        var machinery = FindNamed(tree, "Machinery and equipment");
+        await Assert.That(FindNamed(tree, "Furniture and fixtures")).IsNull();
+        await Assert.That(FindNode(machinery!, chairId)).IsNotNull();
+        await Assert.That(CadClassificationAxes.TagsOf(document.Entities.First(entity => entity.Id == chairId))).Contains("furniture");
+    }
+
+    private static CadEntity RoleBox(Guid id, string name, string role, Guid? spaceId = null) =>
+        new()
+        {
+            Id = id,
+            Kind = "box",
+            Name = name,
+            SpaceIds = spaceId is { } space ? [space] : [],
+            Points = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(0.2f, 0.2f, 0.2f)],
+            Properties = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["role"] = JsonSerializer.SerializeToElement(role),
+            },
+        };
+
+    private static CadEntity Space(Guid id, string name) =>
+        new()
+        {
+            Id = id,
+            Kind = "space",
+            Name = name,
+            Points = [CadVec.Xyz(0, 0, 0), CadVec.Xyz(1, 0, 0), CadVec.Xyz(1, 0, 1)],
+        };
+
+    private static Dictionary<string, JsonElement> RegistryProperties(CadSemanticRegistry registry) =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            [CadSemanticRegistry.DocumentPropertyKey] = JsonSerializer.SerializeToElement(registry, CadJson.Options),
+        };
+
+    private static CadSemanticRegistry ShipSystemsRegistry() =>
+        new()
+        {
+            Assemblies =
+            [
+                new CadSemanticAssembly { Id = "SHIP", DisplayName = "Ship", Kind = "ShipRoot" },
+                new CadSemanticAssembly
+                {
+                    Id = "PHYS-CLOSURES",
+                    DisplayName = "Hatches, doors and airlocks",
+                    ParentId = "SHIP",
+                    Kind = "SystemGroup",
+                    System = "Closures",
+                },
+                new CadSemanticAssembly
+                {
+                    Id = "hatch-INF-P",
+                    DisplayName = "hatch-INF-P",
+                    ParentId = "PHYS-CLOSURES",
+                    Kind = "Other",
+                    System = "Closures",
+                },
+                new CadSemanticAssembly
+                {
+                    Id = "PHYS-MACHINERY",
+                    DisplayName = "Machinery and equipment",
+                    ParentId = "SHIP",
+                    Kind = "SystemGroup",
+                    System = "Machinery",
+                },
+                new CadSemanticAssembly
+                {
+                    Id = "CAL-HABITABILITY",
+                    DisplayName = "Habitability and interior",
+                    ParentId = "SHIP",
+                    Kind = "SystemGroup",
+                    System = "Organization",
+                },
+                new CadSemanticAssembly
+                {
+                    Id = "PHYS-INTERIOR",
+                    DisplayName = "Interior fit-out",
+                    ParentId = "CAL-HABITABILITY",
+                    Kind = "SystemGroup",
+                    System = "Interior",
+                },
+                new CadSemanticAssembly
+                {
+                    Id = "PHYS-FURNITURE",
+                    DisplayName = "Furniture and fixtures",
+                    ParentId = "PHYS-INTERIOR",
+                    Kind = "OutfitGroup",
+                    System = "Interior",
+                },
+            ],
+        };
 
     private static CadDocument HoldCargoDocument(
         out Guid catwalkId,

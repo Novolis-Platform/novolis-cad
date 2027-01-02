@@ -45,6 +45,9 @@ public static class CadDocumentFile
         Versions.Add(doc, new(Path.GetFullPath(path), Convert.ToHexString(SHA256.HashData(bytes))));
         CadMaterialLibrary.BindFromFile(doc, path);
         CadLayersSidecar.BindFromFile(doc, path);
+        CadClassificationAxes.ConfigureShip(doc);
+        if (doc.Instances is { Count: > 0 })
+            CadAssembly.Sync(doc, path);
         return doc;
     }
 

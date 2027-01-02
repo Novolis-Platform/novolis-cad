@@ -1,0 +1,658 @@
+using System.Text.Json;
+
+namespace Novolis.Cad.Primitives;
+
+/// <summary>
+/// Ship classification axes: four layers (Hull + three decks), named space
+/// volumes, a Hull group for parts outside every volume, and specific plus family tags.
+/// </summary>
+public static class CadClassificationAxes
+{
+    public const string HullLayerName = "Hull";
+    public const string HullSpaceName = "Hull";
+    public const string DeckMinusOne = "Deck -1";
+    public const string DeckZero = "Deck 0";
+    public const string DeckPlusOne = "Deck +1";
+
+    public static readonly string[] DeckLayerNames = [DeckMinusOne, DeckZero, DeckPlusOne];
+
+    public static bool HasDeckLayers(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return DeckLayerNames.All(name => CadClassification.FindLayerByName(document, name) is not null);
+    }
+
+    public static void ConfigureShip(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (!HasDeckLayers(document))
+            return;
+
+        FoldNonDeckLayers(document);
+        CleanRegistry(document);
+        EnsureOwnershipAssemblies(document);
+        WriteLocalTags(document);
+        StripSpaceTags(document);
+        CadClassification.RefreshMembership(document);
+        WriteInstanceClassification(document);
+    }
+
+    public static void FoldNonDeckLayers(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (!HasDeckLayers(document))
+            return;
+
+        var hull = EnsureHullLayer(document);
+        var keep = document.Layers
+            .Where(layer =>
+                layer.Id == hull.Id
+                || DeckLayerNames.Any(name => string.Equals(layer.Name, name, StringComparison.OrdinalIgnoreCase)))
+            .Select(layer => layer.Id)
+            .ToHashSet();
+
+        foreach (var entity in document.Entities)
+        {
+            if (entity.LayerId is { } layerId && keep.Contains(layerId))
+                continue;
+            entity.LayerId = hull.Id;
+        }
+
+        document.Layers.RemoveAll(layer => !keep.Contains(layer.Id));
+        document.Layers.Sort(CompareLayers);
+    }
+
+    public static IReadOnlyList<CadHierarchyNode> SpaceGroups(CadDocument document) =>
+        ManagerSpaces(document);
+
+    public static IReadOnlyList<CadHierarchyNode> ManagerSpaces(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var spaces = CadDocumentHierarchy.Spaces(document).ToList();
+        if (!HasDeckLayers(document))
+            return spaces;
+
+        spaces.Add(new CadHierarchyNode
+        {
+            Id = "space:hull",
+            Name = HullSpaceName,
+            Kind = "space",
+            EntityIds = HullMembers(document),
+        });
+        return spaces;
+    }
+
+    public static IReadOnlyList<CadHierarchyNode> ManagerTags(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (!HasDeckLayers(document))
+            return CadDocumentHierarchy.Tags(document);
+
+        return document.Entities
+            .SelectMany(TagsOf)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(tag => tag, StringComparer.OrdinalIgnoreCase)
+            .Select(tag => new CadHierarchyNode
+            {
+                Id = "tag:" + tag,
+                Name = tag,
+                Kind = "tag",
+                EntityIds = document.Entities.Where(entity => HasSystemTag(entity, tag)).Select(entity => entity.Id).ToList(),
+            })
+            .Where(node => node.EntityIds.Count > 0)
+            .ToArray();
+    }
+
+    public static bool HasSystemTag(CadEntity entity, string tag)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return TagsOf(entity).Any(existing => string.Equals(existing, tag, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static IReadOnlyList<string> TagsOf(CadEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in entity.Tags ?? [])
+        {
+            if (!IsManagerTag(tag) || IsSpaceAxisTag(tag))
+                continue;
+            tags.Add(tag);
+            AddParentTags(tags, tag);
+        }
+
+        var role = RoleOf(entity);
+        var kind = entity.Kind.ToLowerInvariant();
+        var name = entity.Name ?? "";
+        var text = $"{role} {name} {kind} {entity.OpeningType} {entity.LightType} {Property(entity, "mechanism")} {Property(entity, "fitoutFunction")} {Property(entity, "hatchClass")} {Property(entity, "livingFunction")}";
+        AddDerivedTags(tags, kind, text);
+        return tags.OrderBy(tag => tag, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public static string SystemTagOf(CadEntity entity) =>
+        TagsOf(entity).FirstOrDefault() ?? "";
+
+    public static string UniqueSpaceName(CadDocument document, CadEntity space)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(space);
+        var name = string.IsNullOrWhiteSpace(space.Name) ? "space" : space.Name;
+        var duplicates = document.Entities.Count(entity =>
+            string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(entity.Name, name, StringComparison.OrdinalIgnoreCase));
+        return duplicates > 1 ? DeckName(space.Level) + " " + name : name;
+    }
+
+    public static string DeckName(int level) =>
+        level switch
+        {
+            -1 => DeckMinusOne,
+            1 => DeckPlusOne,
+            _ => DeckZero,
+        };
+
+    private static void WriteLocalTags(CadDocument document)
+    {
+        var members = InstanceMemberIds(document);
+        foreach (var entity in document.Entities)
+        {
+            if (members.Contains(entity.Id))
+                continue;
+            entity.Tags = TagsOf(entity).ToList();
+        }
+    }
+
+    private static void WriteInstanceClassification(CadDocument document)
+    {
+        if (document.Instances is not { Count: > 0 })
+            return;
+
+        var byId = document.Entities.ToDictionary(entity => entity.Id);
+        document.Instances = document.Instances.Select(instance =>
+        {
+            var members = instance.Members.Values
+                .Select(id => byId.GetValueOrDefault(id))
+                .Where(entity => entity is not null)
+                .Cast<CadEntity>()
+                .ToArray();
+            var root = instance.RootMember is { } rootKey && instance.Members.TryGetValue(rootKey, out var rootId)
+                ? byId.GetValueOrDefault(rootId)
+                : members.FirstOrDefault();
+            var tags = root is null
+                ? StripSpaceTagList(instance.Tags)
+                : TagsOf(root).ToList();
+            return instance with
+            {
+                LayerId = root?.LayerId ?? instance.LayerId,
+                Level = root?.Level ?? instance.Level,
+                SpaceIds = root?.SpaceIds is { Count: > 0 } ? [..root.SpaceIds] : instance.SpaceIds,
+                Tags = tags is { Count: > 0 } ? tags : StripSpaceTagList(instance.Tags),
+            };
+        }).ToList();
+    }
+
+    private static HashSet<Guid> InstanceMemberIds(CadDocument document) =>
+        (document.Instances ?? [])
+            .SelectMany(instance => instance.Members.Values)
+            .ToHashSet();
+
+    private static void CleanRegistry(CadDocument document)
+    {
+        if (!CadDocumentHierarchy.TryReadRegistry(document, out var registry))
+            return;
+
+        var drop = registry.Assemblies
+            .Where(IsAxisAssembly)
+            .Select(assembly => assembly.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (drop.Count == 0)
+            return;
+
+        string? ParentOf(string id) =>
+            registry.Assemblies.FirstOrDefault(assembly =>
+                string.Equals(assembly.Id, id, StringComparison.OrdinalIgnoreCase))?.ParentId;
+
+        string? SurvivingParent(string? parent)
+        {
+            var current = parent;
+            var guard = 0;
+            while (!string.IsNullOrWhiteSpace(current) && drop.Contains(current) && guard++ < 32)
+                current = ParentOf(current);
+            return current;
+        }
+
+        foreach (var assembly in registry.Assemblies)
+            assembly.ParentId = SurvivingParent(assembly.ParentId);
+        foreach (var part in registry.Parts)
+            part.AssemblyId = SurvivingParent(part.AssemblyId) ?? part.AssemblyId;
+
+        registry.Assemblies.RemoveAll(assembly => drop.Contains(assembly.Id));
+        registry.Parts.RemoveAll(part => drop.Contains(part.AssemblyId));
+        document.Properties ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        document.Properties[CadSemanticRegistry.DocumentPropertyKey] =
+            JsonSerializer.SerializeToElement(registry, CadJson.Options);
+    }
+
+    private static bool IsAxisAssembly(CadSemanticAssembly assembly)
+    {
+        var name = assembly.DisplayName ?? "";
+        var id = assembly.Id ?? "";
+        return string.Equals(assembly.Kind, "OutfitGroup", StringComparison.OrdinalIgnoreCase)
+                && name.Contains("Furniture", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Furniture", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Compartments and spaces", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("spaces", StringComparison.OrdinalIgnoreCase)
+            || id.StartsWith("REF-SPACES", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, "REF-COMPARTMENT-ENVELOPES", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, "PHYS-FURNITURE", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static CadLayer EnsureHullLayer(CadDocument document)
+    {
+        var hull = CadClassification.FindLayerByName(document, HullLayerName)
+            ?? CadClassification.FindLayerByName(document, "none")
+            ?? CadClassification.FindLayerByName(document, "0");
+        if (hull is null)
+        {
+            hull = new CadLayer
+            {
+                Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"),
+                Name = HullLayerName,
+                Visible = true,
+                Color = [0.42f, 0.48f, 0.55f],
+            };
+            document.Layers.Insert(0, hull);
+            return hull;
+        }
+
+        hull.Name = HullLayerName;
+        return hull;
+    }
+
+    private static List<Guid> HullMembers(CadDocument document) =>
+        document.Entities
+            .Where(entity =>
+                !string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase)
+                && (entity.SpaceIds is null || entity.SpaceIds.Count == 0))
+            .Select(entity => entity.Id)
+            .ToList();
+
+    private static int CompareLayers(CadLayer left, CadLayer right) =>
+        LayerOrder(left.Name).CompareTo(LayerOrder(right.Name));
+
+    private static int LayerOrder(string? name) =>
+        name switch
+        {
+            HullLayerName => 0,
+            DeckMinusOne => 1,
+            DeckZero => 2,
+            DeckPlusOne => 3,
+            _ => 10,
+        };
+
+    private static void AddDerivedTags(HashSet<string> tags, string kind, string text)
+    {
+        if (ContainsAny(text, "outer hull", "oml-hull"))
+            Add(tags, "outer-hull", "hull");
+        else if (ContainsAny(text, "inner mold", "iml-hull"))
+            Add(tags, "inner-hull", "hull");
+        else if (ContainsAny(text, "hull"))
+            tags.Add("hull");
+
+        if (IsLight(text))
+        {
+            tags.Add("light");
+            if (ContainsAny(text, "overhead", "downlight", "ceiling"))
+                tags.Add("overhead-light");
+            if (ContainsAny(text, "reading"))
+                tags.Add("reading-light");
+            if (ContainsAny(text, "brow-light", "brow light"))
+                tags.Add("brow-light");
+            if (ContainsAny(text, "status-lamp", "status lamp"))
+                tags.Add("status-light");
+            if (ContainsAny(text, "spotlight", "spot light"))
+                tags.Add("spotlight");
+        }
+
+        var hatch = kind is "opening" or "airlock" || ContainsAny(text, "hatch");
+        var door = ContainsAny(text, "door") && !hatch;
+        if (hatch)
+        {
+            tags.Add("hatch");
+            if (ContainsAny(text, "slid"))
+                tags.Add("sliding-hatch");
+            if (ContainsAny(text, "pressure-hatch", "pressure hatch"))
+                tags.Add("pressure-hatch");
+            if (ContainsAny(text, "vacuum-hatch", "vacuum hatch"))
+                tags.Add("vacuum-hatch");
+            if (ContainsAny(text, "cabin-hatch", "cabin hatch"))
+                tags.Add("cabin-hatch");
+        }
+        else if (door)
+        {
+            tags.Add("door");
+            if (ContainsAny(text, "slid"))
+                tags.Add("sliding-door");
+        }
+
+        if (ContainsAny(text, "cargo", "c40", "freight", "pallet-jack"))
+            tags.Add("cargo");
+        if (ContainsAny(text, "frame-", "bulkhead", "bh-"))
+            tags.Add("structure");
+        if (IsFurniture(text))
+        {
+            tags.Add("furniture");
+            if (ContainsAny(text, "chair"))
+                tags.Add("chair");
+            if (ContainsAny(text, "seat") && !ContainsAny(text, "seatToward", "deckseat"))
+                tags.Add("seat");
+            if (ContainsAny(text, "bunk", "berth"))
+                tags.Add("bunk");
+            if (ContainsAny(text, "locker"))
+                tags.Add("locker");
+            if (ContainsAny(text, "table"))
+                tags.Add("table");
+        }
+    }
+
+    private static bool IsLight(string text) =>
+        ContainsAny(text, "light", "lamp", "luminaire", "downlight", "spotlight")
+        && !ContainsAny(text, "flight", "highlight");
+
+    private static bool IsFurniture(string text) =>
+        (ContainsAny(text, "furniture", "chair", "bunk", "berth", "locker", "table", "cabinet", "bench", "stool", "sofa", "couch", "workbench", "wardrobe")
+         || (ContainsAny(text, "seat") && !ContainsAny(text, "deckseat", "seatToward")))
+        && !IsLight(text)
+        && !ContainsAny(text, "hatch", "door");
+
+    public static string? OwnerToken(string? name, IReadOnlyCollection<string> spaceNames)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        if (name.StartsWith("ENG2", StringComparison.OrdinalIgnoreCase))
+            return "ENG2";
+        if (name.StartsWith("armory-", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("armory ", StringComparison.OrdinalIgnoreCase))
+            return "ARMORY";
+
+        var text = name;
+        if (text.StartsWith("mount-outfit-", StringComparison.OrdinalIgnoreCase))
+            text = text["mount-outfit-".Length..];
+        else if (text.StartsWith("outfit-", StringComparison.OrdinalIgnoreCase))
+            text = text["outfit-".Length..];
+        else if (text.StartsWith("w-", StringComparison.OrdinalIgnoreCase))
+            text = text[2..];
+
+        var matched = MatchSpaceToken(text, spaceNames);
+        if (matched is not null)
+            return matched;
+        if (text.StartsWith("LIGHTING-", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("LIGHTING", StringComparison.OrdinalIgnoreCase))
+            return "LIGHTING";
+        if (text.StartsWith("CREW", StringComparison.OrdinalIgnoreCase)
+            && text.Length > 4
+            && char.IsDigit(text[4]))
+            return "CREW_" + text[4];
+        if (text.StartsWith("PAX", StringComparison.OrdinalIgnoreCase)
+            && text.Length > 3
+            && char.IsDigit(text[3]))
+            return "PAX_" + text[3];
+        if (text.StartsWith("GALLEY", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("GAL-", StringComparison.OrdinalIgnoreCase))
+            return "GALLEY";
+        if (text.StartsWith("INFIRMARY", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("INF-", StringComparison.OrdinalIgnoreCase))
+            return "INFIRMARY";
+        if (text.StartsWith("LOUNGE", StringComparison.OrdinalIgnoreCase))
+            return "LOUNGE";
+        if (text.StartsWith("CORR_P", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("CORR-P", StringComparison.OrdinalIgnoreCase))
+            return "CORR_P";
+        if (text.StartsWith("CORR_S", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("CORR-S", StringComparison.OrdinalIgnoreCase))
+            return "CORR_S";
+        if (text.StartsWith("HOLD", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("hold-", StringComparison.OrdinalIgnoreCase)
+            || text.StartsWith("cargo-", StringComparison.OrdinalIgnoreCase))
+            return "HOLD";
+        return null;
+    }
+
+    public static string OwnerDisplayName(string token) =>
+        token.ToUpperInvariant() switch
+        {
+            "BRIDGE" => "Bridge fit-out",
+            "ARMORY" => "Armory",
+            "LIGHTING" => "Fill lighting",
+            "LOUNGE" => "Lounge fit-out",
+            "GALLEY" => "Galley fit-out",
+            "INFIRMARY" => "Infirmary fit-out",
+            "ENG" => "Engineering fit-out",
+            "ENG2" => "ENG2 drive",
+            "FUEL" => "Fuel fit-out",
+            "HOLD" => "Hold fit-out",
+            "CORR_P" => "Port corridor fit-out",
+            "CORR_S" => "Starboard corridor fit-out",
+            "STAIRS_P" => "Port stairs",
+            "ELEV_S" => "Starboard elevator",
+            "ACCESS" => "Access fit-out",
+            "CROSSING" => "Crossing fit-out",
+            "STORE_P1" => "Store fit-out",
+            "UTILITY_M1" => "Utility fit-out",
+            _ when token.StartsWith("CREW_", StringComparison.OrdinalIgnoreCase)
+                => "Crew cabin " + token["CREW_".Length..],
+            _ when token.StartsWith("PAX_", StringComparison.OrdinalIgnoreCase)
+                => "Passenger cabin " + token["PAX_".Length..],
+            _ when token.StartsWith("AIRLOCK_", StringComparison.OrdinalIgnoreCase)
+                => token.Replace('_', ' '),
+            _ => token.Replace('_', ' ') + " fit-out",
+        };
+
+    public static string OwnerAssemblyId(string token) => "FIT-" + token.ToUpperInvariant();
+
+    private static string? MatchSpaceToken(string text, IReadOnlyCollection<string> spaceNames) =>
+        spaceNames
+            .Where(space =>
+                text.Equals(space, StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith(space + "-", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith(space + "_", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("-" + space + "-", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("-" + space, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(space => space.Length)
+            .FirstOrDefault();
+
+    private static string? TokenFromSpaces(CadDocument document, CadEntity entity, IReadOnlyCollection<string> spaceNames)
+    {
+        if (entity.SpaceIds is not { Count: 1 })
+            return null;
+        var space = document.Entities.FirstOrDefault(candidate => candidate.Id == entity.SpaceIds[0]);
+        var name = space?.Name;
+        return string.IsNullOrWhiteSpace(name) || !spaceNames.Contains(name) ? null : name;
+    }
+
+    private static void EnsureOwnershipAssemblies(CadDocument document)
+    {
+        if (!CadDocumentHierarchy.TryReadRegistry(document, out var registry))
+            return;
+
+        var spaceNames = document.Entities
+            .Where(entity => string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+            .Select(entity => entity.Name ?? "")
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var partsByEntity = registry.Parts
+            .Where(part => part.EntityId is not null)
+            .GroupBy(part => part.EntityId!.Value)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        foreach (var entity in document.Entities)
+        {
+            if (string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var token = OwnerToken(entity.Name, spaceNames);
+            if (token is "LIGHTING" or null)
+                token = TokenFromSpaces(document, entity, spaceNames) ?? token;
+            if (token is null or "LIGHTING")
+                continue;
+
+            var assembly = EnsureOwnerAssembly(registry, token);
+            if (partsByEntity.TryGetValue(entity.Id, out var part))
+            {
+                part.AssemblyId = assembly.Id;
+                continue;
+            }
+
+            var created = new CadSemanticPart
+            {
+                Id = "FITPART-" + entity.Id.ToString("N"),
+                AssemblyId = assembly.Id,
+                DisplayName = entity.Name ?? entity.Id.ToString("N"),
+                EntityId = entity.Id,
+                Kind = entity.Kind,
+            };
+            registry.Parts.Add(created);
+            partsByEntity[entity.Id] = created;
+        }
+
+        document.Properties ??= new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
+        document.Properties[CadSemanticRegistry.DocumentPropertyKey] =
+            JsonSerializer.SerializeToElement(registry, CadJson.Options);
+    }
+
+    private static CadSemanticAssembly EnsureOwnerAssembly(CadSemanticRegistry registry, string token)
+    {
+        var id = OwnerAssemblyId(token);
+        var existing = registry.Assemblies.FirstOrDefault(assembly =>
+            string.Equals(assembly.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+            return existing;
+
+        var assembly = new CadSemanticAssembly
+        {
+            Id = id,
+            DisplayName = OwnerDisplayName(token),
+            Kind = "OutfitGroup",
+            System = "Ownership",
+            ParentId = OwnerParentId(registry, token),
+        };
+        registry.Assemblies.Add(assembly);
+        return assembly;
+    }
+
+    private static string OwnerParentId(CadSemanticRegistry registry, string token)
+    {
+        string? Find(params string[] keys) =>
+            registry.Assemblies.FirstOrDefault(assembly =>
+                keys.Any(key =>
+                    string.Equals(assembly.Id, key, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(assembly.DisplayName, key, StringComparison.OrdinalIgnoreCase)))?.Id;
+
+        if (token is "ENG" or "ENG2" or "FUEL")
+            return Find("CAL-SYSTEMS", "Engineering systems", "PHYS-MACHINERY") ?? "CALYPSO";
+        if (token is "HOLD")
+            return Find("CAL-CARGO", "Cargo and logistics") ?? "CALYPSO";
+        if (token is "ACCESS" or "CROSSING" or "STAIRS_P" or "ELEV_S"
+            || token.StartsWith("AIRLOCK_", StringComparison.OrdinalIgnoreCase))
+            return Find("CAL-ACCESS", "Access and closures") ?? "CALYPSO";
+        return Find("CAL-HABITABILITY", "Habitability and interior") ?? "CALYPSO";
+    }
+
+    private static void StripSpaceTags(CadDocument document)
+    {
+        foreach (var entity in document.Entities)
+            entity.Tags = StripSpaceTagList(entity.Tags);
+        if (document.Instances is not { Count: > 0 })
+            return;
+        document.Instances = document.Instances
+            .Select(instance => instance with { Tags = StripSpaceTagList(instance.Tags) })
+            .ToList();
+    }
+
+    private static List<string>? StripSpaceTagList(IEnumerable<string>? tags)
+    {
+        if (tags is null)
+            return null;
+        var kept = tags.Where(tag => IsManagerTag(tag) && !IsSpaceAxisTag(tag)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return kept.Count == 0 ? null : kept;
+    }
+
+    private static bool IsSpaceAxisTag(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+            return false;
+        var value = tag.Replace('-', '_');
+        return value.Equals("bridge", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("hold", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("eng", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("fuel", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("lounge", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("galley", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("infirmary", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("access", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("crew_", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("pax_", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("corr_", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("airlock_", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("stairs_", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("elev_", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsManagerTag(string? tag) =>
+        !string.IsNullOrWhiteSpace(tag)
+        && !tag.StartsWith("display:", StringComparison.OrdinalIgnoreCase)
+        && !tag.Contains(':')
+        && !string.Equals(tag, "smooth-shading", StringComparison.OrdinalIgnoreCase);
+
+    private static void AddParentTags(HashSet<string> tags, string tag)
+    {
+        if (tag.EndsWith("-light", StringComparison.OrdinalIgnoreCase) || tag.EndsWith("-lamp", StringComparison.OrdinalIgnoreCase))
+            tags.Add("light");
+        if (tag.EndsWith("-hatch", StringComparison.OrdinalIgnoreCase))
+            tags.Add("hatch");
+        if (tag.EndsWith("-door", StringComparison.OrdinalIgnoreCase))
+            tags.Add("door");
+        if (tag.EndsWith("-hull", StringComparison.OrdinalIgnoreCase))
+            tags.Add("hull");
+        if (tag.EndsWith("-chair", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-seat", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-bunk", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-locker", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-table", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "chair", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "seat", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "bunk", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "locker", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "table", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "captain-chair", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "command-chair-assembly", StringComparison.OrdinalIgnoreCase))
+            tags.Add("furniture");
+    }
+
+    private static void Add(HashSet<string> tags, params string[] values)
+    {
+        foreach (var value in values)
+            tags.Add(value);
+    }
+
+    private static string Property(CadEntity entity, string key)
+    {
+        if (entity.Properties is null
+            || !entity.Properties.TryGetValue(key, out var value)
+            || value.ValueKind != System.Text.Json.JsonValueKind.String)
+            return "";
+        return value.GetString() ?? "";
+    }
+
+    private static string RoleOf(CadEntity entity)
+    {
+        if (entity.Properties is null
+            || !entity.Properties.TryGetValue("role", out var role)
+            || role.ValueKind != System.Text.Json.JsonValueKind.String)
+            return "";
+        return role.GetString() ?? "";
+    }
+
+    private static bool ContainsAny(string text, params string[] keys) =>
+        keys.Any(key => text.Contains(key, StringComparison.OrdinalIgnoreCase));
+}

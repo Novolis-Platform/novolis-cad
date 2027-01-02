@@ -49,10 +49,44 @@ public static class CadClassification
             .ToArray();
 
     /// <summary>
-    /// Space isolate contents: tagged members, solids whose center sits in the space volume,
-    /// and ownership descendants that still belong to this space. Large hull plates that only
-    /// graze the volume stay out. Untagged bars and hollow rings that only pass through the
-    /// volume stay out. Shared bulkheads and deck plates do not pull neighbouring rooms.
+    /// Recompute cached <see cref="CadEntity.SpaceIds"/> from space volumes.
+    /// Whole objects inside a volume belong to that space. Boundary walls and
+    /// openings that bound a volume keep those space ids. Large hull plates that
+    /// only graze a volume stay out.
+    /// </summary>
+    public static void RefreshMembership(CadDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var spaces = document.Entities
+            .Where(entity => string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        foreach (var space in spaces)
+            space.SpaceIds = [space.Id];
+
+        foreach (var entity in document.Entities)
+        {
+            if (string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var membership = new List<Guid>();
+            foreach (var space in spaces)
+            {
+                if (CadSpaceVolume.WholeObjectInside(entity, space)
+                    || (IsBoundary(entity) && CadSpaceVolume.Overlaps(entity, space) && !IsHullSized(entity, space)))
+                    membership.Add(space.Id);
+            }
+
+            entity.SpaceIds = membership.Count == 0 ? null : membership;
+        }
+
+        AttachOwnedDescendants(document, spaces);
+    }
+
+    /// <summary>
+    /// Space isolate contents: cached volume members, solids that still sit in the
+    /// volume, and ownership descendants that still belong to this space. Large
+    /// hull plates that only graze the volume stay out. Bars and hollow rings that
+    /// only pass through the volume stay out. Shared bulkheads and deck plates do
+    /// not pull neighbouring rooms.
     /// </summary>
     public static HashSet<Guid> ContentsOfSpace(CadDocument document, CadEntity space)
     {
@@ -64,6 +98,58 @@ public static class CadClassification
         AddVolumeMembers(document, space, ids);
         AddOwnedDescendants(document, space, ids);
         return ids;
+    }
+
+    static void AttachOwnedDescendants(CadDocument document, IReadOnlyList<CadEntity> spaces)
+    {
+        var byId = document.Entities.ToDictionary(entity => entity.Id);
+        var grew = true;
+        while (grew)
+        {
+            grew = false;
+            foreach (var entity in document.Entities)
+            {
+                if (string.Equals(entity.Kind, "space", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (CadEntityOwnership.ParentOf(entity) is not { } parentId || !byId.TryGetValue(parentId, out var parent))
+                    continue;
+                if (parent.SpaceIds is not { Count: > 0 })
+                    continue;
+                entity.SpaceIds ??= [];
+                foreach (var spaceId in parent.SpaceIds)
+                {
+                    if (entity.SpaceIds.Contains(spaceId))
+                        continue;
+                    var space = spaces.FirstOrDefault(candidate => candidate.Id == spaceId);
+                    if (space is null || !CadSpaceVolume.Overlaps(entity, space))
+                        continue;
+                    entity.SpaceIds.Add(spaceId);
+                    grew = true;
+                }
+
+                if (entity.SpaceIds.Count == 0)
+                    entity.SpaceIds = null;
+            }
+        }
+    }
+
+    static bool IsBoundary(CadEntity entity)
+    {
+        var kind = entity.Kind.ToLowerInvariant();
+        if (kind is "wall" or "opening" or "airlock")
+            return true;
+        var name = entity.Name ?? "";
+        return name.StartsWith("w-", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("bulkhead", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("bh-", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("partition", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool IsHullSized(CadEntity entity, CadEntity space)
+    {
+        if (!TryBounds(entity, out var emin, out var emax) || !CadSpaceVolume.TryVolumeBounds(space, out var smin, out var smax))
+            return false;
+        return (emax - emin).Length() > (smax - smin).Length() * 1.35f;
     }
 
     static void AddTaggedMembers(CadDocument document, CadEntity space, HashSet<Guid> ids)
@@ -210,7 +296,7 @@ public static class CadClassification
         return OverlapsSpace(emin, emax, spaceMin, spaceMax);
     }
 
-    private static bool TryBounds(CadEntity entity, out Vector3 min, out Vector3 max)
+    internal static bool TryBounds(CadEntity entity, out Vector3 min, out Vector3 max)
     {
         min = default;
         max = default;

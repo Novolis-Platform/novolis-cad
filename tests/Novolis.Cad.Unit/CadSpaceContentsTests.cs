@@ -165,4 +165,37 @@ public sealed class CadSpaceContentsTests
         await Assert.That(ids.Contains(deckAbove.Id)).IsFalse();
         await Assert.That(ids.Contains(loungeStore.Id)).IsFalse();
     }
+
+    [Test]
+    public async Task RefreshMembership_CachesWholeObjectsInsideTheVolume()
+    {
+        var space = new CadEntity
+        {
+            Id = Guid.NewGuid(),
+            Kind = "space",
+            Name = "BRIDGE",
+            Height = 3.2f,
+            Points = [CadVec.Xyz(-4, 4.4f, 19.5f), CadVec.Xyz(4, 4.4f, 19.5f), CadVec.Xyz(4, 4.4f, 30.5f), CadVec.Xyz(-4, 4.4f, 30.5f)],
+        };
+        var chair = new CadEntity
+        {
+            Id = Guid.NewGuid(),
+            Kind = "box",
+            Name = "captain-chair",
+            Points = [CadVec.Xyz(0, 5.2f, 25), CadVec.Xyz(0.3f, 0.4f, 0.3f)],
+        };
+        var hull = new CadEntity
+        {
+            Id = Guid.NewGuid(),
+            Kind = "box",
+            Name = "ext-oml-hull",
+            Points = [CadVec.Xyz(0, 5.2f, 25), CadVec.Xyz(20f, 4f, 30f)],
+        };
+        var document = new CadDocument { Entities = [space, chair, hull] };
+
+        CadClassification.RefreshMembership(document);
+        await Assert.That(chair.SpaceIds).Contains(space.Id);
+        await Assert.That(hull.SpaceIds is null || hull.SpaceIds.Count == 0).IsTrue();
+        await Assert.That(space.SpaceIds).Contains(space.Id);
+    }
 }

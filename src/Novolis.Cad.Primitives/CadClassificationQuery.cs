@@ -44,7 +44,9 @@ public static class CadClassificationQuery
     private static bool MatchesSpace(CadEntity entity, ResolvedFilter filter)
     {
         var membership = CadClassification.SpaceMembership(entity);
-        if (filter.HasIncludeSpace && !membership.Any(filter.IncludeSpaceIds.Contains))
+        if (filter.HasIncludeSpace
+            && !membership.Any(filter.IncludeSpaceIds.Contains)
+            && !(filter.IncludeUnspaced && membership.Count == 0))
             return false;
         if (filter.ExcludeSpaceIds.Count == 0)
             return true;
@@ -67,11 +69,11 @@ public static class CadClassificationQuery
             {
                 foreach (var tag in filter.IncludeTags)
                 {
-                    if (!CadClassification.HasTag(entity, tag))
+                    if (!MatchesTagName(entity, tag, filter.UseSystemTags))
                         return false;
                 }
             }
-            else if (!filter.IncludeTags.Any(tag => CadClassification.HasTag(entity, tag)))
+            else if (!filter.IncludeTags.Any(tag => MatchesTagName(entity, tag, filter.UseSystemTags)))
             {
                 return false;
             }
@@ -79,12 +81,16 @@ public static class CadClassificationQuery
 
         foreach (var tag in filter.ExcludeTags)
         {
-            if (CadClassification.HasTag(entity, tag))
+            if (MatchesTagName(entity, tag, filter.UseSystemTags))
                 return false;
         }
 
         return true;
     }
+
+    private static bool MatchesTagName(CadEntity entity, string tag, bool useSystemTags) =>
+        CadClassification.HasTag(entity, tag)
+        || (useSystemTags && CadClassificationAxes.HasSystemTag(entity, tag));
 
     private sealed class ResolvedFilter
     {
@@ -97,6 +103,8 @@ public static class CadClassificationQuery
         public bool RequireAllIncludeTags { get; init; }
         public bool HasIncludeLayer { get; init; }
         public bool HasIncludeSpace { get; init; }
+        public bool IncludeUnspaced { get; init; }
+        public bool UseSystemTags { get; init; }
 
         public static ResolvedFilter Create(CadDocument document, CadClassificationFilter filter)
         {
@@ -105,6 +113,9 @@ public static class CadClassificationQuery
                 RequireAllIncludeTags = filter.RequireAllIncludeTags,
                 HasIncludeLayer = filter.IncludeLayerIds.Count > 0 || filter.IncludeLayerNames.Count > 0,
                 HasIncludeSpace = filter.IncludeSpaceIds.Count > 0 || filter.IncludeSpaceNames.Count > 0,
+                IncludeUnspaced = filter.IncludeSpaceNames.Any(name =>
+                    string.Equals(name, CadClassificationAxes.HullSpaceName, StringComparison.OrdinalIgnoreCase)),
+                UseSystemTags = CadClassificationAxes.HasDeckLayers(document),
             };
 
             CopyIds(filter.IncludeLayerIds, resolved.IncludeLayerIds);
@@ -142,6 +153,12 @@ public static class CadClassificationQuery
             {
                 foreach (var space in CadClassification.SpacesNamed(document, name))
                     spaceIds.Add(space.Id);
+                foreach (var space in CadDocumentHierarchy.Spaces(document)
+                             .Where(node => string.Equals(node.Name, name, StringComparison.OrdinalIgnoreCase)
+                                            && node.EntityId is not null))
+                    spaceIds.Add(space.EntityId!.Value);
+                if (string.Equals(name, CadClassificationAxes.HullSpaceName, StringComparison.OrdinalIgnoreCase))
+                    continue;
             }
         }
     }
