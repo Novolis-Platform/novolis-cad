@@ -869,6 +869,7 @@ public sealed class CadDocumentHierarchyTests
         var station = new CadEntity { Kind = "box", Name = "outfit-BRIDGE-bank-port-1", Tags = ["port-1", "console"] };
         await Assert.That(CadClassificationAxes.TagsOf(station)).DoesNotContain("port-1");
         await Assert.That(CadClassificationAxes.TagsOf(station)).Contains("console");
+        await Assert.That(CadClassificationAxes.ClassificationTagsOf(station)).DoesNotContain("generalist-station");
         var deckSeat = new CadEntity { Kind = "box", Name = "bh-ENG-FORE-deckseat-d0,5" };
         await Assert.That(CadClassificationAxes.TagsOf(deckSeat)).DoesNotContain("furniture");
         await Assert.That(CadClassificationAxes.TagsOf(deckSeat)).DoesNotContain("seat");
@@ -877,10 +878,12 @@ public sealed class CadDocumentHierarchyTests
         {
             Kind = "box",
             Name = "display-panel",
-            Tags = ["display:station-0", "smooth-shading", "container:body", "pilot-station"],
+            Tags = ["display:station-0", "smooth-shading", "container:body", "pilot-station", "command-chair-assembly", "bridge"],
         };
-        var noisyTags = CadClassificationAxes.TagsOf(noisy);
-        await Assert.That(noisyTags).Contains("pilot-station");
+        var noisyTags = CadClassificationAxes.ClassificationTagsOf(noisy);
+        await Assert.That(noisyTags).DoesNotContain("pilot-station");
+        await Assert.That(noisyTags).DoesNotContain("command-chair-assembly");
+        await Assert.That(noisyTags).DoesNotContain("bridge");
         await Assert.That(noisyTags).DoesNotContain("display:station-0");
         await Assert.That(noisyTags).DoesNotContain("smooth-shading");
         await Assert.That(noisyTags).DoesNotContain("container:body");
@@ -904,14 +907,16 @@ public sealed class CadDocumentHierarchyTests
 
         var tree = CadDocumentHierarchy.Build(document);
         var interior = FindNamed(tree, "Habitability and interior") ?? FindNamed(tree, "Interior fit-out") ?? tree;
-        var machinery = FindNamed(tree, "Machinery and equipment");
+        var engineering = FindNamed(tree, "Engineering systems") ?? FindNamed(tree, "Machinery and equipment");
         var closures = FindNamed(tree, "Hatches, doors and airlocks");
         var firstHatch = FindNamed(tree, "hatch-INF-P");
         await Assert.That(FindNamed(tree, "Furniture and fixtures")).IsNull();
+        await Assert.That(FindNamed(tree, "Interior fit-out")).IsNull();
+        await Assert.That(FindNamed(tree, "Machinery and equipment")).IsNull();
         await Assert.That(FindNode(interior, furnitureId)).IsNotNull();
         await Assert.That(FindNode(interior, mountId)).IsNotNull();
         await Assert.That(FindNode(interior, engineeringId)).IsNull();
-        await Assert.That(FindNode(machinery!, engineeringId)).IsNotNull();
+        await Assert.That(FindNode(engineering!, engineeringId)).IsNotNull();
         await Assert.That(FindNode(closures!, doorId)).IsNotNull();
         await Assert.That(FindNode(closures!, hatchPartId)).IsNotNull();
         await Assert.That(firstHatch is null || FindNode(firstHatch, hatchPartId) is null).IsTrue();
@@ -963,9 +968,9 @@ public sealed class CadDocumentHierarchyTests
         document.Properties = RegistryProperties(ShipSystemsRegistry());
 
         var tree = CadDocumentHierarchy.Build(document);
-        var machinery = FindNamed(tree, "Machinery and equipment");
+        var engineering = FindNamed(tree, "Engineering systems") ?? FindNamed(tree, "Machinery and equipment");
         await Assert.That(FindNamed(tree, "Furniture and fixtures")).IsNull();
-        await Assert.That(FindNode(machinery!, chairId)).IsNotNull();
+        await Assert.That(FindNode(engineering!, chairId)).IsNotNull();
         await Assert.That(CadClassificationAxes.TagsOf(document.Entities.First(entity => entity.Id == chairId))).Contains("furniture");
     }
 
@@ -1019,6 +1024,14 @@ public sealed class CadDocumentHierarchyTests
                     ParentId = "PHYS-CLOSURES",
                     Kind = "Other",
                     System = "Closures",
+                },
+                new CadSemanticAssembly
+                {
+                    Id = "CAL-SYSTEMS",
+                    DisplayName = "Engineering systems",
+                    ParentId = "SHIP",
+                    Kind = "SystemGroup",
+                    System = "Engineering",
                 },
                 new CadSemanticAssembly
                 {

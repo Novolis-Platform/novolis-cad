@@ -192,6 +192,43 @@ public sealed class CadMaintenanceTests
     }
 
     [Test]
+    public async Task ShipConfigureSaveKeepsImportedMembersCompact()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var part = Path.Combine(dir.FullName, "chair.cadjson");
+            var ship = Path.Combine(dir.FullName, "ship.cadjson");
+            var box = new CadEntity { Name = "captain-chair", Kind = "box", Points = [[0, 0, 0], [0.4f, 0.4f, 0.4f]], Tags = ["bridge", "captain-chair", "smooth-shading"] };
+            CadDocumentFile.Save(new CadDocument { Entities = [box] }, part);
+            var definition = CadAssembly.Import(Guid.NewGuid(), part, ship);
+            var member = Guid.NewGuid();
+            var document = new CadDocument
+            {
+                Name = "Ship",
+                Definitions = [definition],
+                Instances = [new(Guid.NewGuid(), definition.Id, "Command chair", [0, 0, 0], new() { [box.Id] = member })],
+            };
+            document.Layers.AddRange(
+            [
+                new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000000"), Name = "Hull" },
+                new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000001"), Name = "Deck -1" },
+                new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000002"), Name = "Deck 0" },
+                new CadLayer { Id = Guid.Parse("d2000000-0000-4000-8000-000000000003"), Name = "Deck +1" },
+            ]);
+            CadDocumentFile.Save(document, ship);
+            var loaded = CadDocumentFile.Open(ship);
+            await Assert.That(CadClassificationAxes.ClassificationTagsOf(loaded.Entities.Single(entity => entity.Id == member))).Contains("furniture");
+            CadDocumentFile.Save(loaded, ship);
+            using var raw = JsonDocument.Parse(File.ReadAllBytes(ship));
+            await Assert.That(raw.RootElement.GetProperty("definitions").GetArrayLength()).IsEqualTo(1);
+            await Assert.That(raw.RootElement.GetProperty("instances").GetArrayLength()).IsEqualTo(1);
+            await Assert.That(raw.RootElement.GetProperty("entities").GetArrayLength()).IsEqualTo(0);
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Test]
     public async Task PublicationOverwritesTheLiveTree()
     {
         var temp=Directory.CreateTempSubdirectory();

@@ -106,6 +106,9 @@ public static class CadDocumentHierarchy
     public static IReadOnlyList<CadHierarchyNode> Tags(CadDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        if (CadClassificationAxes.HasDeckLayers(document))
+            return CadClassificationAxes.ManagerTags(document);
+
         return document.Entities
             .SelectMany(entity => entity.Tags ?? [])
             .Where(tag => !string.IsNullOrWhiteSpace(tag))
@@ -828,7 +831,7 @@ public static class CadDocumentHierarchy
         if (IsCargoHandling(role, name) || HasFlag(entity, "cargoRigging"))
             return CargoHandlingHost(nest, registry);
         if (IsEngineering(role, name))
-            return FindAssembly(nest, registry, "Engineering fit-out", "ENG2 drive", "Machinery", "Engineering systems", "Machinery and equipment");
+            return FindAssembly(nest, registry, "Engineering fit-out", "ENG2 drive", "Engineering systems");
         if (IsOutfit(role, name))
             return OutfitHost(nest, registry, name);
         if (CadClassificationAxes.OwnerToken(name, FallbackOwnerTokens) is { } leftover
@@ -1024,12 +1027,12 @@ public static class CadDocumentHierarchy
             && FindAssembly(nest, registry, CadClassificationAxes.OwnerDisplayName(token), CadClassificationAxes.OwnerAssemblyId(token)) is { } owned)
             return owned;
         if (ContainsAny(name, "outfit-ENG", "-ENG-", "ENG2", "outfit-FUEL"))
-            return FindAssembly(nest, registry, "Engineering fit-out", "ENG2 drive", "Machinery", "Engineering systems", "Machinery and equipment");
+            return FindAssembly(nest, registry, "Engineering fit-out", "ENG2 drive", "Engineering systems");
         if (ContainsAny(name, "outfit-HOLD", "-HOLD-"))
             return CargoLogisticsHost(nest, registry);
         if (ContainsAny(name, "AIRLOCK", "outfit-ACCESS", "STAIRS_", "ELEV_"))
             return FindAssembly(nest, registry, "Closures", "Access and closures", "Hatches, doors and airlocks");
-        return FindAssembly(nest, registry, "Interior fit-out", "Habitability and interior", "Interior")
+        return FindAssembly(nest, registry, "Habitability and interior", "Interior")
             ?? nest;
     }
 

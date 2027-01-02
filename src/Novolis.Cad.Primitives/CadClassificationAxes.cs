@@ -34,9 +34,30 @@ public static class CadClassificationAxes
         EnsureOwnershipAssemblies(document);
         EnsureProductAssemblies(document);
         WriteLocalTags(document);
+        WriteDefinitionTags(document);
         StripSpaceTags(document);
         CadClassification.RefreshMembership(document);
         WriteInstanceClassification(document);
+    }
+
+    public static IReadOnlyList<string> ClassificationTagsOf(CadEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        var tags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in entity.Tags ?? [])
+        {
+            if (!IsClassificationTag(tag))
+                continue;
+            tags.Add(tag);
+            AddParentTags(tags, tag);
+        }
+
+        var role = RoleOf(entity);
+        var kind = entity.Kind.ToLowerInvariant();
+        var name = entity.Name ?? "";
+        var text = $"{role} {name} {kind} {entity.OpeningType} {entity.LightType} {Property(entity, "mechanism")} {Property(entity, "fitoutFunction")} {Property(entity, "hatchClass")} {Property(entity, "livingFunction")}";
+        AddDerivedTags(tags, kind, text);
+        return tags.OrderBy(tag => tag, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     public static void FoldNonDeckLayers(CadDocument document)
@@ -91,7 +112,7 @@ public static class CadClassificationAxes
             return CadDocumentHierarchy.Tags(document);
 
         return document.Entities
-            .SelectMany(TagsOf)
+            .SelectMany(ClassificationTagsOf)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(tag => tag, StringComparer.OrdinalIgnoreCase)
             .Select(tag => new CadHierarchyNode
@@ -108,7 +129,8 @@ public static class CadClassificationAxes
     public static bool HasSystemTag(CadEntity entity, string tag)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return TagsOf(entity).Any(existing => string.Equals(existing, tag, StringComparison.OrdinalIgnoreCase));
+        return TagsOf(entity).Any(existing => string.Equals(existing, tag, StringComparison.OrdinalIgnoreCase))
+            || ClassificationTagsOf(entity).Any(existing => string.Equals(existing, tag, StringComparison.OrdinalIgnoreCase));
     }
 
     public static IReadOnlyList<string> TagsOf(CadEntity entity)
@@ -186,7 +208,8 @@ public static class CadClassificationAxes
             || tag.EndsWith("-locker", StringComparison.OrdinalIgnoreCase)
             || tag.EndsWith("-table", StringComparison.OrdinalIgnoreCase)
             || string.Equals(tag, "captain-chair", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(tag, "command-chair-assembly", StringComparison.OrdinalIgnoreCase))
+            || string.Equals(tag, "jump-seat", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "wall-seat", StringComparison.OrdinalIgnoreCase))
             return "furniture";
         return tag;
     }
@@ -212,12 +235,21 @@ public static class CadClassificationAxes
 
     private static void WriteLocalTags(CadDocument document)
     {
-        var members = InstanceMemberIds(document);
         foreach (var entity in document.Entities)
+            entity.Tags = EmptyToNull(ClassificationTagsOf(entity));
+    }
+
+    private static void WriteDefinitionTags(CadDocument document)
+    {
+        if (document.Definitions is not { Count: > 0 })
+            return;
+
+        foreach (var definition in document.Definitions)
         {
-            if (members.Contains(entity.Id))
+            if (definition.Entities is not { Count: > 0 })
                 continue;
-            entity.Tags = TagsOf(entity).ToList();
+            foreach (var entity in definition.Entities)
+                entity.Tags = EmptyToNull(ClassificationTagsOf(entity));
         }
     }
 
@@ -239,7 +271,7 @@ public static class CadClassificationAxes
                 : members.FirstOrDefault();
             var tags = root is null
                 ? StripSpaceTagList(instance.Tags)
-                : TagsOf(root).ToList();
+                : ClassificationTagsOf(root).ToList();
             return instance with
             {
                 LayerId = root?.LayerId ?? instance.LayerId,
@@ -315,6 +347,11 @@ public static class CadClassificationAxes
             || string.Equals(id, "PHYS-FURNITURE", StringComparison.OrdinalIgnoreCase)
             || string.Equals(id, "FIT-LIGHTING", StringComparison.OrdinalIgnoreCase)
             || string.Equals(name, "Fill lighting", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, "PHYS-INTERIOR", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Interior fit-out", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(id, "PHYS-MACHINERY", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Machinery and equipment", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Machinery", StringComparison.OrdinalIgnoreCase)
             || IsLayerAssembly(assembly);
     }
 
@@ -962,9 +999,41 @@ public static class CadClassificationAxes
     {
         if (tags is null)
             return null;
-        var kept = tags.Where(tag => IsManagerTag(tag) && !IsSpaceAxisTag(tag) && !IsInstanceLabelTag(tag)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return kept.Count == 0 ? null : kept;
+        var kept = tags.Where(IsClassificationTag).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in kept.ToArray())
+            AddParentTags(kept, tag);
+        return kept.Count == 0 ? null : kept.OrderBy(tag => tag, StringComparer.OrdinalIgnoreCase).ToList();
     }
+
+    private static List<string>? EmptyToNull(IReadOnlyList<string> tags) =>
+        tags.Count == 0 ? null : tags.ToList();
+
+    private static bool IsClassificationTag(string? tag)
+    {
+        if (!IsManagerTag(tag) || IsSpaceAxisTag(tag) || IsInstanceLabelTag(tag) || string.IsNullOrWhiteSpace(tag))
+            return false;
+        if (FamilyTags.Contains(tag))
+            return true;
+        return tag.EndsWith("-light", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-lamp", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-hatch", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-door", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-hull", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-chair", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-seat", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-bunk", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-locker", StringComparison.OrdinalIgnoreCase)
+            || tag.EndsWith("-table", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("captain-chair", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("jump-seat", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("wall-seat", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly HashSet<string> FamilyTags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "furniture", "light", "hatch", "door", "hull", "cargo", "structure",
+        "chair", "seat", "bunk", "locker", "table", "console", "lift",
+    };
 
     private static bool IsSpaceAxisTag(string? tag)
     {
@@ -1042,7 +1111,8 @@ public static class CadClassificationAxes
             || string.Equals(tag, "locker", StringComparison.OrdinalIgnoreCase)
             || string.Equals(tag, "table", StringComparison.OrdinalIgnoreCase)
             || string.Equals(tag, "captain-chair", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(tag, "command-chair-assembly", StringComparison.OrdinalIgnoreCase))
+            || string.Equals(tag, "jump-seat", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(tag, "wall-seat", StringComparison.OrdinalIgnoreCase))
             tags.Add("furniture");
     }
 

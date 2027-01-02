@@ -91,8 +91,29 @@ public static class CadAssembly
         finally {active.Remove(sibling);}
     }
 
-    private static string Signature(CadEntity e) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(e,CadJson.Options)));
+    private static string Signature(CadEntity e)
+    {
+        var tags = e.Tags;
+        var spaces = e.SpaceIds;
+        var layer = e.LayerId;
+        var level = e.Level;
+        try
+        {
+            // Ship configure rewrites these on open. Compact save must stay compact.
+            e.Tags = null;
+            e.SpaceIds = null;
+            e.LayerId = null;
+            e.Level = 0;
+            return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(e, CadJson.Options)));
+        }
+        finally
+        {
+            e.Tags = tags;
+            e.SpaceIds = spaces;
+            e.LayerId = layer;
+            e.Level = level;
+        }
+    }
 
     private static IEnumerable<CadEntity> Resolve(CadDocument doc,string path,HashSet<string> active,Dictionary<Guid,Mechanism>? movable=null)
     {
